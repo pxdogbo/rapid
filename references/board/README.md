@@ -94,6 +94,10 @@ The launcher never types into an existing chat or terminal.
 
 ## Views
 
+The header always counts sessions across all projects and configured machines.
+Selecting a project, searching or filtering changes the sidebar counts and
+session list. Press **g** from a project to see all open sessions.
+
 The sidebar lists projects in the current view across machines. Press
 **←** to focus it, move with **↑ ↓**, then press **Enter** to choose.
 On a narrow screen **←** opens a full-width menu. Press **Esc** to return.

@@ -242,3 +242,19 @@ test('project startup works before the first session and respects edits', () => 
   assert.equal(ui.navigate({home:'other', focus:true}), false);
   assert.equal(ui.snapshot().state.project, 'studio');
 });
+
+test('workspace header stays global when a project or search has no active work', () => {
+  const other = { ...row, project: 'finished', slug: 'old', notes: [{status:'shipped', text:'Closed'}], unread:0 };
+  const work = sessions([...machines, { name:'mini', rows:[other, { ...row, project:'past', archived:true }] }], new Set());
+  const scoped = { ...state, project:'finished', view:3 };
+  for (const filters of [{}, {query:'nothing here'}, {host:'mini'}, {filter:'working'}]) {
+    const selection = { ...scoped, ...filters };
+    const view = visible(work, selection);
+    assert.deepEqual(view.totals, {open:2, working:2, attention:2, projects:2});
+    assert.equal(view.counts[0], 0);
+    assert.ok(view.list.every(item => item.project === 'finished'));
+    const output = screen(selection, machines, view, 80, 36).map(stripVTControlCharacters).join('\n');
+    assert.match(output, /2 open\s+2 in progress\s+2 need you/);
+    assert.match(output, /Filtered sessions/);
+  }
+});

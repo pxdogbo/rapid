@@ -87,7 +87,7 @@ function Machine({ peer }) {
     label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : '#92969e'));
 }
 
-function Masthead({ peers, counts, width, height, projects }) {
+function Masthead({ peers, totals, width, height }) {
   const machineWidth = peers.reduce((n, s) => n + stringWidth(s.name) + stringWidth(diskLabel(s, true)) + 4, 0);
   const roomy = width >= 100 && height >= 3 && machineWidth <= width - 78;
   const namesFit = machineWidth <= width - 18;
@@ -96,13 +96,15 @@ function Masthead({ peers, counts, width, height, projects }) {
     label(online + '/' + peers.length + ' online', online === peers.length ? c.green : c.yellow);
 
   const metric = (n, name, color) => line({}, label(String(n), color, true), muted(' ' + name));
+  const showProjects = width >= 61 && (!namesFit || machineWidth <= width - 35);
   const stats = line({ columnGap: width >= 55 ? 3 : 1 },
-    metric(counts[0], 'open', c.white),
-    metric(counts[4], width < 50 ? 'active' : 'in progress', c.blue),
-    metric(counts[1], counts[1] === 1 ? 'needs you' : 'need you', c.pink));
+    !showProjects && width >= 38 && muted('All ·'),
+    metric(totals.open, 'open', c.white),
+    metric(totals.working, width < 50 ? 'active' : 'in progress', c.blue),
+    metric(totals.attention, totals.attention === 1 ? 'needs you' : 'need you', c.pink));
   const brand = line({}, label(' /rapid dash ', c.page, true, { backgroundColor: c.green, italic: true }));
   return block({ height, justifyContent: 'center', backgroundColor: c.rail, flexShrink: 0, paddingX: width >= 45 ? 2 : 1 },
-    line({}, brand, fluid(width >= 61 && (!namesFit || machineWidth <= width - 35) && muted('   ' + projects + (projects === 1 ? ' project' : ' projects'))),
+    line({}, brand, fluid(showProjects && muted('   All projects · ' + totals.projects)),
       roomy && stats, roomy && label('    '), machines),
     !roomy && height > 1 && stats);
 }
@@ -114,7 +116,7 @@ function Sidebar({ state, view, width, height }) {
     if (i === 0 || i === 4 || i === 8) {
       if (i && height >= view.nav.length + 5) items.push(line({ key: 'gap' + i }));
       if (i && height >= 36) items.push(line({ key: 'space' + i }));
-      items.push(section(i === 0 ? 'Workspace' : i === 4 ? 'Status' : 'Projects', 'section' + i));
+      items.push(section(i === 0 ? (state.project || state.query || state.host || state.filter ? 'Filtered sessions' : 'Workspace') : i === 4 ? 'Status' : 'Projects', 'section' + i));
       if (height >= 30) items.push(line({ key: 'after' + i }));
     }
     const focus = state.sidebar && state.nav === i;
@@ -290,6 +292,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['1 2 3 4', 'Open / Needs me / Pinned / All'],
       ['5 6 7 8', 'In progress / Stopped / History / Archived'],
       ['Tab', 'Next view'],
+      ['Header', 'All projects and machines. Sidebar counts follow filters.'],
       ['g', 'Switch between this project and all projects'],
       ['z', 'Fold or expand all projects'],
       ['/', 'Search notes, projects, machines and PRs'],
@@ -488,7 +491,7 @@ export function Dashboard({ data, columns, rows, sizes = layout(data, columns, r
       !drawer && h(Browser, { data, width: width - left - right, height, filtered: bar }),
       right > 0 && h(Document, { lines, scroll: 0, width: right, height }));
   return block({ width, height: rows, backgroundColor: c.page },
-    h(Masthead, { peers, counts: view.counts, projects: view.folders.length, width, height: header }),
+    h(Masthead, { peers, totals: view.totals, width, height: header }),
     bar && line({ paddingX: 1, backgroundColor: c.selected },
       fluid(label(state.searching ? '/ ' + state.query + '▏' : filter, c.green, true,
         { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching && muted(state.project ? ' g All projects' : ' Esc clear')),
