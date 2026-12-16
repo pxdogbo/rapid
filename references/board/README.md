@@ -127,6 +127,17 @@ It does not load the coding agent’s private transcript.
 
 Status comes from notes. A working note can outlive an agent process.
 Age shows the last edit. Dash reads the recorded PR numbers locally.
+
+**Archive and restore.** Select a session in the list or open its document.
+Press **a**, check the machine, project and session, then press **y**.
+Esc cancels. Archive moves the document into the owning machine’s archive
+folder. It disappears from active lists on connected computers at their next
+refresh. Press **8** in the list and use **a** then **y** to restore it.
+Restore preserves a previous end timestamp as “Previously ended”. Press **4**
+for All sessions to find restored work with no open notes. This does not start
+or stop an agent, recreate a worktree, push code or delete a branch.
+Hold an armed autoship first. Existing destination files are never overwritten.
+
 The **x** key sets an open session aside on this computer. Use it again
 in Stopped to clear that mark. It never stops an agent, edits its notes or
 archives a queue. When the work finishes it appears in History.
@@ -146,6 +157,7 @@ counts finished queues so far and **–** means the archive count is unknown.
 | z | Fold or expand all projects in the current view |
 | Home / End | Jump to the first or last item |
 | Tab | Next view |
+| a | Archive or restore the selected session on its own machine after confirmation |
 | x | Set aside an open session locally or clear that mark |
 | / | Search project, machine, session, note titles, questions and PR numbers |
 | m / p / f | Cycle machines, focus the selected project, or cycle note states |
@@ -189,7 +201,9 @@ each host. The board looks on PATH and in the usual Homebrew and user bins.
   marked stale until it reconnects or you quit. Pins, priorities and local
   stops are saved in `board-pins.json`, `board-priorities.json` and
   `board-stopped.json` under Rapid's home, keyed by machine and session.
-  Archived sessions are read-only.
+  Archive and restore are the only remote file changes. They use SSH and a
+  confirmed session name and revision. If a connection drops during a move,
+  check All and Archived before retrying.
 
 ## Snapshots
 

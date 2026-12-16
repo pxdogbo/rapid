@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { rapidHome, localReader, readSessionDocument } from '../sessions.mjs';
+import { rapidHome, sessionsDir, localReader, readSessionDocument } from '../sessions.mjs';
 
 export function sources(config, { local, hosts }) {
   const name = config.boardName || 'local';
@@ -171,5 +171,31 @@ export function cleanup(project, plan, signal) {
     });
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(plan || []));
+  });
+}
+
+// No automatic writes or retries. The remote action is sent only after
+// confirmation of the exact host, slug, source folder and revision.
+export async function moveSession(machine, row) {
+  if (!machine || machine.name !== row.host || row.stale) throw new Error('Refresh the machine first.');
+  const target = { slug:row.slug, archived:!!row.archived, updated:row.updated };
+  const path = new URL('./manage.mjs', import.meta.url);
+  if (machine.local) {
+    const { moveDocument } = await import(path);
+    moveDocument(sessionsDir(),target);
+    return;
+  }
+  const program = reader + '\n' + readFileSync(path,'utf8') +
+    '\ntry { moveDocument(sessionsDir(), ' + JSON.stringify(target) +
+    '); console.log("moved"); } catch (e) { console.log(e.code === "EEXIST" ? "exists" : "changed"); }\n';
+  await new Promise((resolve,reject) => {
+    const child = execFile('ssh', sshArgs(machine.name), {timeout:10000}, (error,stdout) => {
+      const result = stdout.trim().split('\n').at(-1);
+      if (error || result !== 'moved') return reject(new Error(result === 'exists' ?
+        'Destination exists. Nothing overwritten.' : 'Move unconfirmed. Refresh and check both views.'));
+      resolve();
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(program);
   });
 }

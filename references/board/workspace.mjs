@@ -2,7 +2,7 @@
 // the interactive app subscribes to changes or starts a refresh timer.
 import { rooms, act } from '../collab-live/invite.mjs';
 import { pages, sessionPages } from './session-view.mjs';
-import { openDocument, cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
+import { moveSession, openDocument, cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
 
@@ -20,6 +20,7 @@ function actions(state, view, row) {
       add('u', 'Change priority · ' + priorities[(row.priority + 1) % 4]);
       if (row.open || row.marked) add('x', row.marked ? 'Restore session' : 'Move to Stopped locally');
     }
+    if (!row.folder) add('a', (row.archived ? 'Restore' : 'Archive') + ' session on ' + row.host);
     add('p', state.project ? 'Show all projects' : 'Focus ' + row.project);
   }
   if (state.home || state.project || row) add('g', state.project ? 'All projects · open sessions' : 'Project overview · ' + (state.home || row.project));
@@ -128,6 +129,36 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     publish();
   }
 
+  async function confirmMove(action) {
+    const { row } = action;
+    const source = machines.find(s => s.name === row.host);
+    const archive = archives.find(s => s.name === row.host);
+    const origin = row.archived ? archive : source;
+    if (!origin || origin.error || current?.id !== row.id || current.updated !== row.updated) {
+      state.move = null;
+      state.notice = 'Session changed. Select it again.';
+      return publish();
+    }
+    state.move = { ...action, busy:true };
+    publish();
+    try {
+      await moveSession(source,row);
+      closeDocument();
+      state.scroll = 0;
+      state.confirmation = (row.archived ? 'Restored · ' : 'Archived · ') + row.slug + ' on ' + row.host;
+    } catch (error) {
+      state.notice = error.code === 'EEXIST' ? 'Destination exists. Nothing overwritten.' :
+        error.code ? 'Could not move the session. Refresh and check both views.' : error.message;
+    } finally {
+      // Finish any older reads before reconciling both folders. A cached
+      // reply must not bring the just-archived row back into the list.
+      await Promise.all([source,archive].map(s => scans.get(s)));
+      if (!controller.signal.aborted) await load([source,archive]);
+      state.move = null;
+      publish();
+    }
+  }
+
   function publish(keep = true) {
     if (controller.signal.aborted) return;
     const { view, entries } = activeTab();
@@ -158,9 +189,12 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     for (const notify of listeners) notify();
   }
 
+  const scans = new WeakMap();
   function load(targets) {
     return Promise.all(targets.filter(s => !s.busy).map(async s => {
-      await refresh(s, controller.signal);
+      const pending = refresh(s, controller.signal);
+      scans.set(s,pending);
+      await pending;
       publish();
     }));
   }
@@ -288,7 +322,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   }
 
   function navigate({ home, focus }) {
-    if (state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm ||
+    if (state.move || state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm ||
         state.searching || state.palette) return false;
     closeDocument();
     const project = focus ? home : '';
@@ -327,6 +361,12 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   function press(key, text = '', maxScroll = 0) {
     state.notice = '';
     state.confirmation = '';
+    if (state.move) {
+      if (state.move.busy) return;
+      if (key === 'y') return void confirmMove(state.move);
+      state.move = null;
+      return publish();
+    }
     if (state.palette) {
       if (key === 'escape' || key === 'ctrl+k') state.palette = false;
       else if (key === 'return') {
@@ -353,6 +393,13 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       return publish(false);
     }
     if (key === 'q') return 'quit';
+    if (key === 'a' && !state.help && !state.disk && !state.collab && !state.sidebar) {
+      if (!current || current.folder) state.notice = 'Select a session first.';
+      else if (current.stale) state.notice = 'Machine offline. Refresh first.';
+      else if (/^armed\b/.test(current.autoship || '')) state.notice = 'Hold autoship first.';
+      else state.move = { row:current };
+      return publish();
+    }
     if (state.expanded && !state.help) {
       if (key === 'r') { void fetchDocument(current); return publish(); }
       if (key === 'tab' || key === 'rightArrow' || /^[1-6]$/.test(key) || key === 'i') {

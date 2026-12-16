@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.71.0 — 2026-12-16
+
+- Archive or restore a session from the list or its document. Dash confirms the session and machine before moving its file.
+
 ## 1.70.0 — 2026-12-16
 
 - Enter opens a session reader with current work, outcomes, detailed notes, inbox, collaboration, pushes and the full session file.
