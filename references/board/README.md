@@ -1,0 +1,161 @@
+# Rapid Dash
+
+Say **“Rapid dash”** in chat or type **`/rapid dash`**. Rapid opens a
+terminal dashboard on the machine running the chat. Capitalization and a
+trailing period are fine. You can do this with no active session.
+
+From a shell, **`rapid dash`** runs in that terminal. Use **2** to catch up on decisions,
+**Space** to pin a session and **Enter** to read its queue. **?** shows
+the shortcuts and the connection status of each machine.
+
+If you haven't set up the `rapid` shortcut, run the launcher from your
+Rapid installation, for example `~/.codex/skills/rapid/references/collab-live/rapid dash`.
+Interactive Dash runs on Node 22 or newer. The first launch installs
+the locked Ink and React dependencies with npm in the dashboard directory.
+It skips package scripts. After setup the interface works offline. If the
+install is unavailable, Dash prints a snapshot. Snapshots and remote reads
+still work with Node 18+ and do not load Ink.
+
+Press **:** or **Ctrl+K** to find actions. Type part of a view, project or
+action name and press **Enter**. The options reflect the current selection.
+Press **Esc** to close the palette. **/** searches the session contents.
+When the terminal is wide enough, a panel previews the selected queue.
+Press **Enter** on any session for a full-width, scrollable version.
+
+## Rex shortcut
+
+Press **Control + Option + ←** to open Dash on the right in the current
+Rex tab. Press it again from the chat or Dash to close that dashboard.
+You can also choose **Toggle Rapid Dash** in the Rex command palette.
+Plain ← keeps its usual behavior. Closing Dash ends the viewer and its
+refresh loop. The agents, notes, pins and priorities stay in place.
+
+The optional Mac binding is in [rapid_dash.lua](rapid_dash.lua). To install
+it on another Rex host, adjust the Node and Rapid paths at the top, copy it
+to the Rex config directory, and add `require("rapid_dash")` to `init.lua`.
+Run `rex config check` and `rex config reload` on that host. The shortcut
+checks the executable and script before closing a named pane.
+
+Dash uses a dark background with lime, blue and pink accents from Rapid's
+landing page. It leaves the terminal's font and other panes alone.
+
+## Launching from chat
+
+**In Rex**, the skill runs `rapid dash --open --rex` from the chat's
+original directory. Dash opens on the right, with focus left in the chat.
+Ask again to reuse the pane in the same tab. Click the pane and press
+**q** to close it. The launcher checks the dashboard header before saying
+it's open.
+
+Rapid uses `REX_BLOCK` first. Some chat servers drop that value. Rapid
+can also match a single Rex chat by working directory and foreground
+program, or match the outer Rex pane of an attached tmux client.
+`--rex` keeps the request in Rex even when the chat is hard to locate.
+A failed Rex launch returns a snapshot in chat.
+
+**Outside Rex**, `rapid dash --open` uses an attached tmux session,
+Terminal on macOS or `x-terminal-emulator` on a Linux desktop. If Rapid
+can't confirm a dashboard process on a terminal, it returns a snapshot.
+The launcher never types into an existing chat or terminal.
+
+## Views
+
+The sidebar lists projects in the current view across machines. Press
+**←** to focus it, move with **↑ ↓**, then press **Enter** to choose.
+On a narrow screen **←** opens a full-width menu. Press **Esc** to return.
+The selected project carries across views. **p** toggles project focus.
+
+In the list, press **Enter** on a project to fold or expand it. The bar
+counts notes on PRs across the visible sessions in that folder. Dropped
+notes are excluded. Folders organize the view without moving any files.
+Press **Enter** on a session to read all its notes.
+
+| Key | What you see |
+| --- | --- |
+| 1 Open | Working, queued, blocked or committed notes, pending handoffs and unread inbox items, excluding local stops |
+| 2 Needs me | Blockers and unread messages, with the recorded question in the session details |
+| 3 Pinned | Your saved sessions on this computer, including those that just finished |
+| 4 All | Every session still in the sessions folder, including finished and empty queues |
+| 5 In progress | Open sessions with at least one working note |
+| 6 Stopped | Empty queues, queues with only parked work left and sessions you set aside here |
+| 7 History | Finished queues and archived sessions, most recent first |
+| 8 Archived | Sessions in the archive folder on each machine |
+
+Status comes from notes. A working note can outlive an agent process.
+Age shows the last edit. Dash reads the recorded PR numbers locally.
+The **x** key sets an open session aside on this computer. Use it again
+in Stopped to clear that mark. It never stops an agent, edits its notes or
+archives a queue. When the work finishes it appears in History.
+
+Archives load when you visit History or Archived, then refresh once a minute
+while either view is open. Until the first read, **+** means history only
+counts finished queues so far and **–** means the archive count is unknown.
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ or j k | Move between sessions or scroll through notes |
+| ← / → | Open the sidebar or choose a view or project |
+| Enter | Fold a folder, read a session or return to the list |
+| : or Ctrl+K | Find a command, switch views or jump to a project |
+| u | Cycle local priority through P1 High, P2 Medium, P3 Low and none |
+| z | Fold or expand all projects in the current view |
+| Home / End | Jump to the first or last item |
+| Tab | Next view |
+| x | Set aside an open session locally or clear that mark |
+| / | Search project, machine, session, note titles, questions and PR numbers |
+| m / p / f | Cycle machines, focus the selected project, or cycle note states |
+| s | Sort by priority, most recent edit or project |
+| Space | Pin or unpin locally. Priority sort puts pins first, then assigned priorities, current work and blockers |
+| r | Refresh now |
+| Esc | Back out of search or details, or clear filters |
+| q | Quit |
+
+## Connect another machine
+
+Use an SSH name you already trust and can reach without a prompt. Try
+`rapid dash --host laptop` for one run. Repeat `--host` for more computers.
+To include them every time, add these fields to this computer's Rapid
+settings in `~/.rapid/config.json`, keeping its other settings.
+
+```json
+{
+  "boardName": "desktop",
+  "boardHosts": ["laptop"]
+}
+```
+
+Set the reverse names there to see both from either side. Use one alias per
+computer. Each reads its own `sessionsRoot` or the default sessions folder
+under `RAPID_HOME` (normally `~/.rapid`). SSH must be able to run Node on
+each host. The board looks on PATH and in the usual Homebrew and user bins.
+
+- Local notes refresh every 3 seconds. SSH refreshes every 15 seconds.
+- Only explicit hosts are contacted. SSH verifies known host keys and
+  runs the same read-only session parser from standard input. No remote
+  installation or listening service is needed.
+- The response includes project and session names, note titles, statuses,
+  recorded questions and parking reasons, PR numbers, driver, progress
+  metadata and unread counts. Inbox bodies stay on the source machine.
+- When a machine drops offline, its last successful results stay in memory
+  marked stale until it reconnects or you quit. Pins, priorities and local
+  stops are saved in `board-pins.json`, `board-priorities.json` and
+  `board-stopped.json` under Rapid's home, keyed by machine and session.
+  Archived sessions are read-only.
+
+## Snapshots
+
+`rapid dash --once` prints a list, also the default when piped.
+`--json` returns the sessions and machine status. A partial read exits
+with status 1 and includes the machines that answered. Use `--local` for
+a local view and `--all` to include empty and finished queues. Choose
+`--stopped`, `--history` or `--archive` to start in one of those views.
+
+`rapid board` and `rapid tui` remain aliases for `rapid dash`.
+The chat word `board` still gives the web link when pages are enabled.
+`rapid list` still shows the current project's riders.
+
+## Developing the interface
+
+Run `npm ci --ignore-scripts` in `references/board`, then `npm test`
+for the model, keyboard and Ink rendering cases. The app runs directly in
+Node. There is no separate build step or web server.

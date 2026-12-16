@@ -1,0 +1,452 @@
+#!/usr/bin/env node
+// rapid · reap — clears worktrees whose work has already shipped, so finished
+// sessions stop filling the disk. Runs by itself (as a hook) and on demand.
+//
+// WHY: sessions are started far more often than they are ended. Each one
+// leaves a worktree behind, and a worktree with its own dependency install is
+// 1–3 GB. Measured Dec 2026: one repo had 33 worktrees with at most 4 in real
+// use, and the disk went from 60 GB free to 7 GB in two weeks. A cleanup the
+// user has to remember to ask for does not get run, so this one runs itself.
+//
+// WHAT IT DOES, per repo, for every linked worktree (not only ones that still
+// have a session doc — orphans were the pile nobody could see):
+//   reap    shipped + clean + idle  → `git worktree remove` (never --force),
+//           delete the session's local branches that are already in main,
+//           move the session doc to sessions/archive/ (so it can be resumed)
+//   detach  leftover agent worktree (<repo>/.claude/worktrees/agent-*,
+//           ~/.codex/worktrees/…) that is clean + idle → remove the worktree,
+//           KEEP its branch, so no commit is lost
+//   strip   kept worktree that is idle → delete git-ignored build leftovers
+//           (a real node_modules, .next, Pods, …); a symlink is left alone
+//   keep    everything else, with the reason
+//
+// WHAT CAN NEVER BE LOST: a worktree with uncommitted or untracked work is
+// kept; a branch is deleted only when every change on it is already in
+// origin/main; a worktree a process is sitting in is kept; a session with
+// queued, parked or blocked notes, an unread inbox note or a pending hand-off
+// is kept; anything touched in the last few hours is kept. Remote branches and
+// open PRs are never touched. A wrong guess here can only ever KEEP too much.
+//
+// "Shipped" = any one of: the commit is an ancestor of origin/main · merging
+// it into origin/main changes nothing (catches squash merges) · `git cherry`
+// finds no commit missing from main · its branch has a MERGED PR on GitHub ·
+// every commit on it is also in one of the session's merged batch PRs (a note
+// branch never has a PR of its own: `push` cherry-picks it onto
+// rapid/<slug>-batch-<N>, and that is what gets squash-merged).
+//
+// An untracked file that is a byte-identical copy of the same path in the main
+// checkout (a tool's config folder, an env file) is not the user's work and
+// does not count as uncommitted.
+//
+// USAGE
+//   node reap.mjs                      dry run for the repo in cwd: prints the plan
+//   node reap.mjs --apply              do it
+//   node reap.mjs --apply --idle-hours 1    what `wash` runs (default: 12)
+//   node reap.mjs --repo <path> …      another repo
+//   node reap.mjs --json               machine-readable result
+//   node reap.mjs --only <worktree> [--ignore-in-use] …   just this worktree
+//       (collab-live/riders.mjs asks this before it closes a finished rider)
+//   node reap.mjs --hook               PostToolUse(Bash) mode: after a PR merge
+//       or a new worktree, start `--apply` in the background and return at once
+//
+// Config (~/.rapid/config.json): "autoReap": false turns the hook off,
+// "autoReapIdleHours": <n> changes the idle window. Every run appends one line
+// to ~/.rapid/reap.log. Node built-ins only; the hook mode always exits 0.
+
+import {
+  readFileSync, writeFileSync, existsSync, readdirSync, statSync, lstatSync,
+  mkdirSync, renameSync, rmSync, appendFileSync, realpathSync,
+} from 'node:fs';
+import { join, basename, dirname, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HEAVY = ['node_modules', '.next', '.turbo', '.expo', 'Pods', 'DerivedData', 'dist', 'build', 'target', '.venv'];
+const THROTTLE_MIN = 20; // hook mode: at most one background run per repo per 20 min
+
+const rapidHome = () => process.env.RAPID_HOME || join(homedir(), '.rapid');
+const expand = (p) => (p && p.startsWith('~') ? join(homedir(), p.slice(1)) : p);
+function config() {
+  try { return JSON.parse(readFileSync(join(rapidHome(), 'config.json'), 'utf8')); } catch { return {}; }
+}
+const sessionsDir = () => expand(config().sessionsRoot) || join(rapidHome(), 'sessions');
+
+function run(cmd, args, opts = {}) {
+  try {
+    const out = execFileSync(cmd, args, {
+      stdio: ['ignore', 'pipe', 'pipe'], timeout: opts.timeout ?? 60_000,
+      cwd: opts.cwd, env: opts.env ?? process.env, maxBuffer: 64 * 1024 * 1024,
+    }).toString();
+    return { ok: true, out: out.trim() };
+  } catch (e) {
+    return { ok: false, out: (e.stdout?.toString() ?? '').trim(), err: (e.stderr?.toString() ?? String(e.message)).trim(), code: e.status };
+  }
+}
+const git = (cwd, args, opts) => run('git', ['-C', cwd, ...args], opts);
+const kb = (p) => { const r = run('du', ['-sk', p], { timeout: 120_000 }); return parseInt((r.out || '0').split(/\s/)[0], 10) || 0; };
+const gb = (k) => (k / 1048576).toFixed(1);
+
+// The main checkout of whatever repo `cwd` is in (a worktree resolves to its parent repo).
+function mainRoot(cwd) {
+  const r = git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  if (!r.ok || !r.out) return null;
+  return r.out.endsWith('/.git') ? dirname(r.out) : null;
+}
+
+function linkedWorktrees(root) {
+  const r = git(root, ['worktree', 'list', '--porcelain']);
+  if (!r.ok) return [];
+  const list = [];
+  for (const block of r.out.split(/\n\n+/)) {
+    const wt = {};
+    for (const line of block.split('\n')) {
+      const [k, ...rest] = line.split(' ');
+      const v = rest.join(' ');
+      if (k === 'worktree') wt.path = v;
+      else if (k === 'HEAD') wt.head = v;
+      else if (k === 'branch') wt.branch = v.replace(/^refs\/heads\//, '');
+      else if (k === 'locked') wt.locked = true;
+      else if (k === 'prunable') wt.prunable = true;
+      else if (k === 'bare') wt.bare = true;
+    }
+    if (wt.path) list.push(wt);
+  }
+  return list.slice(1).filter((w) => !w.bare); // first entry is the main checkout
+}
+
+// Every directory some running process has as its cwd.
+function busyDirs() {
+  const r = run('lsof', ['-a', '-d', 'cwd', '-Fn'], { timeout: 30_000 });
+  return new Set((r.out || '').split('\n').filter((l) => l.startsWith('n/')).map((l) => l.slice(1)));
+}
+const inUse = (path, busy) => { for (const d of busy) if (d === path || d.startsWith(path + '/')) return true; return false; };
+
+function sessionDocs(root) {
+  const dir = sessionsDir();
+  const docs = [];
+  if (!existsSync(dir)) return docs;
+  for (const file of readdirSync(dir)) {
+    if (!file.endsWith('.md')) continue;
+    const path = join(dir, file);
+    let body; try { body = readFileSync(path, 'utf8'); } catch { continue; }
+    const repo = (body.match(/^\*\*Repo:\*\*\s*(\S+)/m) || [])[1];
+    if (expand(repo) !== root) continue;
+    const wt = (body.match(/^\*\*Worktree:\*\*\s*(\S+)/m) || [])[1];
+    docs.push({ slug: file.replace(/\.md$/, ''), path, body, wt: wt && wt !== 'n/a' ? expand(wt) : null });
+  }
+  return docs;
+}
+
+// Why a session doc says "leave me alone", or null.
+function docHold(body) {
+  if (/^\*\*Handoff:\*\*\s*pending/m.test(body)) return 'a hand-off is waiting to be picked up';
+  const section = (name) => { // text between `## <name>` and the next `## ` heading
+    const lines = body.split('\n');
+    const start = lines.findIndex((l) => l.trim() === `## ${name}`);
+    if (start === -1) return '';
+    const rest = lines.slice(start + 1);
+    const end = rest.findIndex((l) => l.startsWith('## '));
+    return (end === -1 ? rest : rest.slice(0, end)).join('\n');
+  };
+  const notes = section('Notes');
+  if (/^\s*- \[p\]/m.test(notes)) return 'has a parked note';
+  if (/^\s*- \[!\]/m.test(notes)) return 'has a blocked note';
+  if (/^- \[ \]/m.test(notes)) return 'has queued notes';
+  if (/^\s*- \[ \]/m.test(section('Inbox'))) return 'has an unread inbox note';
+  return null;
+}
+
+function mergedBranches(root) {
+  const args = ['pr', 'list', '--state', 'merged', '--limit', '1000', '--json', 'number,headRefName,headRefOid',
+    '-q', '.[] | "\\(.number) \\(.headRefOid) \\(.headRefName)"'];
+  let r = run('gh', args, { cwd: root, timeout: 30_000 });
+  if (!r.ok) { // several signed-in accounts: try each one's token
+    const who = run('gh', ['auth', 'status'], { timeout: 10_000 });
+    const users = [...((who.out || '') + (who.err || '')).matchAll(/account (\S+)/g)].map((m) => m[1]);
+    for (const u of new Set(users)) {
+      const t = run('gh', ['auth', 'token', '--user', u], { timeout: 10_000 });
+      if (!t.ok || !t.out) continue;
+      r = run('gh', args, { cwd: root, timeout: 30_000, env: { ...process.env, GH_TOKEN: t.out } });
+      if (r.ok) break;
+    }
+  }
+  const prs = (r.ok ? r.out.split('\n').filter(Boolean) : []).map((l) => {
+    const [number, oid, ...name] = l.split(' ');
+    return { number, oid, branch: name.join(' ') };
+  });
+  return { known: r.ok, prs, set: new Set(prs.map((p) => p.branch)) };
+}
+
+// Does `git cherry` find a commit on `ref` that `up` lacks? A rider's starting
+// point ("rapid base: …", collab-live/crew.mjs) is a copy of work its driver
+// still holds, so it never counts as the rider's own.
+function nothingMissing(root, up, ref) {
+  const ch = git(root, ['cherry', '-v', up, ref]);
+  return ch.ok && !ch.out.split('\n').some((l) => /^\+ /.test(l) && !/^\+ \S+ rapid base: /.test(l));
+}
+
+function makeShipped(root, base, merged) {
+  const baseTree = git(root, ['rev-parse', `${base}^{tree}`]).out;
+  const cache = new Map();
+  return (ref) => {
+    if (cache.has(ref)) return cache.get(ref);
+    let yes = false;
+    if (merged.set.has(ref)) yes = true;
+    else if (git(root, ['merge-base', '--is-ancestor', ref, base]).ok) yes = true;
+    else {
+      const mt = git(root, ['merge-tree', '--write-tree', base, ref]);
+      if (mt.ok && baseTree && mt.out.split('\n')[0] === baseTree) yes = true;
+      else {
+        if (nothingMissing(root, base, ref)) yes = true;
+      }
+    }
+    cache.set(ref, yes);
+    return yes;
+  };
+}
+
+// Hours since anything last happened in this worktree or its session doc.
+function idleHours(wt, docPath) {
+  const times = [];
+  const add = (p) => { try { times.push(statSync(p).mtimeMs); } catch {} };
+  const gd = git(wt, ['rev-parse', '--absolute-git-dir']).out;
+  if (gd) { add(join(gd, 'logs', 'HEAD')); add(join(gd, 'index')); add(join(gd, 'HEAD')); }
+  if (docPath) add(docPath);
+  add(wt);
+  return times.length ? (Date.now() - Math.max(...times)) / 3_600_000 : Infinity;
+}
+
+// Git-ignored build folders inside a worktree (real folders only, never a symlink).
+function heavyDirs(wt) {
+  const found = [];
+  const walk = (dir, depth) => {
+    let entries; try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name === '.git') continue;
+      const p = join(dir, e.name);
+      if (!e.isDirectory() || e.isSymbolicLink()) continue;
+      if (HEAVY.includes(e.name)) {
+        if (git(wt, ['check-ignore', '-q', p]).ok) found.push(p);
+        continue; // never descend into one
+      }
+      if (depth < 3) walk(p, depth + 1);
+    }
+  };
+  walk(wt, 0);
+  return found;
+}
+
+// Split `git status --porcelain` into real work and copies of main-checkout files.
+function workState(root, wt) {
+  const st = git(wt, ['status', '--porcelain']);
+  if (!st.ok) return null;
+  const real = []; const copies = [];
+  for (const line of st.out.split('\n').filter(Boolean)) {
+    const path = line.slice(3).replace(/^"|"$/g, '');
+    const same = line.startsWith('??') && existsSync(join(root, path))
+      && run('diff', ['-rq', join(wt, path), join(root, path)], { timeout: 20_000 }).ok;
+    (same ? copies : real).push(path);
+  }
+  return { real, copies };
+}
+
+// Is every commit on `ref` also in one of this session's merged batch PRs?
+function inMergedBatch(root, ref, batches) {
+  for (const pr of batches) {
+    if (!git(root, ['cat-file', '-e', `${pr.oid}^{commit}`]).ok) {
+      git(root, ['fetch', '--quiet', 'origin', `pull/${pr.number}/head`], { timeout: 30_000 });
+      if (!git(root, ['cat-file', '-e', `${pr.oid}^{commit}`]).ok) continue;
+    }
+    if (nothingMissing(root, pr.oid, ref)) return true;
+  }
+  return false;
+}
+
+const isAgentWorktree = (p) => /\/\.claude\/worktrees\/agent-[^/]+$/.test(p) || p.startsWith(join(homedir(), '.codex', 'worktrees') + '/');
+
+const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+
+function sweep(root, { apply, idle, only, ignoreInUse }) {
+  const res = { repo: basename(root), root, reaped: [], detached: [], stripped: [], kept: [], freedKb: 0, apply };
+  const fetched = git(root, ['fetch', '--prune', '--quiet', 'origin'], { timeout: 90_000 });
+  res.fetched = fetched.ok;
+  const base = ['origin/main', 'origin/master', 'main', 'master'].find((b) => git(root, ['rev-parse', '--verify', '--quiet', b]).ok);
+  if (!base) { res.error = 'no main branch found'; return res; }
+  const merged = mergedBranches(root);
+  res.prStateKnown = merged.known;
+  const shipped = makeShipped(root, base, merged);
+  const busy = busyDirs();
+  const docs = sessionDocs(root);
+  const wts = linkedWorktrees(root);
+  const slugs = new Set([...docs.map((d) => d.slug), ...wts.map((w) => basename(w.path))]);
+  const checkedOut = new Set(wts.map((w) => w.branch).filter(Boolean));
+  const localBranches = (git(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/rapid/']).out || '').split('\n').filter(Boolean);
+  // A branch rapid/<x> belongs to the LONGEST known slug it starts with, so
+  // session `brisk-moped` never claims the branches of `brisk-moped-n94`.
+  const ownerOf = (branch) => {
+    const x = branch.replace(/^rapid\//, '');
+    let best = null;
+    for (const s of slugs) if ((x === s || x.startsWith(s + '-')) && (!best || s.length > best.length)) best = s;
+    return best;
+  };
+
+  for (const wt of wts) {
+    if (only && real(wt.path) !== real(only)) continue;
+    const slug = basename(wt.path);
+    // Codex names the folder after the repo; its parent folder is the useful name
+    const codex = wt.path.startsWith(join(homedir(), '.codex', 'worktrees') + '/');
+    const name = codex ? `${basename(dirname(wt.path))} (codex)` : isAgentWorktree(wt.path) ? `${slug} (agent)` : slug;
+    const keep = (why) => res.kept.push({ name, path: wt.path, why });
+    if (wt.prunable || !existsSync(wt.path)) continue; // `git worktree prune` handles it
+    if (!ignoreInUse && inUse(wt.path, busy)) { keep('in use'); continue; }
+    if (wt.locked) { keep('locked'); continue; }
+    const work = workState(root, wt.path);
+    if (!work) { keep('could not read its state'); continue; }
+    const dirty = work.real.length;
+    const removeWorktree = () => { // copies of main-checkout files would make git refuse
+      for (const c of work.copies) rmSync(join(wt.path, c), { recursive: true, force: true });
+      return git(root, ['worktree', 'remove', wt.path]);
+    };
+    const doc = docs.find((d) => d.wt === wt.path) || docs.find((d) => d.slug === slug && !d.wt);
+    const hours = idleHours(wt.path, doc?.path);
+    const stripIfIdle = () => {
+      if (hours < idle) return;
+      const dirs = heavyDirs(wt.path);
+      if (!dirs.length) return;
+      const size = dirs.reduce((t, d) => t + kb(d), 0);
+      if (apply) for (const d of dirs) rmSync(d, { recursive: true, force: true });
+      res.stripped.push({ name, folders: dirs.length, kb: size });
+      res.freedKb += size;
+    };
+    if (dirty) { keep(`${dirty} uncommitted file${dirty > 1 ? 's' : ''}`); stripIfIdle(); continue; }
+
+    const agent = isAgentWorktree(wt.path);
+    if (agent) { // clean: the branch keeps every commit, so the folder can go
+      if (hours < idle) { keep(`used ${Math.round(hours)}h ago`); continue; }
+      const size = kb(wt.path);
+      if (apply) {
+        const rm = removeWorktree();
+        if (!rm.ok) { keep(`git would not remove it: ${rm.err.split('\n')[0]}`); continue; }
+      }
+      res.detached.push({ name, branch: wt.branch || '(detached)', kb: size });
+      res.freedKb += size;
+      continue;
+    }
+
+    const hold = doc && docHold(doc.body);
+    if (hold) { keep(hold); stripIfIdle(); continue; }
+    const mine = localBranches.filter((b) => ownerOf(b) === slug);
+    const batches = merged.prs.filter((pr) => ownerOf(pr.branch) === slug);
+    const unshipped = [wt.head, ...mine].filter((ref) => ref && !shipped(ref) && !inMergedBatch(root, ref, batches));
+    if (unshipped.length) {
+      const which = unshipped[0] === wt.head ? (wt.branch || 'its current commit') : unshipped[0];
+      keep(`not merged yet: ${which}${unshipped.length > 1 ? ` (+${unshipped.length - 1} more)` : ''}`);
+      stripIfIdle();
+      continue;
+    }
+    if (hours < idle) { keep(`shipped, but used ${Math.round(hours)}h ago`); continue; }
+
+    const size = kb(wt.path);
+    if (apply) {
+      const rm = removeWorktree();
+      if (!rm.ok) { keep(`git would not remove it: ${rm.err.split('\n')[0]}`); continue; }
+      for (const b of mine) if (!checkedOut.has(b) || b === wt.branch) git(root, ['branch', '-D', b]);
+      if (doc) {
+        const arch = join(sessionsDir(), 'archive');
+        mkdirSync(arch, { recursive: true });
+        let dest = join(arch, basename(doc.path));
+        if (existsSync(dest)) dest = join(arch, `${doc.slug}-${Date.now()}.md`);
+        try { renameSync(doc.path, dest); } catch {}
+      }
+    }
+    res.reaped.push({ name, branches: mine.length, kb: size, doc: !!doc });
+    res.freedKb += size;
+  }
+  if (apply) git(root, ['worktree', 'prune']);
+  return res;
+}
+
+function summary(res) {
+  if (res.error) return `rapid cleanup — ${res.repo}: skipped (${res.error})`;
+  const parts = [];
+  const names = (a) => a.slice(0, 6).map((x) => x.name).join(', ') + (a.length > 6 ? `, +${a.length - 6} more` : '');
+  if (res.reaped.length) parts.push(`${res.reaped.length} shipped worktree${res.reaped.length > 1 ? 's' : ''} (${names(res.reaped)})`);
+  if (res.detached.length) parts.push(`${res.detached.length} leftover agent worktree${res.detached.length > 1 ? 's' : ''}`);
+  if (res.stripped.length) parts.push(`build leftovers in ${res.stripped.length}`);
+  const verb = res.apply ? 'cleared' : 'would clear';
+  if (!parts.length) return `rapid cleanup — ${res.repo}: nothing to clear (${res.kept.length} worktrees kept)`;
+  return `rapid cleanup — ${res.repo}: ${verb} ${parts.join(' + ')}, ${gb(res.freedKb)} GB · kept ${res.kept.length}`;
+}
+
+const stateFile = () => join(rapidHome(), 'reap-state.json');
+const readState = () => { try { return JSON.parse(readFileSync(stateFile(), 'utf8')); } catch { return {}; } };
+const writeState = (s) => { try { mkdirSync(rapidHome(), { recursive: true }); writeFileSync(stateFile(), JSON.stringify(s, null, 2)); } catch {} };
+
+async function hook() {
+  let raw = '';
+  for await (const chunk of process.stdin) raw += chunk;
+  let payload; try { payload = JSON.parse(raw); } catch { return; }
+  if (config().autoReap === false) return;
+  const cmd = payload.tool_input?.command || '';
+  if (!/\bgh\s+pr\s+merge\b/.test(cmd) && !/\bgit\b[^|;&]*\bworktree\s+add\b/.test(cmd)) return;
+  let cwd = payload.cwd || process.cwd();
+  for (const seg of cmd.split(/&&|;/)) { // honour a leading `cd <dir> &&`
+    const m = seg.trim().match(/^cd\s+(.+)$/);
+    if (m) { const t = expand(m[1].trim().replace(/^["']|["']$/g, '')); cwd = t.startsWith('/') ? t : join(cwd, t); }
+  }
+  const gitC = cmd.match(/\bgit\s+-C\s+("([^"]+)"|'([^']+)'|(\S+))/);
+  if (gitC) { const t = expand(gitC[2] || gitC[3] || gitC[4]); if (t.startsWith('/') && existsSync(t)) cwd = t; }
+  const root = mainRoot(cwd);
+  if (!root) return;
+  const wtRoot = expand(config().worktreesRoot) || join(homedir(), 'worktrees');
+  if (!existsSync(join(wtRoot, basename(root))) && !sessionDocs(root).length) return; // not a rapid repo
+  const state = readState();
+  const mine = state[root] || {};
+  if (mine.summary && !mine.reported) { // tell the agent what the last background run did
+    process.stdout.write(mine.summary + '\n');
+    mine.reported = true;
+  }
+  const last = mine.startedAt ? Date.parse(mine.startedAt) : 0;
+  if (Date.now() - last >= THROTTLE_MIN * 60_000) {
+    mine.startedAt = new Date().toISOString();
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--apply', '--repo', root, '--background'], {
+      detached: true, stdio: 'ignore', cwd: root,
+    });
+    child.unref();
+  }
+  state[root] = mine;
+  writeState(state);
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const flag = (n) => argv.includes(n);
+  const value = (n) => { const i = argv.indexOf(n); return i === -1 ? undefined : argv[i + 1]; };
+  if (flag('--hook')) { try { await hook(); } catch {} process.exit(0); }
+
+  const root = mainRoot(resolve(expand(value('--repo') || process.cwd())));
+  if (!root) { console.error('rapid cleanup: not inside a git repo'); process.exit(flag('--background') ? 0 : 1); }
+  const idle = Number(value('--idle-hours') ?? config().autoReapIdleHours ?? 12);
+  const only = value('--only') && resolve(expand(value('--only')));
+  const res = sweep(root, { apply: flag('--apply'), idle, only, ignoreInUse: flag('--ignore-in-use') });
+  const line = summary(res);
+  if (flag('--apply')) {
+    try { appendFileSync(join(rapidHome(), 'reap.log'), `${new Date().toISOString()} ${line}\n`); } catch {}
+    const state = readState();
+    const changed = res.reaped.length + res.detached.length + res.stripped.length > 0;
+    state[root] = { ...(state[root] || {}), finishedAt: new Date().toISOString(), ...(changed ? { summary: line, reported: !flag('--background') } : {}) };
+    writeState(state);
+  }
+  if (flag('--background')) return;
+  if (flag('--json')) { console.log(JSON.stringify(res, null, 2)); return; }
+  console.log(line);
+  const show = (title, rows, fmt) => { if (rows.length) { console.log(`\n${title}`); for (const r of rows) console.log('  ' + fmt(r)); } };
+  show(res.apply ? 'Removed (shipped):' : 'Would remove (shipped):', res.reaped, (r) => `${r.name}  ${gb(r.kb)} GB`);
+  show(res.apply ? 'Removed, branch kept:' : 'Would remove, branch kept:', res.detached, (r) => `${r.name}  ${gb(r.kb)} GB  → ${r.branch}`);
+  show(res.apply ? 'Build leftovers deleted in:' : 'Would delete build leftovers in:', res.stripped, (r) => `${r.name}  ${gb(r.kb)} GB`);
+  show('Kept:', res.kept, (r) => `${r.name} — ${r.why}`);
+  if (!res.prStateKnown) console.log('\n(GitHub was not reachable, so merged PRs could not be checked; more was kept than needed.)');
+}
+
+main().catch((e) => { if (!process.argv.includes('--hook') && !process.argv.includes('--background')) { console.error(String(e?.stack || e)); process.exit(1); } process.exit(0); });

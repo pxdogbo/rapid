@@ -1,0 +1,115 @@
+// One local reader and only the SSH aliases the owner picked. No discovery,
+// listening socket, page upload, or cross-session writes.
+import { execFile } from 'node:child_process';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { rapidHome, snapshot } from '../sessions.mjs';
+
+export function sources(config, { local, hosts }) {
+  const name = config.boardName || 'local';
+  const aliases = local ? [] : hosts.length ? hosts : config.boardHosts ?? [];
+  if (!Array.isArray(aliases) || [name, ...aliases].some(s =>
+    typeof s !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(s))) {
+    throw new Error('Use a short boardName and a boardHosts array of SSH names.');
+  }
+  if (aliases.includes(name)) throw new Error('Give this machine a different boardName from its SSH peers.');
+  return [name, ...new Set(aliases)].map((name, i) => ({ name, local: !i, rows: [] }));
+}
+
+// Send a fixed program on stdin. The remote shell sees no interpolated paths,
+// search terms or session text. Homebrew is often missing from SSH's PATH.
+const reader = readFileSync(new URL('../sessions.mjs', import.meta.url), 'utf8');
+function remote(host, signal, archive) {
+  const args = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
+    '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
+    '-o', 'ClearAllForwardings=yes', host,
+    'export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; exec node --input-type=module -'];
+  return new Promise((resolve, reject) => {
+    const child = execFile('ssh', args, { timeout: 10000, maxBuffer: 16 * 1024 ** 2, signal },
+      (error, stdout, stderr) => {
+        if (error) {
+          const reason = error.killed ? 'Timed out' :
+            /permission denied/i.test(stderr) ? 'Access denied' :
+            /host key/i.test(stderr) ? 'Check SSH host key' :
+            error.code === 127 ? 'Node missing' :
+            error.code === 255 ? 'Unreachable' : 'Read failed';
+          return reject(new Error(reason));
+        }
+        try {
+          const data = JSON.parse(stdout.trim().split('\n').at(-1));
+          if (!Array.isArray(data.rows) || data.rows.some(row =>
+            typeof row.slug !== 'string' || typeof row.project !== 'string' ||
+            !Array.isArray(row.notes) || row.notes.some(note => typeof note.status !== 'string'))) {
+            throw new Error('Bad summary');
+          }
+          resolve(data);
+        } catch { reject(new Error('Invalid response')); }
+      });
+    // SSH can close before accepting stdin. The callback reports the cause.
+    child.stdin.on('error', () => {});
+    child.stdin.end(reader + '\nprocess.stdout.write(JSON.stringify(snapshot(undefined, ' + Boolean(archive) + ')));\n');
+  });
+}
+
+// Keep the last good rows in memory when a laptop goes to sleep. Report
+// freshness separately, so a failed scan never looks like a clear queue.
+export async function refresh(source, signal) {
+  if (source.busy) return;
+  source.busy = true;
+  try {
+    const data = source.local ? snapshot(undefined, source.archive) : await remote(source.name, signal, source.archive);
+    if (data.missing) throw new Error('No sessions folder');
+    source.rows = data.rows;
+    source.skipped = data.skipped;
+    source.updated = Date.now();
+    source.error = null;
+  } catch (error) {
+    source.error = source.local && error.code ? 'Read failed' : error.message;
+  } finally { source.busy = false; }
+}
+
+// These are display preferences on the viewing computer only.
+const preferenceFile = name => join(rapidHome(), 'board-' + name + '.json');
+function readPreference(name) {
+  try {
+    const marks = JSON.parse(readFileSync(preferenceFile(name), 'utf8'));
+    if (!Array.isArray(marks)) throw new Error('Invalid preferences');
+    return marks;
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+export function readMarks(name) {
+  return new Set(readPreference(name));
+}
+
+export function toggleMark(name, id) {
+  const marks = readMarks(name);
+  if (!marks.delete(id)) marks.add(id);
+  writePreference(name, [...marks]);
+  return marks;
+}
+
+export function readPriorities() {
+  const values = readPreference('priorities');
+  return new Map(values.filter(pair => Array.isArray(pair) && typeof pair[0] === 'string' &&
+    [1, 2, 3].includes(pair[1])));
+}
+
+export function cyclePriority(id) {
+  const priorities = readPriorities();
+  const next = ((priorities.get(id) || 0) + 1) % 4;
+  if (next) priorities.set(id, next);
+  else priorities.delete(id);
+  writePreference('priorities', [...priorities]);
+  return priorities;
+}
+
+function writePreference(name, values) {
+  const file = preferenceFile(name);
+  mkdirSync(rapidHome(), { recursive: true });
+  const tmp = file + '.' + process.pid;
+  writeFileSync(tmp, JSON.stringify(values) + '\n', { mode: 0o600 });
+  renameSync(tmp, file);
+}

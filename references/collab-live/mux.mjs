@@ -1,0 +1,361 @@
+#!/usr/bin/env node
+// rapid · mux — lets a collab run in Rex panes as well as in tmux.
+//
+// The rest of rapid speaks tmux. This file takes the same arguments and decides
+// who answers: a real tmux pane (`%12`) goes to tmux untouched; a Rex pane
+// (`block:<uuid>`) or a collab that lives in Rex is answered through the `rex`
+// command, for the handful of tmux commands rapid uses.
+//
+//   mux.mjs <tmux arguments…>     run one, in whichever of the two owns the target
+//   mux.mjs which [session]       tmux | rex: where this collab is, or would open
+//   mux.mjs show <session>        bring a Rex collab to the front in the Rex app
+//
+// WHERE A NEW COLLAB OPENS: in Rex when started from a Rex pane, else in tmux.
+// RAPID_MUX=tmux|rex, or "collabMux" in ~/.rapid/config.json, overrides that.
+// A collab that already exists is always found where it is.
+//
+// A Rex session = a tmux session, a Rex window (tab) = a tmux window, a Rex
+// block = a tmux pane. Rex ids are never reused, so every Rex pane reports the
+// same server name, `rex`, where tmux panes report their server's pid.
+
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const PIPE = { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024 };
+export const isRexPane = (id) => /^block:[0-9a-f-]{36}$/.test(id || '');
+
+// ── Finding the programs ────────────────────────────────────────────────────
+let rexPath;
+export function rexBin() {
+  if (rexPath !== undefined) return rexPath;
+  const tail = 'Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex';
+  const onPath = (process.env.PATH || '').split(':').filter(Boolean).map((d) => join(d, 'rex'));
+  const all = [process.env.RAPID_REX, process.env.REX_BIN_DIR && join(process.env.REX_BIN_DIR, 'rex'), ...onPath, join(homedir(), tail)];
+  rexPath = all.find((p) => p && existsSync(p)) || null;
+  return rexPath;
+}
+export function rex(args) {
+  if (!rexBin()) throw new Error('rex is not installed');
+  // Never start a Rex server as a side effect of looking for one.
+  return execFileSync(rexBin(), ['--autostart=false', '--timeout', '5s', ...args], PIPE).toString();
+}
+export const rexJson = (args) => JSON.parse(rex([...args, '--json']));
+const tmuxInstalled = () => (process.env.PATH || '').split(':').some((d) => d && existsSync(join(d, 'tmux')));
+
+// ── Who am I? ───────────────────────────────────────────────────────────────
+// tmux first: a tmux started inside a Rex pane inherits that pane's REX_BLOCK.
+export function myPane() {
+  if (process.env.TMUX_PANE) return process.env.TMUX_PANE;
+  return isRexPane(process.env.REX_BLOCK) ? process.env.REX_BLOCK : '';
+}
+export function myServer() {
+  if (process.env.TMUX_PANE && !isRexPane(process.env.TMUX_PANE)) return (process.env.TMUX || '').split(',')[1] || '';
+  return myPane() ? 'rex' : '';
+}
+
+// ── Choosing between the two ────────────────────────────────────────────────
+function preferred() {
+  let want = process.env.RAPID_MUX;
+  if (!want) {
+    try { want = JSON.parse(readFileSync(join(homedir(), '.rapid', 'config.json'), 'utf8')).collabMux; } catch {}
+  }
+  if (want === 'tmux') return 'tmux';
+  if (!rexBin()) return 'tmux';
+  if (want === 'rex' || isRexPane(myPane())) return 'rex';
+  return 'tmux';
+}
+let sessionList;
+function rexSessions() {
+  if (sessionList) return sessionList;
+  try { sessionList = rexJson(['ls']).sessions || []; } catch { sessionList = []; }
+  return sessionList;
+}
+const bare = (t) => String(t || '').replace(/^=/, '').replace(/:$/, '');
+const rexSession = (name) => rexSessions().find((s) => s.session_id === name || s.label === name);
+function tmuxHas(name) {
+  try { execFileSync('tmux', ['has-session', '-t', `=${name}`], PIPE); return true; } catch { return false; }
+}
+export function which(name) {
+  const want = preferred();
+  if (!name || !rexBin()) return want;
+  const inRex = !!rexSession(name);
+  if (want === 'rex') return inRex || !tmuxHas(name) ? 'rex' : 'tmux';
+  return inRex && !tmuxHas(name) ? 'rex' : 'tmux';
+}
+
+// ── Rex, described the way tmux describes itself ────────────────────────────
+function leaves(node, out = []) {
+  if (!node) return out;
+  if (node.block_id) out.push({ id: node.block_id, rect: node.rect });
+  if (node.split) { leaves(node.split.before, out); leaves(node.split.after, out); }
+  return out;
+}
+function panesOf(session) {
+  const s = rexJson(['session', 'inspect', session.session_id]);
+  const out = [];
+  (s.windows || []).forEach((w, wi) => {
+    const tiled = (w.layers || []).filter((l) => l.kind === 'tiled').flatMap((l) => leaves(l.layout));
+    const rest = (w.layers || []).filter((l) => l.kind !== 'tiled').flatMap((l) => (l.blocks || []).map((b) => ({ id: b.block_id })));
+    const terminal = new Set((w.layers || []).flatMap((l) => l.blocks || []).filter((b) => /terminal/.test(b.creator_name || 'terminal')).map((b) => b.block_id));
+    [...tiled, ...rest].filter((b) => terminal.has(b.id)).forEach((b, pi) => out.push({
+      pane: b.id, rect: b.rect, win: w.window_id, w: wi, p: pi, session: s.label, focused: w.focused_block_id === b.id, active: w.window_id === s.active_window_id,
+    }));
+  });
+  return out;
+}
+const call = (pane, method) => JSON.parse(rex(['block', 'call', '-s', pane, '-b', pane, method]));
+function processOf(pane) {
+  let d; try { d = call(pane, 'process'); } catch { return {}; }
+  // Rex starts a shell through `login`; the pane's own process is that shell.
+  const chain = [d.foreground, ...(d.ancestors || []), d.child].filter(Boolean);
+  const own = chain.filter((x) => x.name !== 'login').pop() || d.child || {};
+  return { cmd: d.foreground?.name || own.name || '', dir: d.foreground?.cwd || own.cwd || '', pid: own.pid || '' };
+}
+function ttyOf(pid) {
+  try { const t = execFileSync('ps', ['-o', 'tty=', '-p', String(pid)], PIPE).toString().trim(); return t && t !== '??' ? `/dev/${t}` : ''; } catch { return ''; }
+}
+// Fill in a tmux format string. Only looks up what the format asks for.
+function fill(format, p) {
+  format = format.replace(/#S\b/g, '#{session_name}');
+  let proc;
+  const pr = () => (proc ??= processOf(p.pane));
+  return format.replace(/#\{([^}]+)\}/g, (_, k) => {
+    switch (k) {
+      case 'pane_id': return p.pane;
+      case 'window_id': return p.win;
+      case 'window_index': return p.w;
+      case 'pane_index': return p.p;
+      case 'session_name': return p.session;
+      case 'pid': return 'rex';
+      case 'pane_pid': return pr().pid;
+      case 'pane_current_command': return pr().cmd;
+      case 'pane_current_path': return pr().dir;
+      case 'pane_tty': return ttyOf(pr().pid);
+      case 'pane_in_mode': return '0'; // scrolling back in Rex never swallows typing
+      default: return '';
+    }
+  });
+}
+function find(target) {
+  const t = bare(target);
+  if (isRexPane(t)) {
+    const sid = rexJson(['block', 'inspect', t, '-s', t]).session_id;
+    const p = panesOf({ session_id: sid }).find((x) => x.pane === t);
+    if (!p) throw new Error(`can't find pane: ${t}`);
+    return p;
+  }
+  if (/^window:/.test(t)) {
+    for (const s of rexSessions()) { const p = panesOf(s).filter((x) => x.win === t); if (p.length) return p.find((x) => x.focused) || p[0]; }
+    throw new Error(`can't find window: ${t}`);
+  }
+  const s = rexSession(t);
+  if (!s) throw new Error(`can't find session: ${t}`);
+  const all = panesOf(s);
+  return all.find((x) => x.active && x.focused) || all[0];
+}
+const siblings = (p) => panesOf({ session_id: p.session && rexSession(p.session)?.session_id || rexJson(['block', 'inspect', p.pane, '-s', p.pane]).session_id }).filter((x) => x.win === p.win);
+
+// ── Layouts. Rex has no "arrange evenly", so panes are moved into place one
+// after another, each taking its share of what is left. ──────────────────────
+export function layoutMoves(ids, layout) {
+  const moves = [];
+  const line = (list, dir) => { for (let i = 1; i < list.length; i++) moves.push([list[i], dir, list[i - 1], Math.round((100 * (list.length - i)) / (list.length - i + 1))]); };
+  if (ids.length < 2) return moves;
+  if (layout === 'even-vertical') line(ids, 'below');
+  else if (layout === 'main-vertical' || layout === 'main-horizontal') {
+    const side = layout === 'main-vertical';
+    moves.push([ids[1], side ? 'right' : 'below', ids[0], 50]);
+    line(ids.slice(1), side ? 'below' : 'right');
+  } else if (layout === 'tiled') {
+    const cols = Math.ceil(Math.sqrt(ids.length));
+    const rows = []; for (let i = 0; i < ids.length; i += cols) rows.push(ids.slice(i, i + cols));
+    line(rows.map((r) => r[0]), 'below');
+    for (const r of rows) line(r, 'right');
+  } else line(ids, 'right');
+  return moves;
+}
+// Where those moves put every pane, to tell whether it is arranged already.
+export function layoutRects(ids, layout) {
+  const at = { [ids[0]]: [0, 0, 1, 1] };
+  for (const [id, dir, anchor, pct] of layoutMoves(ids, layout)) {
+    const [x, y, w, h] = at[anchor]; const f = pct / 100;
+    if (dir === 'right') { at[anchor] = [x, y, w * (1 - f), h]; at[id] = [x + w * (1 - f), y, w * f, h]; }
+    else { at[anchor] = [x, y, w, h * (1 - f)]; at[id] = [x, y + h * (1 - f), w, h * f]; }
+  }
+  return at;
+}
+function arrange(target, layout) {
+  const panes = siblings(find(target)).filter((p) => p.rect);
+  const ids = panes.map((p) => p.pane);
+  if (ids.length < 2) return;
+  const want = layoutRects(ids, layout);
+  if (panes.every((p) => want[p.pane].every((v, i) => Math.abs(v - p.rect[i]) < 0.03))) return;
+  const front = panes.find((p) => p.focused)?.pane;
+  const active = panes.some((p) => p.active);
+  for (const [id, dir, anchor, pct] of layoutMoves(ids, layout)) rex(['move', id, dir, anchor, '--ratio', String(pct), '-s', anchor]);
+  if (front && active) rex(['focus', front, '-s', front]);
+}
+
+// ── The tmux commands rapid uses, answered by Rex ───────────────────────────
+// Splits `-t x -F y word` into { t: 'x', F: 'y', _: ['word'] }.
+function parse(args, withValue) {
+  const o = { _: [] };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') { o._.push(...args.slice(i + 1)); break; }
+    if (!o._.length && /^-[A-Za-z]$/.test(a)) o[a[1]] = withValue.includes(a[1]) ? args[++i] : true;
+    else if (!o._.length && /^-[A-Za-z]{2,}$/.test(a)) for (const c of a.slice(1)) o[c] = true;
+    else o._.push(a);
+  }
+  return o;
+}
+const KEYS = { Enter: 'enter', 'C-c': 'ctrl+c', Escape: 'escape' };
+function screen(pane, o) {
+  const args = ['capture', '-s', pane, '-b', pane];
+  if (o.e) args.push('--format=vt');
+  if (o.J) args.push('--unwrap');
+  let lines = rex(args).replace(/\n$/, '').split('\n');
+  // Rex hands over the whole scrollback; tmux only the screen, plus -S lines.
+  let rows = 60; try { rows = call(pane, 'size').rows || rows; } catch {}
+  lines = lines.slice(-(rows + Math.abs(Number(o.S) || 0)));
+  return lines.map((l) => l.replace(/\r$/, '')).join('\n') + '\n';
+}
+function rexRun(argv) {
+  const [cmd, ...rest] = argv;
+  const lines = (list, f) => list.map((p) => fill(f, p)).join('\n') + (list.length ? '\n' : '');
+  switch (cmd) {
+    case 'has-session': find(parse(rest, 't').t); return '';
+    case 'list-sessions': return rexSessions().map((s) => fill(parse(rest, 'F').F || '#{session_name}', { session: s.label })).join('\n') + '\n';
+    case 'list-panes': {
+      const o = parse(rest, 'tF');
+      const f = o.F || '#{pane_id}';
+      if (o.a) return rexSessions().map((s) => lines(panesOf(s), f)).join('');
+      const at = find(o.t);
+      return lines(o.s ? panesOf(rexSession(at.session)) : siblings(at), f);
+    }
+    case 'display-message': { const o = parse(rest, 't'); return fill(o._[0] || '', find(o.t || myPane())) + '\n'; }
+    case 'capture-pane': { const o = parse(rest, 'tS'); return screen(isRexPane(o.t) ? o.t : find(o.t).pane, o); }
+    case 'send-keys': {
+      const o = parse(rest, 't');
+      if (o.X) return '';
+      const p = isRexPane(o.t) ? o.t : find(o.t).pane;
+      for (const k of o._) {
+        if (!o.l && KEYS[k]) rex(['send-key', '-s', p, '-b', p, KEYS[k]]);
+        else rex(['send', '-s', p, '-b', p, '--', k]);
+      }
+      return '';
+    }
+    case 'new-session': {
+      const o = parse(rest, 'sc');
+      if (rexSession(o.s)) throw new Error(`duplicate session: ${o.s}`);
+      rexJson(['new', o.s, ...(o.c ? ['-c', o.c] : [])]);
+      sessionList = undefined;
+      return '';
+    }
+    case 'split-window': {
+      const o = parse(rest, 'tcF');
+      const at = find(o.t).pane;
+      const made = rexJson(['split', '-s', at, '-b', at, `--split=${o.h ? 'right' : 'below'}`, '--focus=false', ...(o.c ? ['-c', o.c] : [])]);
+      return o.P ? fill(o.F || '#{pane_id}', { pane: made.block_ids[0] }) + '\n' : '';
+    }
+    case 'new-window': {
+      const o = parse(rest, 'tcFn');
+      const s = rexSession(bare(o.t)) || rexSession(find(o.t).session);
+      const made = rexJson(['window', 'new', ...(o.n ? [o.n] : []), '-s', s.session_id, '--focus=false', ...(o.c ? ['-c', o.c] : [])]);
+      return o.P ? fill(o.F || '#{pane_id}', { pane: made.block_ids[0], win: made.window_id }) + '\n' : '';
+    }
+    case 'select-layout': { const o = parse(rest, 't'); arrange(o.t, o._[0]); return ''; }
+    case 'select-window': case 'select-pane': { const p = find(parse(rest, 't').t).pane; rex(['focus', p, '-s', p]); return ''; }
+    case 'kill-pane': { const { t } = parse(rest, 't'); rex(['block', 'close', t, '-s', t]); return ''; }
+    case 'kill-session': rex(['kill', rexSession(bare(parse(rest, 't').t))?.session_id || find(parse(rest, 't').t).session]); return '';
+    case 'run-shell': spawn('/bin/sh', ['-c', parse(rest, 't')._[0]], { detached: true, stdio: 'ignore' }).unref(); return '';
+    // The status bar, per-window options and phone tabs are tmux's own; Rex
+    // draws its tabs and fits each screen by itself.
+    case 'set-option': case 'show-options': case 'set-hook': case 'list-clients': case 'rename-window': return '';
+    default: throw new Error(`rapid can't do "tmux ${cmd}" in Rex`);
+  }
+}
+
+// ── One command in, the right program out ───────────────────────────────────
+function owner(argv) {
+  if (argv[0] === 'list-sessions' || (argv[0] === 'list-panes' && argv.includes('-a'))) return 'both';
+  const at = argv.indexOf('-t');
+  if (at === -1) {
+    const s = argv.indexOf('-s');
+    if (argv[0] === 'new-session' && s !== -1) return which(argv[s + 1]);
+    return isRexPane(myPane()) ? 'rex' : 'tmux';
+  }
+  const t = bare(argv[at + 1]);
+  if (/^(block|window):/.test(t)) return 'rex';
+  if (/^[%@$]/.test(t)) return 'tmux';
+  return which(t);
+}
+// Returns what the command printed; throws when it fails.
+export function mux(argv) {
+  sessionList = undefined;
+  const who = rexBin() ? owner(argv) : 'tmux';
+  const viaTmux = () => execFileSync('tmux', argv, PIPE).toString();
+  if (who === 'tmux') return viaTmux();
+  if (who === 'rex') return rexRun(argv);
+  let out = '', failed = null;
+  try { out += viaTmux(); } catch (e) { failed = e; }
+  try { const r = rexRun(argv); if (r.trim()) { out += r; failed = null; } } catch {}
+  if (failed) throw failed;
+  return out;
+}
+
+// Label a pane, so the user can tell the chats apart. Rex: the block's label.
+// tmux: the pane's title, plus @rapid_name, which stays when the agent in the
+// pane sets a title of its own; a collab window shows it on each pane's top
+// border. Never throws: a label is not worth failing a bind over.
+export function namePane(pane, name) {
+  if (!pane || !name) return false;
+  try {
+    if (isRexPane(pane)) { rex(['block', 'rename', pane, name, '-s', pane]); return true; }
+    const tmux = (...a) => execFileSync('tmux', a, PIPE).toString().trim();
+    tmux('set-option', '-p', '-t', pane, '@rapid_name', name);
+    tmux('select-pane', '-t', pane, '-T', name);
+    // Only in a collab rapid opened: the look of the user's own tmux is theirs.
+    if (/^rapid-collab/.test(tmux('display-message', '-p', '-t', pane, '#{session_name}'))) {
+      tmux('set-option', '-w', '-t', pane, 'pane-border-status', 'top');
+      tmux('set-option', '-w', '-t', pane, 'pane-border-format', ' #{?@rapid_name,#{@rapid_name},#{pane_title}} ');
+    }
+    return true;
+  } catch { return false; }
+}
+
+// Bring a Rex collab to the front. The app only obeys when its Remote Control
+// setting is on (off by default), so say where to click when it doesn't.
+function show(name) {
+  const s = rexSession(name);
+  if (!s) { console.error(`No ${name} session in Rex.`); process.exit(1); }
+  let apps = [];
+  try { apps = rexJson(['client', 'ls']).clients.filter((c) => c.info?.kind === 'app'); } catch {}
+  const here = myPane();
+  const mine = isRexPane(here) ? rexJson(['block', 'inspect', here, '-s', here]).session_id : null;
+  if (mine === s.session_id) return;
+  for (const c of apps.length === 1 ? apps : []) {
+    try { rex(['-C', c.client_id, 'do', 'session.select', `session_id=${s.session_id}`]); return; } catch {}
+  }
+  console.log(`It's open in Rex as the session "${name}": pick it in the Rex sidebar.`);
+  if (apps.length === 1) console.log("(To have it come to the front by itself, turn on Remote Control in Rex's settings.)");
+}
+
+const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
+  const argv = process.argv.slice(2);
+  if (argv[0] === 'which') { console.log(which(argv[1])); process.exit(0); }
+  if (argv[0] === 'show') { show(argv[1]); process.exit(0); }
+  if ((rexBin() ? owner(argv) : 'tmux') === 'tmux') {
+    if (!tmuxInstalled()) { console.error('tmux not found (brew install tmux).'); process.exit(127); }
+    const r = spawnSync('tmux', argv, { stdio: 'inherit' });
+    process.exit(r.status ?? 1);
+  }
+  try { process.stdout.write(mux(argv)); } catch (e) {
+    console.error((e.stderr?.toString() || e.message).trim());
+    process.exit(1);
+  }
+}

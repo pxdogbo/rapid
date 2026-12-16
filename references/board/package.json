@@ -1,0 +1,13 @@
+{
+  "name": "rapid-dash",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test board.test.mjs" },
+  "dependencies": {
+    "ink": "8.0.0",
+    "react": "19.3.1",
+    "string-width": "8.3.0",
+    "wrap-ansi": "10.0.2"
+  }
+}

@@ -1,0 +1,371 @@
+import { createElement as h, useEffect, useRef } from 'react';
+import { Box, Text, useAnimation } from 'ink';
+import stringWidth from 'string-width';
+import wrap from 'wrap-ansi';
+import { queue, sorts, states, views } from './model.mjs';
+import { age, clean, displayStatus, machineStatus, plain } from './format.mjs';
+import { priorities } from './workspace.mjs';
+
+// Rapid's landing page palette on a dark canvas. Lighter blue and pink
+// text retain contrast on the tinted status backgrounds.
+const c = {
+  page: '#202124', rail: '#26272b', band: '#303136', selected: '#373f2e',
+  border: '#47494f', muted: '#b0b3bb', ink: '#e5e6e9', white: '#ffffff',
+  lime: '#e2f96b', blue: '#82b9ff', pink: '#ff85b3', amber: '#f4c27e',
+  brandBlue: '#2b82f6', brandPink: '#ff4281',
+};
+const projectColors = [c.lime, c.brandBlue, c.brandPink, c.blue, c.pink];
+const priorityColors = [c.muted, c.pink, c.amber, c.blue];
+const statusColors = {
+  'needs-you': c.pink, inbox: c.pink, handoff: c.blue, working: c.blue, queued: c.muted,
+  done: c.lime, parked: c.amber, shipped: c.lime, dropped: c.muted, empty: c.muted,
+  stopped: c.amber, archived: c.muted,
+};
+function tint(project) {
+  let hash = 0;
+  for (const ch of project) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return projectColors[hash % projectColors.length];
+}
+
+// Single-line flex cells let Yoga give the title all room left after badges.
+// Clean every remote string before measuring or handing it to the terminal.
+function label(value, color = c.ink, bold = false, extra = {}) {
+  return h(Text, { color, bold, wrap: 'truncate-end', ...extra }, clean(value));
+}
+function fluid(...children) {
+  return h(Box, { flexGrow: 1, flexBasis: 0, minWidth: 0, height: 1, overflow: 'hidden' }, ...children);
+}
+function line(props, ...children) {
+  return h(Box, { height: 1, flexShrink: 0, overflow: 'hidden', ...props }, ...children);
+}
+const section = (value, key) => line({ key, paddingLeft: 2 }, label(value, c.muted, true));
+const block = (props, ...children) => h(Box, { flexDirection: 'column', overflow: 'hidden', ...props }, ...children);
+const muted = value => label(value, c.muted);
+const count = n => String(n).padStart(2);
+const badgeColors = {
+  working: '#25374d', queued: '#33353b', 'needs-you': '#4a2b3a', inbox: '#4a2b3a',
+  done: '#343e24', shipped: '#343e24', stopped: '#443728', parked: '#443728',
+};
+
+function Meter({ shipped, total, color, size = 7 }) {
+  if (!total) return null;
+  const fill = Math.round(size * shipped / total);
+  return line({}, label('━'.repeat(fill), color), label('─'.repeat(size - fill), c.border),
+    muted(' ' + shipped + '/' + total));
+}
+
+function Status({ status, short = false }) {
+  const [name, icon] = states[status];
+  return label(short ? icon : ' ' + name + ' ', statusColors[status], true,
+    short ? {} : { backgroundColor: badgeColors[status] || c.band });
+}
+
+function Machine({ peer }) {
+  const { frame } = useAnimation({ isActive: !!peer.busy, interval: 115 });
+  const warning = peer.error || peer.skipped;
+  const symbol = warning ? '!' : peer.busy ? '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[frame % 10] : peer.updated ? '●' : '○';
+  return line({ marginLeft: 1 }, label(symbol + ' ', warning ? c.amber : peer.busy ? c.lime : c.lime),
+    label(peer.name, warning ? c.amber : c.ink));
+}
+
+function Masthead({ peers, counts, width, height, projects }) {
+  const namesFit = peers.reduce((n, s) => n + stringWidth(s.name) + 3, 0) <= width - (width >= 100 ? 73 : 17);
+  const online = peers.filter(s => s.updated && !s.error).length;
+  const machines = namesFit ? peers.map(peer => h(Machine, { peer, key: peer.name })) :
+    label(online + '/' + peers.length + ' online', online === peers.length ? c.lime : c.amber);
+  const roomy = width >= 100 && height >= 3;
+  const metric = (n, name, color) => line({}, label(String(n), color, true), muted(' ' + name));
+  const stats = line({ columnGap: width >= 55 ? 3 : 1 },
+    metric(counts[0], 'open', c.white),
+    metric(counts[4], width < 50 ? 'active' : 'in progress', c.blue),
+    metric(counts[1], counts[1] === 1 ? 'needs you' : 'need you', c.pink));
+  const brand = line({}, label(' /rapid dash ', c.page, true, { backgroundColor: c.lime, italic: true }));
+  return block({ height, justifyContent: 'center', backgroundColor: c.rail, flexShrink: 0, paddingX: width >= 45 ? 2 : 1 },
+    line({}, brand, fluid(width >= 61 && muted('   ' + projects + (projects === 1 ? ' project' : ' projects'))),
+      roomy && stats, roomy && label('    '), machines),
+    !roomy && height > 1 && stats);
+}
+
+function Sidebar({ state, view, width, height }) {
+  const items = [];
+  let cursor = 0;
+  for (const [i, item] of view.nav.entries()) {
+    if (i === 0 || i === 4 || i === 8) {
+      if (i && height >= view.nav.length + 5) items.push(line({ key: 'gap' + i }));
+      if (i && height >= 36) items.push(line({ key: 'space' + i }));
+      items.push(section(i === 0 ? 'Workspace' : i === 4 ? 'Status' : 'Projects', 'section' + i));
+      if (height >= 30) items.push(line({ key: 'after' + i }));
+    }
+    const focus = state.sidebar && state.nav === i;
+    const active = i < 8 ? i === state.view : item.project === state.project;
+    if (focus || (!state.sidebar && i === state.view)) cursor = items.length;
+    const number = !state.historyReady && i === 7 ? '–' :
+      String(item.count) + (!state.historyReady && i === 6 ? '+' : '');
+    const key = i < 8 ? i + 1 : i === 8 ? '·' : '●';
+    const color = i > 8 ? tint(item.project) : active || focus ? c.lime : c.muted;
+    items.push(line({ key: i, paddingRight: 1, backgroundColor: focus ? c.selected : active ? c.selected : c.rail },
+      label(focus ? '› ' : '  ', c.lime, true), label(key + ' ', color),
+      fluid(label(item.label, focus ? c.white : active ? c.lime : c.ink, active || focus)),
+      label(count(number), active ? c.lime : c.muted)));
+  }
+  const start = Math.max(0, Math.min(cursor - Math.floor(height / 2), items.length - height));
+  return block({ width, height, backgroundColor: c.rail, flexShrink: 0,
+    borderStyle: 'single', borderTop: false, borderLeft: false, borderBottom: false, borderRight: true,
+    borderColor: c.border }, items.slice(start, start + height));
+}
+
+function Folder({ row, focus, width }) {
+  const color = tint(row.project);
+  const total = row.rows.reduce((n, r) => n + r.total, 0);
+  const shipped = row.rows.reduce((n, r) => n + r.shipped, 0);
+  return line({ backgroundColor: focus ? c.selected : c.band, paddingRight: 1 },
+    label(focus ? '›' : ' ', c.lime), label(row.folded ? '▸ ' : '▾ ', c.muted),
+    label('● ', color), fluid(label(row.project, c.white, true)),
+    muted(row.rows.length + (width >= 55 ? (row.rows.length === 1 ? ' session' : ' sessions') : '')),
+    width >= 36 && total > 0 && label('  '),
+    width >= 36 && h(Meter, { total, shipped, color, size: width < 50 ? 4 : 7 }));
+}
+
+function Session({ row, focus, width }) {
+  const status = displayStatus(row);
+  const compact = width < 45;
+  const lead = label(focus ? '›' : ' ', c.lime, true);
+  const marker = row.pinned ? compact ? '★' : '★  ' : compact ? ' ' : '   ';
+  const priority = row.priority ? label(' P' + row.priority, priorityColors[row.priority], true) : null;
+  const host = (row.stale ? '!' : '') + row.host;
+  return block({ height: 2, flexShrink: 0, backgroundColor: focus ? c.selected : c.page },
+    line({ paddingRight: 1 }, lead, label(marker, c.amber), width < 36 && h(Status, { status, short: true }),
+      width < 36 && label(' '), fluid(label(plain(row.title), focus ? c.white : c.ink, focus)), priority),
+    line({ paddingRight: 1 }, label(compact ? '  ' : '    '),
+      width >= 36 && h(Status, { status }),
+      width >= 36 && muted(compact ? ' ' : '  '),
+      fluid(label(row.slug, focus ? c.ink : c.muted)),
+      label(' ' + host, row.stale ? c.amber : c.muted),
+      muted(age(row.updated).padStart(compact ? 4 : 6))));
+}
+
+// Limit the number of mounted rows to the viewport, including a sticky
+// project heading whenever a long group scrolls past the top.
+export function viewport(entries, index, height, previous = 0) {
+  let y = 0, first = 0, last = 0, heading;
+  const spans = [];
+  for (const [i, row] of entries.entries()) {
+    const size = row.folder ? 1 : 2;
+    if (row.folder && i && height > 12) y++;
+    if (!row.folder && height >= 29) y++;
+    const span = { row, y, size };
+    spans.push(span);
+    if (row.folder && i <= index) heading = span;
+    if (i === index) { first = y; last = y + size; }
+    y += size;
+  }
+  let top = Math.max(0, Math.min(first, Math.max(previous, last - height), y - height));
+  const sticky = heading && top > heading.y && height >= 3;
+  if (sticky && top === first) top--;
+  const items = spans.filter(s => s.y >= top + (sticky ? 1 : 0) && s.y + s.size <= top + height);
+  if (sticky) items.unshift({ ...heading, y: top });
+  return { items, top };
+}
+
+function Empty({ state, peers, filtered }) {
+  const [title, hint] = peers.some(s => s.busy && !s.updated) ? ['Reading sessions…', ''] :
+    peers.some(s => s.error || s.skipped) ? ['Some sessions are unavailable', 'Press r to retry or ? for connection details.'] :
+    filtered ? ['No matches', 'Press Esc to clear filters.'] : [
+      ['No open sessions', 'Press 7 to browse history.'],
+      ['All caught up', 'Blockers and unread messages will appear here.'],
+      ['No pins yet', 'Press Space on a session to pin it here.'],
+      ['No sessions', 'Press 8 to browse archived work.'],
+      ['Nothing in progress', 'Sessions with a working note appear here.'],
+      ['Nothing stopped', 'Press x on an open session to set it aside here.'],
+      ['No history yet', 'Finished and archived sessions appear here.'],
+      ['No archived sessions', 'Archived sessions from your machines appear here.'],
+    ][state.view];
+  return block({ paddingX: 2, paddingTop: 1 }, label(title, c.lime, true), h(Text, { color: c.muted }, hint));
+}
+
+function Browser({ data, width, height, filtered }) {
+  const { view, entries, state, current, peers } = data;
+  const gap = height >= 23 ? 1 : 0;
+  const body = height - 1 - gap;
+  const position = useRef(0);
+  const { items, top } = viewport(entries, state.index, body, position.current);
+  useEffect(() => { position.current = top; }, [top]);
+  const title = ['Open sessions', 'Needs me', 'Pinned', 'All sessions'][state.view] || views[state.view];
+  return block({ width, height },
+    line({ paddingX: 2 }, fluid(label(title, c.white, true), muted('  ' + view.list.length)),
+      muted('Sort  '), label(sorts[state.sort], c.ink)),
+    gap > 0 && line({}),
+    !entries.length && h(Empty, { state, peers, filtered }),
+    items.map(({ row, y, size }, i) => {
+      const prev = items[i - 1];
+      const marginTop = y - (prev ? prev.y + prev.size : top);
+      return block({ key: row.id, marginTop, height: size, flexShrink: 0 },
+        h(row.folder ? Folder : Session, { row, width, focus: !state.sidebar && current?.id === row.id }));
+    }));
+}
+
+const dateLabel = value => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value :
+    date.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+};
+
+// Help and session details share a line-based scrollbar so questions and
+// long note titles stay readable in even the narrowest split.
+export function documentLines(data, width, limit = Infinity) {
+  const { current: row, state, peers } = data;
+  const lines = [];
+  const add = (value, color = c.ink, bold = false) => {
+    const parts = wrap(clean(value), Math.max(1, width - 4), { hard: true }).split('\n');
+    for (const part of parts) lines.push({ value: part, color, bold });
+  };
+  if (state.help) {
+    add('Machines', c.lime, true);
+    for (const s of peers) add(machineStatus(s), s.error || s.skipped ? c.amber : c.lime);
+    add('');
+    add('Keyboard', c.lime, true);
+    for (const [key, description] of [
+      [':  Ctrl+K', 'Find an action or jump to a project'],
+      ['↑ ↓  j k', 'Move or scroll'],
+      ['←  h', 'Browse views and projects'],
+      ['→  l  Enter', 'Choose, fold a folder or read notes'],
+      ['Home  End', 'Jump to the beginning or end'],
+      ['1 2 3 4', 'Open / Needs me / Pinned / All'],
+      ['5 6 7 8', 'In progress / Stopped / History / Archived'],
+      ['Tab', 'Next view'],
+      ['z', 'Fold or expand all projects'],
+      ['/', 'Search notes, projects, machines and PRs'],
+      ['p  m  f', 'Focus project / cycle machines / note states'],
+      ['s', 'Sort by priority, recent edit or name'],
+      ['Space', 'Pin or unpin on this computer'],
+      ['u', 'Priority · High → Medium → Low → None'],
+      ['x', 'Set aside or restore on this computer'],
+      ['r', 'Refresh now'],
+      ['Esc', 'Go back or clear all filters'],
+      ['?  q', 'Keyboard guide / quit'],
+    ]) add(key.padEnd(13) + description);
+    add('');
+    add('Reading Dash', c.lime, true);
+    add('Progress counts notes on PRs, excluding dropped notes. Age is the last edit.');
+    add('In progress means a note is marked working. Stopped includes parked and empty queues. Local stops leave agents running.');
+    add('History includes finished queues and archived sessions. Archive counts load when you visit either history view.');
+    return lines;
+  }
+  if (!row || row.folder) return lines;
+  const status = displayStatus(row);
+  add((row.pinned ? '★ ' : '') + row.slug, c.white, true);
+  add(row.project + '  /  ' + row.host + '  ·  ' + age(row.updated), c.muted);
+  add('');
+  add(states[status][0] + '    ' + row.progress + ' on PRs', statusColors[status], true);
+  if (row.priority) add('P' + row.priority + ' · ' + priorities[row.priority] + ' priority', priorityColors[row.priority]);
+  if (row.stale) add('Offline · last known notes', c.amber);
+  if (row.driver) add(row.driver === row.slug ? 'Driver' : 'Rider for ' + row.driver, c.lime);
+  if (row.surface) add(row.surface);
+  if (row.unread) add(row.unread + ' unread in inbox', c.amber);
+  if (row.handoff) add('Handoff waiting for pickup', c.lime);
+  if (row.started) add('Started  ' + dateLabel(row.started), c.muted);
+  if (row.ended) add('Ended    ' + dateLabel(row.ended), c.muted);
+  if (row.autoship && !row.archived) add('Autoship ' + row.autoship, c.muted);
+  add('');
+  add('Notes', c.white, true);
+  add('');
+  if (!row.notes.length) add('No notes yet', c.muted);
+  for (const note of queue(row)) {
+    if (lines.length > limit) break;
+    const [name] = states[note.status];
+    add(name + '   #' + note.n + (note.pr ? '   PR #' + note.pr : ''), statusColors[note.status], true);
+    add(note.text, ['shipped', 'dropped'].includes(note.status) ? c.muted : c.ink);
+    if (note.reason) add(note.reason, c.amber);
+    add('');
+  }
+  return lines;
+}
+
+function Document({ lines, scroll, width, height }) {
+  const start = Math.min(scroll, Math.max(0, lines.length - height));
+  return block({ width, height, flexShrink: 0, backgroundColor: c.rail, paddingX: 2 },
+    lines.slice(start, start + height).map(({ value, color, bold }, key) => line({ key }, label(value, color, bold))));
+}
+
+function Palette({ data, width, height }) {
+  const { commands, state, current } = data;
+  const capacity = Math.max(1, Math.min(10, height - 5));
+  const top = Math.max(0, Math.min(state.cursor - Math.floor(capacity / 2), commands.length - capacity));
+  const context = current?.folder ? current.project : current?.slug;
+  return block({ width, height, alignItems: 'center', justifyContent: 'center' },
+    block({ width: Math.min(64, width - 2), borderStyle: 'round', borderColor: c.border, backgroundColor: c.rail },
+      line({ paddingX: 1 }, fluid(label('Actions', c.white, true)), muted(context || 'Rapid Dash')),
+      line({ paddingX: 1 }, label('› ', c.lime, true),
+        fluid(label(state.command + '▏', c.white, false, { wrap: 'truncate-start' }))),
+      height > 6 && line({}),
+      !commands.length && line({ paddingX: 1 }, muted('No matching actions')),
+      commands.slice(top, top + capacity).map((cmd, i) => {
+        const focus = top + i === state.cursor;
+        return line({ key: cmd.project ? 'project:' + cmd.project : 'key:' + cmd.key, backgroundColor: focus ? c.selected : c.rail, paddingRight: 1 },
+          label(focus ? '› ' : '  ', c.lime), fluid(label(cmd.label, focus ? c.white : c.ink, focus)), label(cmd.shortcut, c.lime));
+      })));
+}
+
+function Footer({ data, width }) {
+  const { current, state, peers } = data;
+  const error = peers.find(s => s.error || s.skipped);
+  const props = { paddingX: 1, backgroundColor: c.band };
+  if (state.notice) return line(props, label(state.notice, c.amber));
+  if (error && !state.help && !state.palette && !state.searching) {
+    return line(props, fluid(label(machineStatus(error), c.amber)), label(' r retry', c.white));
+  }
+  const compact = width < 57;
+  const keys = state.palette ? [['↑↓', 'move'], ['↵', 'run'], ['Esc', 'cancel']] :
+    state.searching ? [['↵', 'apply'], ['Esc', 'back'], ['^U', 'clear']] :
+    state.help || state.expanded ? [['↑↓', 'scroll'], ['Esc', 'back'], ['q', 'quit']] :
+    state.sidebar ? [['↑↓', 'move'], ['↵', 'choose'], ['Esc', 'back']] :
+    [['←', compact ? 'menu' : 'sidebar'], [':', compact ? 'act' : 'actions'], ['/', 'find'], ['?', 'keys'], ['q', 'quit']];
+  if (!compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) {
+    if (current) keys.splice(1, 0, ['↵', current.folder ? current.folded ? 'expand' : 'fold' : 'notes']);
+    if (current?.folder) keys.splice(2, 0, ['z', 'fold all']);
+    else if (current && !current.archived) keys.splice(4, 0, ['Space', current.pinned ? 'unpin' : 'pin'], ['u', 'priority'],
+      ...(current.open || current.marked ? [['x', current.marked ? 'restore' : 'set aside']] : []));
+  }
+  const gap = compact ? 1 : width >= 112 ? 3 : 2;
+  const length = () => keys.reduce((n, [k, name]) => n + stringWidth(k + ' ' + name) + gap, -gap);
+  for (const optional of ['x', 'u', 'Space', 'z', '↵', '/']) {
+    if (length() <= width - 2) break;
+    const i = keys.findIndex(([k]) => k === optional);
+    if (i !== -1) keys.splice(i, 1);
+  }
+  return line({ ...props, columnGap: gap }, keys.map(([key, name]) =>
+    line({ key }, label(key, c.lime, true), label(' ' + name, c.ink))));
+}
+
+export function layout(data, columns, rows) {
+  const width = Math.max(1, columns);
+  const { state, current } = data;
+  const header = rows < 15 ? 1 : rows < 22 || width < 50 ? 2 : width >= 100 ? 3 : 4;
+  const filter = [state.project, state.host, states[state.filter]?.[0], state.query && '/' + state.query].filter(Boolean).join('  ·  ');
+  const bar = !state.palette && !state.expanded && !state.help && !!(filter || state.searching);
+  const height = rows - header - 1 - Number(bar) - (rows >= 30 ? 2 : 0);
+  const drawer = state.sidebar && (width < 69 || height < 10);
+  const left = drawer ? width : width < 69 ? 0 : width >= 100 ? 26 : 22;
+  const right = !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
+  const lines = state.expanded || state.help ? documentLines(data, width) : right ? documentLines(data, right, height) : [];
+  return { width, height, header, filter, bar, drawer, left, right, lines, maxScroll: Math.max(0, lines.length - height) };
+}
+
+export function Dashboard({ data, columns, rows, sizes = layout(data, columns, rows) }) {
+  const { width, height, header, filter, bar, drawer, left, right, lines } = sizes;
+  const { view, peers, state } = data;
+  if (width < 30 || rows < 9) return line({}, label('Rapid Dash · enlarge or q'));
+  const body = state.palette ? h(Palette, { data, width, height }) :
+    state.help || state.expanded ? h(Document, { lines, scroll: state.scroll, width, height }) :
+    h(Box, { width, height, flexShrink: 0 },
+      left > 0 && h(Sidebar, { state, view, width: left, height }),
+      !drawer && h(Browser, { data, width: width - left - right, height, filtered: bar }),
+      right > 0 && h(Document, { lines, scroll: 0, width: right, height }));
+  return block({ width, height: rows, backgroundColor: c.page },
+    h(Masthead, { peers, counts: view.counts, projects: view.folders.length, width, height: header }),
+    bar && line({ paddingX: 1, backgroundColor: c.selected },
+      fluid(label(state.searching ? '/ ' + state.query + '▏' : filter, c.lime, true,
+        { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching && muted(' Esc clear')),
+    rows >= 30 && line({}),
+    body, rows >= 30 && line({}), h(Footer, { data, width }));
+}

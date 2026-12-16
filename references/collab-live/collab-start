@@ -1,0 +1,874 @@
+#!/usr/bin/env bash
+# rapid · collab-start — open a tmux collab session in one command.
+#
+#   collab-start [--dry-run] <slugA> <slugB> [slugC ...]   start a new collab
+#   any slug + [:claude|:codex|:opencode]                  which agent runs that pane
+#                                                          (none given: same agent as the driver,
+#                                                          or "riderAgent" in ~/.rapid/config.json)
+#   collab-start solo [claude args]                        start ONE Claude in the collab tmux, here
+#                                                          (session up but its agent quit → restarts it there)
+#   collab-start --add <slug> [...]                        add agent(s) to it
+#   collab-start --add --lead <me> <slug> [...]            same, from the lead's own pane (names it driver)
+#   collab-start open                                      reattach to it
+#   collab-start resume                                    reattach, or RECREATE it after a kill/reboot
+#   collab-start kill                                      shut it down
+#   any verb + [-n <name>]                                 target a NAMED collab
+#
+# For each rapid session slug, resolves its worktree (from the `**Worktree:**`
+# header in its session doc), then opens a tmux session with one pane per slug —
+# each pane STARTED IN that session's worktree (so the collab relay can identify
+# which session the pane is) — and launches `claude` in each (or `codex` for a
+# slug written `<slug>:codex`, so Claude and Codex agents share one window). Tile
+# the panes and attach. Each pane auto-adopts its worktree's session (no /rapid resume needed);
+# then `/rapid collab <peer>` starts talking. See ./README.md.
+#
+# The tmux session is named PER REPO — `rapid-collab-<repo>` — so a collab in a
+# different repo automatically gets its own session and every verb (open / kill /
+# --add) targets the right one with no extra typing. Starting: the repo is read
+# off the slugs' worktrees. Managing (open/kill with no slugs): the repo is read
+# off your cwd (so run those from inside a collab pane, or anywhere in the repo).
+# `-n <name>` overrides the derived name — use it to run TWO collabs in one repo
+# (`rapid-collab-<name>`); pass the SAME `-n <name>` to that collab's open/kill.
+#
+# --dry-run prints the resolved slug→worktree map and the plan without touching
+# tmux. Requires: bash, tmux, node (for config parsing), and `claude` on PATH
+# (plus Codex CLI for any `:codex` pane — on PATH, or the copy bundled in the
+# ChatGPT / Codex desktop app).
+set -euo pipefail
+
+SKILL_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+RELAY="$SKILL_DIR/references/collab-live/relay.mjs"
+MUX="$SKILL_DIR/references/collab-live/mux.mjs"
+
+# On a machine with Rex, every `tmux` below goes through mux.mjs, which answers
+# for collabs that live in Rex and hands the rest to the real tmux.
+. "$SKILL_DIR/references/collab-live/mux.sh"
+
+# Bring a collab to the front: attach to it in tmux, select it in the Rex app.
+attach_to() {
+  if [ "$(in_mux "$1")" = rex ]; then exec node "$MUX" show "$1"; fi
+  if [ -n "${TMUX:-}" ]; then exec tmux switch-client -t "$1"; else exec tmux attach -t "$1"; fi
+}
+
+# tmux session names can't contain '.' or ':', so map anything outside
+# [A-Za-z0-9_-] to '-' and collapse/trim. Keeps `rapid-collab-<repo>` valid.
+sanitize() {
+  local s
+  s="$(printf '%s' "${1:-}" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')"
+  printf '%s' "$s" | sed -E 's/-+/-/g; s/^-+//; s/-+$//'
+}
+
+# Repo (main-working-tree) name for a directory inside a git repo/worktree.
+# `--git-common-dir` points at the MAIN repo's .git even from a linked worktree,
+# so the repo name is the same for every per-session worktree of that repo.
+repo_name() {
+  local dir="$1" common
+  command -v git >/dev/null 2>&1 || return 1
+  common="$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$common" in /*) ;; *) common="$dir/$common" ;; esac  # resolve if relative
+  local root
+  root="$(cd "$common/.." 2>/dev/null && pwd)" || return 1
+  basename "$root"
+}
+
+# ── Agents. A slug token is `<slug>:<agent>` (claude, codex or opencode), or a
+# bare `<slug>` = "you decide": the riderAgent setting, else the driver's own
+# agent, so a Codex driver gets Codex riders. Tokens are saved for `resume` with
+# the agent filled in, so a recreated collab keeps each pane's agent.
+token_slug()  { printf '%s' "${1%%:*}"; }
+token_agent() { case "$1" in *:*) printf '%s' "${1#*:}" ;; esac; }
+
+# rider_agent <driver's agent> → the agent a rider gets when none was named.
+rider_agent() {
+  node -e 'const fs=require("fs"),os=require("os");let a="";try{a=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/config.json","utf8")).riderAgent||""}catch{}
+process.stdout.write(["claude","codex","opencode"].includes(a)?a:process.argv[1])' "$1"
+}
+
+# Which agent is running in a pane. (Claude Code's process is named after its
+# version number, so it is the fallback, not a match.)
+pane_agent() {
+  local cmd tty
+  cmd="$(tmux display-message -p -t "$1" '#{pane_current_command}' 2>/dev/null || true)"
+  if [ "$cmd" = "node" ]; then # an npm install runs under node
+    tty="$(tmux display-message -p -t "$1" '#{pane_tty}')"
+    cmd="$(ps -t "${tty#/dev/}" -o args= 2>/dev/null | grep -oE '/(codex|opencode)( |$)' | head -1 | tr -d '/ ' || true)"
+  fi
+  case "$cmd" in codex*) printf codex ;; opencode*) printf opencode ;; *) printf claude ;; esac
+}
+
+# Codex CLI: $RAPID_CODEX, else `codex` on PATH, else the copy the desktop apps bundle.
+codex_bin() {
+  local c
+  for c in "${RAPID_CODEX:-}" "$(command -v codex 2>/dev/null || true)" \
+           /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex \
+           /Applications/Codex.app/Contents/Resources/codex-cli/bin/codex; do
+    [ -n "$c" ] && [ -x "$c" ] && { printf '%s' "$c"; return 0; }
+  done
+  return 1
+}
+
+# OpenCode: $RAPID_OPENCODE, else `opencode` on PATH, else its own install folder.
+opencode_bin() {
+  local c
+  for c in "${RAPID_OPENCODE:-}" "$(command -v opencode 2>/dev/null || true)" "$HOME/.opencode/bin/opencode"; do
+    [ -n "$c" ] && [ -x "$c" ] && { printf '%s' "$c"; return 0; }
+  done
+  return 1
+}
+
+# Claude Code can name a session when it starts (`--name`: the prompt box, the
+# /resume list and the terminal's title). Older versions don't know the flag
+# and would refuse to start, so look once (in the main shell: launch_cmd runs
+# in a subshell, which can't remember the answer).
+CLAUDE_NAMES=""
+claude_names() {
+  if [ -z "$CLAUDE_NAMES" ]; then
+    case "$(claude --help 2>/dev/null || true)" in *--name*) CLAUDE_NAMES=1 ;; *) CLAUDE_NAMES=0 ;; esac
+  fi
+  [ "$CLAUDE_NAMES" = "1" ]
+}
+
+# The command typed into a pane to start its agent: launch_cmd <agent> [prompt] [name]
+# The name is the pane's label (pane_label); only Claude Code takes one at launch.
+launch_cmd() {
+  case "$1" in
+    codex) printf '%q' "$(codex_bin)"; [ -z "${2:-}" ] || printf ' %q' "$2" ;;
+    opencode) printf '%q' "$(opencode_bin)"; [ -z "${2:-}" ] || printf ' --prompt %q' "$2" ;;
+    *) printf 'claude'
+       if [ -n "${3:-}" ] && claude_names; then printf ' --name %q' "$3"; fi
+       [ -z "${2:-}" ] || printf ' %q' "$2" ;;
+  esac
+}
+
+# Name a pane "<project> · <driver|rider|solo> · <slug>" and print the name.
+# The relay works it out from the roster, so call this after the roster is written.
+pane_label() { node "$RELAY" name "$1" "${2:-}" 2>/dev/null || true; } # <slug> [pane]
+
+# Codex and OpenCode have no `/rapid` command (a leading `/` opens their own
+# menu), so they get the same instruction in words, as their first message.
+JOIN_WORDS='Use the rapid skill: join this collab (/rapid collab)'
+
+# Claude Code's relay registers its own pane as it boots. Codex and OpenCode run
+# the relay from one background server that can't see which pane a chat is in,
+# so the launcher registers those panes, once the agent is up. Ready = the relay
+# can read a chat box there. A question on screen (trust this folder?) is not.
+bind_when_ready() { # <pane> <slug> <agent>
+  local pane="$1" slug="$2" end state=""
+  end=$(( $(date +%s) + ${RAPID_BOOT_WAIT:-45} ))
+  while [ "$(date +%s)" -lt "$end" ]; do
+    state="$(node "$RELAY" box "$pane" 2>/dev/null || true)"
+    case "$state" in
+      busy|empty)
+        TMUX="$(tmux display-message -p -t "$pane" '#{socket_path},#{pid},0')" TMUX_PANE="$pane" \
+          node "$RELAY" bind "$slug" >/dev/null 2>&1 && return 0 ;;
+    esac
+    sleep 1
+  done
+  echo "  rapid/$slug ($3) isn't ready: its window ($pane) is $([ "$state" = typed ] && echo 'asking something' || echo 'still starting'). Look: tmux capture-pane -p -t $pane | tail -20" >&2
+  return 1
+}
+
+# Open a pane for a rider beside the driver. On a narrow screen (a phone), or
+# when the window has no room left, it gets a window of its own, marked so that
+# riders.mjs puts it beside the others once the screen is wide.
+new_pane() { # <session> <dir>
+  local lead w pane=""
+  lead="$(lead_pane "$1")"
+  w="$(tmux list-clients -t "$1" -F '#{client_activity} #{client_width}' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)"
+  if [ "${w:-999}" -ge 100 ]; then
+    tmux select-layout -t "$lead" even-horizontal >/dev/null 2>&1 || true
+    # Split the last pane, so riders line up in the order they were added.
+    pane="$(tmux split-window -h -t "$(tmux list-panes -t "$lead" -F '#{pane_id}' | tail -1)" -c "$2" -P -F '#{pane_id}' 2>/dev/null || true)"
+  fi
+  if [ -z "$pane" ]; then
+    pane="$(tmux new-window -d -t "$1:" -c "$2" -P -F '#{pane_id}')"
+    tmux set-option -p -t "$pane" @rapid_tab 1
+  fi
+  printf '%s' "$pane"
+}
+
+# Arrange the panes the way `rapid layout` says (default: columns).
+tile_panes() { node "$(dirname "$RELAY")/riders.mjs" tile --session "$1" || true; }
+
+# Start the watcher that closes finished riders (riders.mjs; one per session).
+watch_riders() { node "$(dirname "$RELAY")/riders.mjs" ensure --session "$1" >/dev/null 2>&1 || true; }
+
+# Live mode needs the relay registered with Codex too. Codex hands MCP servers a
+# trimmed environment, so TMUX/TMUX_PANE are passed through explicitly — without
+# them the relay can't tell which pane it serves. Idempotent: skips if present.
+ensure_codex_relay() {
+  local cfg="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  mkdir -p "$(dirname "$cfg")"
+  grep -qE '^\[mcp_servers\.rapid-collab\]' "$cfg" 2>/dev/null && return 0
+  printf '\n[mcp_servers.rapid-collab]\ncommand = "node"\nargs = ["%s"]\nenv_vars = ["TMUX", "TMUX_PANE", "REX_BLOCK", "REX_BIN_DIR"]\n' "$RELAY" >> "$cfg"
+  echo "Registered the collab relay with Codex ($cfg)."
+}
+
+# The same for OpenCode's config. (It reads Claude Code's skills folder by
+# itself, so the skill needs no link.)
+ensure_opencode_relay() {
+  node -e '
+const fs=require("fs"),os=require("os"),path=require("path");
+const dir=process.env.XDG_CONFIG_HOME||os.homedir()+"/.config";
+const f=dir+"/opencode/opencode.json";
+if(fs.existsSync(f+"c")) process.exit(fs.readFileSync(f+"c","utf8").includes("rapid-collab")?0:3);
+let raw="{}",c; try{raw=fs.readFileSync(f,"utf8")}catch{}
+try{c=JSON.parse(raw)}catch{process.exit(raw.includes("rapid-collab")?0:3)}
+if(c.mcp&&(c.mcp["rapid-collab"]||(c.mcp.servers||{})["rapid-collab"])) process.exit(0);
+c.mcp={...(c.mcp||{}),"rapid-collab":{type:"local",command:["node",process.argv[1]],enabled:true}};
+fs.mkdirSync(path.dirname(f),{recursive:true});
+fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n");
+console.log("Registered the collab relay with OpenCode ("+f+").");' "$RELAY" ||
+    echo "collab-start: add the relay to OpenCode yourself (its config has comments): opencode mcp add  →  node $RELAY" >&2
+}
+
+# Codex reads rapid from its own skills folder, and a plain copy there goes
+# stale: it then has no idea what a newer prime (`/rapid driver`) means and
+# improvises. Before any Codex pane starts, point that folder at this skill.
+# A symlink to this skill is left alone; a git clone of its own is fast-forwarded;
+# anything else (an old copy) is moved to ~/.rapid/ and replaced by a symlink.
+ensure_codex_skill() {
+  local dir="${CODEX_HOME:-$HOME/.codex}/skills" dest me bak
+  dest="$dir/rapid"
+  me="$(cd "$SKILL_DIR" && pwd -P)"
+  if [ -d "$dest" ] && [ "$(cd "$dest" && pwd -P)" = "$me" ]; then return 0; fi
+  if [ -d "$dest/.git" ] && [ ! -L "$dest" ]; then
+    git -C "$dest" pull --ff-only -q 2>/dev/null ||
+      echo "collab-start: couldn't update Codex's rapid skill ($dest) — run: git -C $dest pull" >&2
+    return 0
+  fi
+  mkdir -p "$dir"
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    bak="$HOME/.rapid/codex-skill-backup-$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$HOME/.rapid"
+    mv "$dest" "$bak"
+    echo "Moved an old copy of Codex's rapid skill to $bak."
+  fi
+  ln -s "$me" "$dest"
+  echo "Linked Codex's rapid skill to $me, so Codex always reads the current version."
+}
+
+# Validate the agent list up front so a typo or a missing Codex fails before any
+# tmux session is created.
+check_agents() {
+  local a
+  for a in "$@"; do
+    case "$a" in
+      claude) ;;
+      codex)
+        codex_bin >/dev/null || {
+          echo "collab-start: a ':codex' pane needs Codex CLI — not on PATH and no desktop-app copy found." >&2
+          echo "  install it (npm i -g @openai/codex) or set RAPID_CODEX=/path/to/codex" >&2
+          exit 1
+        }
+        ensure_codex_skill ;;
+      opencode)
+        opencode_bin >/dev/null || {
+          echo "collab-start: an ':opencode' pane needs OpenCode — not on PATH." >&2
+          echo "  install it (brew install opencode) or set RAPID_OPENCODE=/path/to/opencode" >&2
+          exit 1
+        }
+        ensure_opencode_relay ;;
+      *) echo "collab-start: unknown agent '$a' — use <slug>:claude, <slug>:codex or <slug>:opencode." >&2; exit 2 ;;
+    esac
+  done
+}
+
+# Register the relay with Codex when live mode is on and a Codex pane is coming.
+maybe_codex_relay() {
+  local a live
+  live="$(node -e 'const fs=require("fs"),os=require("os");try{const c=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/config.json","utf8"));process.stdout.write(c.collabLive?"1":"0")}catch{process.stdout.write("0")}')"
+  [ "$live" = "1" ] || return 0
+  for a in "$@"; do [ "$a" = "codex" ] && { ensure_codex_relay; return 0; }; done
+  # No Codex pane is the normal case. Without this the loop's last test leaves status 1,
+  # and under `set -e` the launcher exits here, silently, before tmux is ever started.
+  return 0
+}
+
+# Write the roster: the `**Room**` line in the lead's doc and an "opened with"
+# pointer in each rider's.  write_roster <keep:0|1> <sroot> <lead> <rider> [...]
+# keep=1 (used by --add --lead) leaves an existing Room line alone — the lead
+# edits its own roster when it adds a rider to a collab that already has one.
+write_roster() {
+  node -e '
+const fs=require("fs");
+const [keep,sroot,lead,...riders]=process.argv.slice(1);
+const hhmm=new Date().toTimeString().slice(0,5);
+const doc=(s)=>{const p=sroot+"/"+s+".md";return fs.existsSync(p)?p:sroot+"/archive/"+s+".md";};
+function upsert(file,line,replaceRoom){
+  let s; try{s=fs.readFileSync(file,"utf8");}catch{return;}
+  if(s.includes(line)) return;
+  if(!/^## Collab\s*$/m.test(s)) s=s.replace(/\s*$/,"\n\n## Collab\n");
+  if(replaceRoom && keep==="1" && /^\*\*Room\*\* ·.*$/m.test(s)) return;
+  if(replaceRoom && /^\*\*Room\*\* ·.*$/m.test(s)){
+    fs.writeFileSync(file,s.replace(/^\*\*Room\*\* ·.*$/m,line)); return;
+  }
+  fs.writeFileSync(file,s.replace(/^(## Collab\s*\n)/m,"$1"+line+"\n"));
+}
+const names=[lead,...riders].map(x=>"rapid/"+x);
+const roster= riders.length===1
+  ? "**Room** · rapid/"+lead+" ⇄ rapid/"+riders[0]+" · driver: rapid/"+lead
+  : "**Room** · lead: rapid/"+lead+" · members: "+names.join(", ")+" · owns: (unassigned)";
+upsert(doc(lead),roster,true);
+for(const r of riders)
+  upsert(doc(r),"- ["+hhmm+"] collab opened with rapid/"+lead+" — room: rapid/"+lead+" · driver: rapid/"+lead+" (you are a rider)",false);
+' "$@"
+}
+
+# Session name for a derived-or-overridden collab name (NAME may be empty).
+sess_for() { printf 'rapid-collab-%s' "$(sanitize "$1")"; }
+
+# Remember a collab's composition (name + slugs) in ~/.rapid/collab-last.json so
+# `resume` can recreate it after a kill or reboot. Survives `kill` on purpose —
+# kill ends the processes; the record is what lets resume bring them back.
+#   save_composition <merge:0|1> <sess> <name> <slug> [...]
+# merge=1 unions the slugs into an existing record (used by --add).
+save_composition() {
+  node -e '
+const fs=require("fs"),os=require("os");
+const dir=os.homedir()+"/.rapid", f=dir+"/collab-last.json";
+const [merge,sess,name,...slugs]=process.argv.slice(1);
+let d={}; try{d=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}
+const prev=(merge==="1"&&d[sess]&&Array.isArray(d[sess].slugs))?d[sess].slugs:[];
+// Tokens may carry an agent (`slug:codex`); one entry per slug, newest wins.
+const bySlug=new Map();
+for(const t of [...prev,...slugs]) bySlug.set(t.split(":")[0],t);
+d[sess]={name:name||((merge==="1"&&d[sess]&&d[sess].name)||""),
+         slugs:[...bySlug.values()]};
+try{fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(f,JSON.stringify(d,null,2)+"\n");}catch{}' "$@"
+}
+
+# List running tmux sessions whose name is a rapid collab (`rapid-collab*`).
+running_collabs() {
+  tmux list-sessions -F '#{session_name}' 2>/dev/null \
+    | grep -E '^rapid-collab(-.*)?$' || true
+}
+
+# The lead's pane: the first pane of the session's first window.
+lead_pane() {
+  tmux list-panes -s -t "$1" -F '#{window_index} #{pane_index} #{pane_id}' \
+    | sort -n -k1,1 -k2,2 | head -1 | cut -d' ' -f3
+}
+
+# Is a pane sitting at an empty shell prompt (its agent exited, the session
+# didn't)? True when the pane's own process is a shell AND that shell holds the
+# terminal's foreground ("+" in ps's stat). A running agent takes the foreground.
+pane_at_prompt() {
+  local pid comm
+  pid="$(tmux display-message -p -t "$1" '#{pane_pid}' 2>/dev/null)" || return 1
+  comm="$(ps -o comm= -p "$pid" 2>/dev/null)" || return 1
+  comm="${comm##*/}"
+  case "${comm#-}" in sh|bash|zsh|fish|dash|ksh|tcsh|csh|nu) ;; *) return 1 ;; esac
+  case "$(ps -o stat= -p "$pid" 2>/dev/null)" in *+*) return 0 ;; *) return 1 ;; esac
+}
+
+# ── Parse -n/--name early so the lifecycle verbs (open/kill) can see it.
+# We do a first pass ONLY for the name flag; the main arg loop below re-parses
+# the rest (slugs, --dry-run, --add). This keeps `-n <name> open` working.
+NAME=""
+_args=("$@")
+i=0
+while [ "$i" -lt "${#_args[@]}" ]; do
+  case "${_args[$i]}" in
+    -n|--name)
+      i=$((i+1))
+      [ "$i" -lt "${#_args[@]}" ] || { echo "collab-start: -n needs a name." >&2; exit 2; }
+      NAME="${_args[$i]}"
+      ;;
+  esac
+  i=$((i+1))
+done
+
+# Resolve the target session for a LIFECYCLE verb (open/kill — no slugs given):
+#   1. -n <name>                  → rapid-collab-<name>            (explicit)
+#   2. cwd's repo has a session   → rapid-collab-<repo>           (the common case)
+#   3. exactly one collab running → that one  (covers a legacy plain `rapid-collab`)
+#   4. none running               → the cwd-derived candidate     (for a sane message)
+#   5. several running, no match  → list them and ask for -n      (ambiguous)
+# Prints the chosen session name on stdout; on ambiguity prints guidance to
+# stderr and returns 2.
+resolve_lifecycle_sess() {
+  local running; running="$(running_collabs)"
+  if [ -n "$NAME" ]; then sess_for "$NAME"; return 0; fi
+  local repo cand=""
+  if repo="$(repo_name "$PWD" 2>/dev/null)" && [ -n "$repo" ]; then
+    cand="$(sess_for "$repo")"
+    if printf '%s\n' "$running" | grep -qxF "$cand"; then printf '%s' "$cand"; return 0; fi
+  fi
+  local n; n="$(printf '%s\n' "$running" | grep -c . || true)"
+  if [ "$n" = "1" ]; then printf '%s' "$running"; return 0; fi
+  if [ "$n" = "0" ]; then printf '%s' "${cand:-rapid-collab}"; return 0; fi
+  echo "collab-start: several collabs are running and none matches this repo:" >&2
+  printf '%s\n' "$running" | sed 's/^/    /' >&2
+  echo "  Say which with -n:  rapid -n <name> ${VERB:-open}" >&2
+  echo "  (the name is the part after 'rapid-collab-')" >&2
+  return 2
+}
+
+# ── solo: start ONE Claude in the collab tmux, at the current directory. A chat
+# started this way can add riders to itself later (`/rapid collab <N>` → --add
+# --lead) with no closing the chat and no pasting a command into a new window.
+# Anything after `solo` is passed to claude (`rapid-driver --continue`).
+SOLO_AT=-1
+if [ "${1:-}" = "solo" ]; then SOLO_AT=1
+elif { [ "${1:-}" = "-n" ] || [ "${1:-}" = "--name" ]; } && [ "${3:-}" = "solo" ]; then SOLO_AT=3
+fi
+if [ "$SOLO_AT" -gt 0 ]; then
+  shift "$SOLO_AT"
+  SOLO_AGENT=claude
+  case "${1:-}" in
+    codex|claude|opencode) SOLO_AGENT="$1"; shift ;;
+  esac
+  check_agents "$SOLO_AGENT"
+  maybe_codex_relay "$SOLO_AGENT"
+  command -v tmux >/dev/null || { echo "collab-start: tmux not found (brew install tmux)." >&2; exit 1; }
+  if [ -n "$NAME" ]; then
+    SESS="$(sess_for "$NAME")"
+  else
+    REPO="$(repo_name "$PWD" 2>/dev/null || true)"
+    if [ -z "$REPO" ]; then
+      echo "collab-start: start needs a git repo (run it from inside one), or a name: rapid -n <name> start" >&2
+      exit 1
+    fi
+    SESS="$(sess_for "$REPO")"
+  fi
+  # The chat is the driver from its first second. RAPID_ROLE=driver rides on
+  # the command line (not the tmux session env) so rider panes split off later
+  # don't inherit it. With no claude arguments it is also primed with
+  # `/rapid driver`, as rider panes are primed with `/rapid collab`: it opens
+  # (or reuses) a session and says it's the driver before the user types.
+  # With arguments (--continue, --resume …) the prime is skipped, since a
+  # positional prompt could be misread; the env var still tells the skill.
+  # `solo codex|opencode [args]` runs the lead in that agent. Neither has a
+  # `/rapid` command, so the boot prime is the same instruction in words (it
+  # also becomes the chat's title).
+  PRIME='Use the rapid skill: start as the driver (/rapid driver)'
+  [ "$SOLO_AGENT" = "claude" ] && PRIME='/rapid driver'
+  [ "$#" -eq 0 ] || PRIME=""
+  CMD="RAPID_ROLE=driver $(launch_cmd "$SOLO_AGENT" "$PRIME")"
+  for a in "$@"; do CMD="$CMD $(printf '%q' "$a")"; done
+  if ! tmux has-session -t "=$SESS" 2>/dev/null; then
+    tmux new-session -d -s "$SESS" -c "$PWD"
+    tmux send-keys -t "$SESS" "$CMD" Enter
+    tile_panes "$SESS"
+  else
+    # The session outlives its agent: quit Claude and the tmux is still there
+    # with a bare prompt. Reattaching to that starts nothing (and from inside
+    # it does nothing at all), so start the agent in the lead's pane instead.
+    LEAD_PANE="$(lead_pane "$SESS")"
+    if [ "${TMUX_PANE:-${REX_BLOCK:-}}" = "$LEAD_PANE" ] && [ -t 0 ] && [ -t 1 ]; then
+      # Typed at the lead's own prompt. The shell reads this once we exit.
+      echo "No agent was running in '$SESS' — starting $SOLO_AGENT here."
+      tmux send-keys -t "$LEAD_PANE" "$CMD" Enter
+      watch_riders "$SESS"
+      exit 0
+    elif pane_at_prompt "$LEAD_PANE"; then
+      echo "No agent was running in '$SESS' — starting $SOLO_AGENT in its lead pane."
+      # Leave scrollback mode and drop anything half-typed, or it joins our line.
+      [ "$(tmux display-message -p -t "$LEAD_PANE" '#{pane_in_mode}')" = "0" ] ||
+        tmux send-keys -t "$LEAD_PANE" -X cancel
+      tmux send-keys -t "$LEAD_PANE" C-c
+      sleep 0.3
+      [ "$(tmux display-message -p -t "$LEAD_PANE" '#{pane_current_path}')" = "$(pwd -P)" ] ||
+        CMD="cd $(printf '%q' "$PWD") && $CMD"
+      tmux send-keys -t "$LEAD_PANE" "$CMD" Enter
+    else
+      echo "'$SESS' is already running — reattaching. (A second one in this repo: rapid -n <name> start)"
+    fi
+    tmux select-window -t "$LEAD_PANE"
+    tmux select-pane -t "$LEAD_PANE"
+    watch_riders "$SESS"
+  fi
+  attach_to "$SESS"
+fi
+
+# ── open / resume / kill: manage the collab (closing the terminal window only
+# DETACHES tmux — the panes and their agents keep running until `kill`). The
+# target session is resolved from -n / cwd's repo / the sole running collab. ──
+# (The verb may sit after `-n <name>`, so scan all args, not just $1.)
+VERB=""
+for a in "$@"; do case "$a" in open|resume|kill|which) VERB="$a"; break ;; esac; done
+case "$VERB" in
+  which)
+    # Print the session open/kill would act on (used by `rapid rider`).
+    resolve_lifecycle_sess || exit 2
+    echo
+    exit 0
+    ;;
+  open)
+    command -v tmux >/dev/null || { echo "collab-start: tmux not found." >&2; exit 1; }
+    SESS="$(resolve_lifecycle_sess)" || exit 2
+    if ! tmux has-session -t "$SESS" 2>/dev/null; then
+      echo "collab-start: no '$SESS' session running. Bring back the last one:" >&2
+      echo "  rapid resume   (or start fresh: rapid start)" >&2
+      exit 1
+    fi
+    tile_panes "$SESS"
+    watch_riders "$SESS"
+    attach_to "$SESS"
+    ;;
+  resume)
+    # Reattach if the collab is still running; otherwise recreate it from the
+    # composition saved in ~/.rapid/collab-last.json (written on start/--add,
+    # kept across kill) by re-execing the fresh-start path with those slugs.
+    command -v tmux >/dev/null || { echo "collab-start: tmux not found." >&2; exit 1; }
+    SESS="$(resolve_lifecycle_sess)" || exit 2
+    if tmux has-session -t "$SESS" 2>/dev/null; then
+      attach_to "$SESS"
+    fi
+    # Look up the record: the resolved session's, or — if it has none and
+    # exactly one collab was ever recorded — that one (echoing the switch).
+    # Output: line 1 = session name, line 2 = -n name (may be blank), 3+ = slugs.
+    REC="$(node -e '
+const fs=require("fs"),os=require("os");
+let d={}; try{d=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/collab-last.json","utf8"))}catch{}
+let sess=process.argv[1];
+if(!(d[sess]&&Array.isArray(d[sess].slugs)&&d[sess].slugs.length)){
+  const keys=Object.keys(d).filter(k=>d[k]&&Array.isArray(d[k].slugs)&&d[k].slugs.length);
+  if(keys.length===1) sess=keys[0]; else process.exit(0);
+}
+console.log(sess); console.log(d[sess].name||"");
+for(const s of d[sess].slugs) console.log(s.includes(":")?s:s+":claude");' "$SESS")"
+    if [ -z "$REC" ]; then
+      echo "collab-start: nothing to resume — no saved composition for '$SESS'." >&2
+      KNOWN="$(node -e '
+const fs=require("fs"),os=require("os");
+try{const d=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/collab-last.json","utf8"));
+  process.stdout.write(Object.keys(d).join("\n"));}catch{}')"
+      if [ -n "$KNOWN" ]; then
+        echo "  saved collabs:" >&2
+        printf '%s\n' "$KNOWN" | sed 's/^/    /' >&2
+        echo "  pick one with:  rapid -n <name> resume   (name = part after 'rapid-collab-')" >&2
+      fi
+      echo "  or start fresh:  rapid-collab <slugA> <slugB>" >&2
+      exit 1
+    fi
+    REC_SESS="$(printf '%s\n' "$REC" | sed -n '1p')"
+    REC_NAME="$(printf '%s\n' "$REC" | sed -n '2p')"
+    REC_SLUGS=()
+    while IFS= read -r s; do [ -n "$s" ] && REC_SLUGS+=("$s"); done < <(printf '%s\n' "$REC" | tail -n +3)
+    echo "Resuming '$REC_SESS' with: ${REC_SLUGS[*]}"
+    if [ -n "$REC_NAME" ]; then exec "$0" -n "$REC_NAME" "${REC_SLUGS[@]}"; else exec "$0" "${REC_SLUGS[@]}"; fi
+    ;;
+  kill)
+    command -v tmux >/dev/null || { echo "collab-start: tmux not found." >&2; exit 1; }
+    SESS="$(resolve_lifecycle_sess)" || exit 2
+    if ! tmux has-session -t "$SESS" 2>/dev/null; then
+      echo "collab-start: no '$SESS' session running — nothing to kill."
+      exit 0
+    fi
+    KILLED_PANES="$(tmux list-panes -s -t "$SESS" -F '#{pane_id}' | tr '\n' ' ')"
+    N="$(echo "$KILLED_PANES" | wc -w | tr -d ' ')"
+    # Name the slugs going down (registry pane → slug), then prune them from
+    # the relay registry so a stale entry can't misroute a future live send.
+    KILLED_SLUGS="$(node -e '
+const fs=require("fs"),os=require("os");
+const killed=new Set((process.argv[1]||"").split(/\s+/).filter(Boolean));
+try{const d=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/collab-panes.json","utf8"));
+  process.stdout.write(Object.keys(d).filter(k=>killed.has(d[k].pane)).join(", "));}catch{}' "$KILLED_PANES")"
+    tmux kill-session -t "$SESS"
+    node -e '
+const fs=require("fs"),os=require("os");
+const f=os.homedir()+"/.rapid/collab-panes.json";
+const killed=new Set((process.argv[1]||"").split(/\s+/).filter(Boolean));
+try{const d=JSON.parse(fs.readFileSync(f,"utf8"));
+  let changed=false;
+  for(const k of Object.keys(d)) if(killed.has(d[k].pane)){delete d[k];changed=true;}
+  if(changed) fs.writeFileSync(f,JSON.stringify(d,null,2)+"\n");}catch{}' "$KILLED_PANES"
+    echo "Killed '$SESS' — $N agent pane(s) closed${KILLED_SLUGS:+ ($KILLED_SLUGS)}."
+    echo "Session docs, worktrees, and branches are untouched — this ends the"
+    echo "processes, not the work. Reopen anytime:  rapid resume"
+    exit 0
+    ;;
+esac
+
+DRY=0
+ADD=0
+LEAD=""
+SLUGS=()
+AGENTS=()
+TOKENS=()
+args=("$@")
+i=0
+while [ "$i" -lt "${#args[@]}" ]; do
+  a="${args[$i]}"
+  case "$a" in
+    --dry-run) DRY=1 ;;
+    --add) ADD=1 ;;
+    --lead)
+      i=$((i+1))
+      [ "$i" -lt "${#args[@]}" ] || { echo "collab-start: --lead needs a slug." >&2; exit 2; }
+      LEAD="${args[$i]}" ;;
+    -n|--name) i=$((i+1)) ;;  # value already captured into NAME in the early pass
+    -h|--help)
+      echo "usage: rapid-collab [--dry-run] <slugA> <slugB> [...]   start a new collab tmux (rapid-collab-<repo>)"
+      echo "       <slug>:claude | :codex | :opencode               which agent runs that pane (default: the driver's)"
+      echo "       rapid-collab solo [claude args]                  start ONE Claude in the collab tmux, here (add riders later)"
+      echo "       rapid-collab --add [--dry-run] <slug> [...]      add agent(s) to the running one"
+      echo "       rapid-collab --add --lead <slug> <slug> [...]    same, run BY the lead's own pane: names it the driver"
+      echo "       rapid-collab open                                reattach to the running collab"
+      echo "       rapid-collab resume                              reattach, or recreate it after kill/reboot"
+      echo "       rapid-collab kill                                shut it down (panes + agents; docs/worktrees kept)"
+      echo "       ... -n <name>                                    target rapid-collab-<name> (2nd collab in a repo)"
+      exit 0 ;;
+    -*) echo "collab-start: unknown flag '$a'" >&2; exit 2 ;;
+    *) SLUGS+=("$(token_slug "$a")"); AGENTS+=("$(token_agent "$a")"); TOKENS+=("$a") ;;
+  esac
+  i=$((i+1))
+done
+
+# Fresh start needs ≥2; --add needs ≥1 (adding a single agent is the point).
+MIN=2; [ "$ADD" = "1" ] && MIN=1
+if [ "${#SLUGS[@]}" -lt "$MIN" ]; then
+  echo "collab-start: need at least $MIN session slug(s)." >&2
+  echo "usage: rapid-collab [--dry-run] <a> <b> [...]   |   rapid-collab --add <slug> [...]" >&2
+  exit 2
+fi
+# Resolve sessionsRoot the same way the skill does (config.json → default).
+SROOT="$(node -e '
+const fs=require("fs"),os=require("os");
+let s=os.homedir()+"/.rapid/sessions";
+try{const c=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/config.json","utf8"));
+  if(c.sessionsRoot) s=c.sessionsRoot;}catch{}
+process.stdout.write(s.replace(/^~(?=$|\/)/, os.homedir()));
+')"
+
+expand_tilde() { case "$1" in "~"|"~/"*) printf '%s' "${HOME}${1#\~}";; *) printf '%s' "$1";; esac; }
+
+# Resolve each slug → worktree dir (doc may be live or archived).
+WTS=()
+for slug in "${SLUGS[@]}"; do
+  doc="$SROOT/$slug.md"
+  [ -f "$doc" ] || doc="$SROOT/archive/$slug.md"
+  if [ ! -f "$doc" ]; then
+    echo "collab-start: no session doc for '$slug' under $SROOT" >&2; exit 1
+  fi
+  wt="$(grep -m1 '^\*\*Worktree:\*\*' "$doc" | sed -E 's/^\*\*Worktree:\*\*[[:space:]]*//; s/[[:space:]]*$//')"
+  wt="$(expand_tilde "$wt")"
+  if [ -z "$wt" ] || [ "$wt" = "n/a" ] || [ ! -d "$wt" ]; then
+    echo "collab-start: '$slug' has no usable worktree (got: '${wt:-<empty>}'). Live collab needs a worktree." >&2
+    exit 1
+  fi
+  WTS+=("$wt")
+done
+
+# Derive the tmux session name. `-n <name>` wins; otherwise it's the repo the
+# slugs' worktrees belong to (all slugs in a collab share one repo), so a collab
+# in a different repo lands in its own session automatically.
+if [ -n "$NAME" ]; then
+  SESS="$(sess_for "$NAME")"
+else
+  REPO="$(repo_name "${WTS[0]}" 2>/dev/null || true)"
+  if [ -z "$REPO" ]; then
+    echo "collab-start: couldn't read the repo for '${SLUGS[0]}' (worktree ${WTS[0]})." >&2
+    echo "  Pass an explicit name instead:  rapid-collab -n <name> ${SLUGS[*]}" >&2
+    exit 1
+  fi
+  SESS="$(sess_for "$REPO")"
+fi
+
+# Fill in the agent for every slug that didn't name one. The driver is the first
+# slug of a fresh start, or the first pane of the collab being added to.
+if [ "$ADD" = "1" ]; then
+  DRIVER_AGENT=claude
+  ! tmux has-session -t "=$SESS" 2>/dev/null || DRIVER_AGENT="$(pane_agent "$(lead_pane "$SESS")")"
+else
+  DRIVER_AGENT="${AGENTS[0]:-claude}"
+  AGENTS[0]="$DRIVER_AGENT"
+fi
+RIDER_AGENT="$(rider_agent "$DRIVER_AGENT")"
+for i in "${!SLUGS[@]}"; do
+  AGENTS[$i]="${AGENTS[$i]:-$RIDER_AGENT}"
+  TOKENS[$i]="${SLUGS[$i]}:${AGENTS[$i]}"
+done
+check_agents "${AGENTS[@]}"
+
+# Cap total panes at 8 (override: RAPID_COLLAB_MAX). In --add mode, count the
+# panes already in the session.
+MAX="${RAPID_COLLAB_MAX:-8}"
+EXIST=0
+if [ "$ADD" = "1" ] && tmux has-session -t "$SESS" 2>/dev/null; then
+  EXIST=$(tmux list-panes -s -t "$SESS" -F '#{window_index} #{@rapid_tab}' 2>/dev/null | awk 'NR==1{w=$1} $1==w||$2==1{n++} END{print n+0}')
+fi
+if [ "$(( EXIST + ${#SLUGS[@]} ))" -gt "$MAX" ]; then
+  echo "collab-start: max $MAX panes per collab (have $EXIST, adding ${#SLUGS[@]}). Stacked" >&2
+  echo "  tmux gets unreadable past that. Raise it with RAPID_COLLAB_MAX=<n> if you must." >&2
+  exit 2
+fi
+
+# ── --add mode: drop the slug(s) into the ALREADY-running collab as new panes ──
+if [ "$ADD" = "1" ]; then
+  if ! tmux has-session -t "$SESS" 2>/dev/null; then
+    echo "collab-start: no '$SESS' session to add to. Start one first:" >&2
+    echo "  rapid-collab <slugA> <slugB>" >&2
+    exit 1
+  fi
+  if [ "$DRY" = "1" ]; then
+    echo "collab-start --add (dry run) — would add to '$SESS' (has $EXIST pane(s)):"
+    for i in "${!SLUGS[@]}"; do echo "  + ${SLUGS[$i]}  →  cd ${WTS[$i]} && ${AGENTS[$i]}"; done
+    exit 0
+  fi
+  command -v tmux >/dev/null || { echo "collab-start: tmux not found." >&2; exit 1; }
+  # One window per rider. Two requests at once (the driver's and the user's)
+  # would otherwise open the same session twice, and messages reach only one.
+  for i in "${!SLUGS[@]}"; do
+    real_wt="$(cd "${WTS[$i]}" && pwd -P)"
+    while read -r pane dir; do
+      [ "$dir" = "$real_wt" ] && ! pane_at_prompt "$pane" || continue
+      echo "collab-start: rapid/${SLUGS[$i]} is already open in '$SESS' ($pane). Nothing added." >&2
+      exit 1
+    done < <(tmux list-panes -s -t "$SESS" -F '#{pane_id} #{pane_current_path}')
+  done
+  maybe_codex_relay "${AGENTS[@]}"
+  NEW=()
+  for i in "${!SLUGS[@]}"; do
+    NEW+=("$(new_pane "$SESS" "${WTS[$i]}")")
+  done
+  tile_panes "$SESS"
+  if [ -n "$LEAD" ]; then
+    # Run from the lead's own pane (a `solo` chat adding its first riders): name
+    # that pane the lead, write the roster, and keep the lead in the saved set.
+    node "$RELAY" bind "$LEAD" >/dev/null 2>&1 \
+      || echo "collab-start: couldn't bind this pane to '$LEAD' — run --add --lead from the lead's own tmux pane." >&2
+    write_roster 1 "$SROOT" "$LEAD" "${SLUGS[@]}"
+    save_composition 1 "$SESS" "$NAME" "$LEAD:$DRIVER_AGENT" "${TOKENS[@]}"
+  else
+    save_composition 1 "$SESS" "$NAME" "${TOKENS[@]}"
+  fi
+  # Started after the roster is written, since a Codex or OpenCode rider joins
+  # the room with its very first message. Named after it too: the roster is
+  # what says who is the driver and who is a rider.
+  [ -z "$LEAD" ] || pane_label "$LEAD" >/dev/null
+  case " ${AGENTS[*]} " in *" claude "*) claude_names || true ;; esac
+  for i in "${!NEW[@]}"; do
+    LABEL="$(pane_label "${SLUGS[$i]}" "${NEW[$i]}")"
+    case "${AGENTS[$i]}" in
+      claude) tmux send-keys -t "${NEW[$i]}" "$(launch_cmd claude "" "$LABEL")" Enter ;;
+      *) tmux send-keys -t "${NEW[$i]}" "$(launch_cmd "${AGENTS[$i]}" "$JOIN_WORDS")" Enter ;;
+    esac
+  done
+  echo "Added ${#SLUGS[@]} pane(s) to '$SESS':"
+  for i in "${!SLUGS[@]}"; do echo "  ${NEW[$i]}  ${SLUGS[$i]}  ${AGENTS[$i]}  (${WTS[$i]})"; done
+  echo
+  CLAUDES=0
+  for i in "${!NEW[@]}"; do
+    if [ "${AGENTS[$i]}" = "claude" ]; then CLAUDES=1; continue; fi
+    ! bind_when_ready "${NEW[$i]}" "${SLUGS[$i]}" "${AGENTS[$i]}" ||
+      echo "rapid/${SLUGS[$i]} is up and joining by itself. Send it its lane now."
+  done
+  if [ "$CLAUDES" = "1" ]; then
+    echo "Claude panes auto-adopt their directory's session. Once its agent is up,"
+    echo "have it join:  /rapid collab <lead-slug> joining — what should I take?"
+  fi
+  watch_riders "$SESS"
+  exit 0
+fi
+
+if [ "$DRY" = "1" ]; then
+  echo "collab-start (dry run) — would open tmux session '$SESS':"
+  for i in "${!SLUGS[@]}"; do
+    echo "  pane $i: ${SLUGS[$i]}  →  cd ${WTS[$i]} && ${AGENTS[$i]}"
+  done
+  echo "then: each pane auto-adopts its dir's session (no /rapid resume); '/rapid collab <peer>' to talk."
+  exit 0
+fi
+
+command -v tmux >/dev/null || { echo "collab-start: tmux not found (brew install tmux)." >&2; exit 1; }
+
+if tmux has-session -t "$SESS" 2>/dev/null; then
+  echo "collab-start: a tmux session named '$SESS' already exists." >&2
+  echo "  to ADD agents to it:  rapid-collab --add <slug> [...]" >&2
+  echo "  reattach:  rapid open   ·   or shut it down:  rapid kill" >&2
+  exit 1
+fi
+
+# ── Pre-write the roster so every agent knows who's who at boot. ──
+# The FIRST slug is the driver/lead (pane 0); the room lives in ITS doc. Riders
+# get an "opened with" pointer in theirs. This is the hand-written roster line
+# live mode expects — the primed panes (below) read it the moment they bind, so
+# the driver knows it has riders (and who they are) before the user says a word.
+write_roster 0 "$SROOT" "${SLUGS[@]}"
+
+maybe_codex_relay "${AGENTS[@]}"
+
+# Build the panes: first pane = new session, the rest = splits. Each pane starts
+# in its slug's worktree (-c) so the relay auto-registers the right session.
+PANES=()
+tmux new-session -d -s "$SESS" -c "${WTS[0]}"
+PANES+=("$(tmux list-panes -t "$SESS" -F '#{pane_id}' | head -1)")
+for i in $(seq 1 $(( ${#SLUGS[@]} - 1 ))); do
+  PANES+=("$(new_pane "$SESS" "${WTS[$i]}")")
+done
+tile_panes "$SESS"
+
+# Launch each pane's agent after the layout is settled, each pane named first.
+case " ${AGENTS[*]} " in *" claude "*) claude_names || true ;; esac
+for i in "${!PANES[@]}"; do
+  LABEL="$(pane_label "${SLUGS[$i]}" "${PANES[$i]}")"
+  case "${AGENTS[$i]}" in
+    claude) tmux send-keys -t "${PANES[$i]}" "$(launch_cmd claude "" "$LABEL")" Enter ;;
+    *) tmux send-keys -t "${PANES[$i]}" "$(launch_cmd "${AGENTS[$i]}" "$JOIN_WORDS")" Enter
+       (set +e; bind_when_ready "${PANES[$i]}" "${SLUGS[$i]}" "${AGENTS[$i]}") >/dev/null 2>&1 & ;;
+  esac
+done
+
+# ── Prime the panes (live mode only): as each pane's relay registers, type
+# `/rapid collab` into it so the agent binds its identity and reads the roster
+# BEFORE the user says anything — this is what makes the driver treat "the
+# rider" as its live peer, not a subagent. Runs in the background so attaching
+# isn't delayed; if a pane never registers (relay missing, live mode off), it
+# just isn't primed and the manual kickoff lines printed below still apply.
+# Claude panes only: Codex and OpenCode got the same line as their first message.
+LIVE="$(node -e 'const fs=require("fs"),os=require("os");try{const c=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/config.json","utf8"));process.stdout.write(c.collabLive?"1":"0")}catch{process.stdout.write("0")}')"
+if [ "$LIVE" = "1" ]; then
+  (
+    set +eu
+    end=$(( $(date +%s) + 150 ))
+    pending=()
+    for i in "${!SLUGS[@]}"; do [ "${AGENTS[$i]}" != "claude" ] || pending+=("$i"); done
+    while [ "${#pending[@]}" -gt 0 ] && [ "$(date +%s)" -lt "$end" ]; do
+      sleep 3
+      still=()
+      for i in ${pending[@]+"${pending[@]}"}; do
+        # Registered = this slug's registry entry points at OUR pane (a stale
+        # entry from an old collab must not trigger a premature prime).
+        if node -e '
+const fs=require("fs"),os=require("os");
+try{const d=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/collab-panes.json","utf8"));
+  const e=d[process.argv[1]];process.exit(e&&e.pane===process.argv[2]?0:1);}catch{process.exit(1);}' \
+          "${SLUGS[$i]}" "${PANES[$i]}" 2>/dev/null; then
+          node "$RELAY" type "${PANES[$i]}" '/rapid collab' 2>/dev/null
+        else
+          still+=("$i")
+        fi
+      done
+      pending=()
+      for i in ${still[@]+"${still[@]}"}; do pending+=("$i"); done
+    done
+  ) >/dev/null 2>&1 &
+fi
+
+save_composition 0 "$SESS" "$NAME" "${TOKENS[@]}"
+watch_riders "$SESS"
+
+echo "Opened '$SESS' with ${#SLUGS[@]} panes — driver: ${SLUGS[0]}:"
+for i in "${!SLUGS[@]}"; do echo "  ${PANES[$i]}  ${SLUGS[$i]}  ${AGENTS[$i]}  (${WTS[$i]})"; done
+echo
+if [ "$LIVE" = "1" ]; then
+  echo "Each pane auto-binds its worktree's session and is primed with '/rapid collab'"
+  echo "as it boots — the roster (driver + riders) is already written, so every agent"
+  echo "knows its role before you say a word. Just talk to the ${SLUGS[0]} (driver) pane."
+else
+  echo "Each pane auto-adopts its worktree's session (identity keys off the dir —"
+  echo "no /rapid resume needed). Once claude is up, kick off the exchange:"
+  echo "  in the ${SLUGS[0]} pane:  /rapid collab ${SLUGS[1]} \"you there?\""
+  for i in $(seq 1 $(( ${#SLUGS[@]} - 1 ))); do echo "  in the ${SLUGS[$i]} pane:  /rapid collab ${SLUGS[0]}"; done
+fi
+echo
+
+if [ -n "${TMUX:-}" ]; then
+  echo "(already inside tmux) attach with:  rapid-collab open"
+else
+  attach_to "$SESS"
+fi

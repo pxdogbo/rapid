@@ -1,0 +1,139 @@
+// Rapid's session format, shared by hooks, pages and the terminal board.
+// Keep this reader self-contained and read-only. The board also streams it
+// over SSH to read summaries on machines with older versions of Rapid.
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+export function rapidHome() {
+  return process.env.RAPID_HOME || join(homedir(), '.rapid');
+}
+export function expand(p) {
+  if (!p) return p;
+  return p.startsWith('~') ? join(homedir(), p.slice(1)) : p;
+}
+export function readConfig() {
+  try {
+    return JSON.parse(readFileSync(join(rapidHome(), 'config.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+export function sessionsDir() {
+  const p = readConfig()?.sessionsRoot;
+  return p ? expand(p) : join(rapidHome(), 'sessions');
+}
+
+// ── Parse a session doc into the rapid-session template's data ─────────────
+const STATUS = { ' ': 'queued', '~': 'working', c: 'done', x: 'shipped', '!': 'needs-you', p: 'parked', '-': 'dropped' };
+const cap = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const PR = /https:\/\/github\.com\/[^\s)]+\/pull\/(\d+)/g;
+
+function field(body, name) {
+  const m = body.match(new RegExp(`^\\*\\*${name}:\\*\\*[ \\t]*(.+?)[ \\t]*$`, 'm'));
+  const value = m?.[1].trim();
+  return value && value !== 'n/a' ? value : undefined;
+}
+function section(body, name) {
+  const m = body.match(new RegExp(`^## ${name}\\s*$([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm'));
+  return m ? m[1] : '';
+}
+
+export function parseDoc(slug, body, limit = 500) {
+  const notes = [];
+  for (const line of section(body, 'Notes').split('\n')) {
+    const top = line.match(/^- \[(.)\]\s*(?:\[([^\]]*)\]\s*)?(.*)$/);
+    if (top && STATUS[top[1]]) {
+      notes.push({ n: notes.length + 1, status: STATUS[top[1]], time: top[2] ? cap(top[2], 40) : undefined, text: cap(top[3].trim() || '(untitled)', 2000), details: [], raw: line });
+      continue;
+    }
+    const sub = line.match(/^\s+- (.*)$/);
+    if (sub && notes.length) {
+      const n = notes[notes.length - 1];
+      n.raw += '\n' + line;
+      if (n.details.length < 30) n.details.push(cap(sub[1].trim(), 2000));
+    }
+  }
+  for (const n of notes) {
+    const prs = [...new Map([...n.raw.matchAll(PR)].map((m) => [Number(m[1]), m[0]])).entries()].slice(0, 10);
+    if (prs.length) n.prs = prs.map(([number, url]) => ({ number, url }));
+    if (!n.details.length) delete n.details;
+    delete n.raw;
+  }
+  const pushes = section(body, 'Pushes')
+    .split('\n')
+    .filter((l) => /^- /.test(l))
+    .map((l) => {
+      const url = l.match(/https:\/\/github\.com\/[^\s)]+/);
+      return { text: cap(l.slice(2).trim(), 500), url: url ? url[0] : undefined };
+    })
+    .slice(-200);
+  const repo = field(body, 'Repo');
+  return {
+    slug: cap(slug, 80),
+    repo: repo ? cap((repo.split('/').filter(Boolean).pop() || repo).replace(/\s*\(.*$/, ''), 200) : undefined,
+    branch: field(body, 'Branch') ? cap(field(body, 'Branch'), 200) : undefined,
+    surface: field(body, 'Surface') ? cap(field(body, 'Surface'), 300) : undefined,
+    started: field(body, 'Started') ? cap(field(body, 'Started'), 40) : undefined,
+    autoship: field(body, 'Autoship') ? cap(field(body, 'Autoship'), 120) : undefined,
+    ended: /^\*\*Ended:\*\*/m.test(body) || undefined,
+    notes: notes.slice(0, limit),
+    pushes: pushes.length ? pushes : undefined,
+    syncedAt: new Date().toISOString(),
+  };
+}
+
+// Do not return full docs, inbox messages, arbitrary details, or local paths.
+// The page limit does not apply here. A new blocker after note 500 still counts.
+export function summary(slug, body, updated, archived = false) {
+  body = body.replace(/<!--[\s\S]*?-->/g, '');
+  if (!/^## Notes[ \t]*$/m.test(body) ||
+      !/^(?:# rapid\/|\*\*Repo:\*\*|\*\*Handoff:\*\*)/m.test(body)) return null;
+  const doc = parseDoc(slug, body, Infinity);
+  if (doc.ended && !archived) return null;
+  const repo = field(body, 'Repo')?.replace(/\s+\(.*/, '');
+  const project = repo?.split('/').filter(Boolean).at(-1);
+  // A worktree recorded as the repo would otherwise create a project per slug.
+  const name = project === slug && repo.includes('/worktrees/') ? repo.split('/').at(-2) : project;
+  const room = section(body, 'Collab').match(/^\*\*Room\*\*.*$/m)?.[0];
+  const driver = field(body, 'Driver')?.match(/rapid\/([\w-]+)/)?.[1] ||
+    room?.match(/(?:driver|lead): rapid\/([\w-]+)/i)?.[1];
+  const notes = doc.notes.map(({ n, status, text, details, prs }) => ({
+    n, status, text,
+    reason: details?.find(line => /^(?:waiting on|parked):/i.test(line)),
+    pr: prs?.at(-1)?.number,
+  }));
+  return {
+    slug, updated, archived, project: name && repo !== 'n/a' ? cap(name, 200) : 'No project',
+    surface: doc.surface, started: doc.started, ended: field(body, 'Ended') && cap(field(body, 'Ended'), 64),
+    autoship: doc.autoship, driver,
+    handoff: /^pending\b/i.test(field(body, 'Handoff') || ''),
+    unread: section(body, 'Inbox').match(/^- \[ \]/gm)?.length || 0,
+    notes,
+  };
+}
+
+export function snapshot(dir = sessionsDir(), archive = false) {
+  if (archive) dir = join(dir, 'archive');
+  const rows = [];
+  let skipped = 0;
+  let files;
+  try {
+    files = readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return { rows, skipped, missing: !archive };
+    throw error;
+  }
+  for (const file of files) {
+    if (!file.isFile() || !file.name.endsWith('.md')) continue;
+    const path = join(dir, file.name);
+    try {
+      const row = summary(file.name.slice(0, -3), readFileSync(path, 'utf8'), statSync(path).mtimeMs, archive);
+      if (row) rows.push(row);
+    } catch (error) {
+      // A file can move into the archive during a refresh.
+      if (error.code !== 'ENOENT') skipped++;
+    }
+  }
+  return { rows, skipped };
+}

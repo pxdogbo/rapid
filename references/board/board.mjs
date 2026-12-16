@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+// Run from anywhere. No git, multiplexer, agent or page service needed.
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { readConfig } from '../sessions.mjs';
+import { sources } from './sources.mjs';
+import { states, views } from './model.mjs';
+import { createWorkspace } from './workspace.mjs';
+import { age, clean, displayStatus, machineStatus } from './format.mjs';
+
+const help = `rapid dash --open [--rex]
+rapid dash [--all | --stopped | --history | --archive] [--local | --host NAME ...] [--once | --json]
+
+  Open sessions across projects and machines. Press : for actions or ? for keys.
+  --open        Open beside the chat in Rex, or in a terminal outside Rex
+  --rex         Require a Rex split with --open, even if the chat lost its pane ID
+  --all         Include finished and empty sessions
+  --stopped     Show parked, empty or locally stopped queues
+  --history     Show finished sessions and archives
+  --archive     Show only archived sessions
+  --local       Skip SSH
+  --host NAME   Use this trusted SSH alias in place of boardHosts (repeatable)
+  --once        Print a snapshot (automatic outside a terminal)
+  --json        Print the snapshot as JSON
+
+Set "boardHosts": ["laptop", "desktop"] in ~/.rapid/config.json to
+include those machines by default. Local sessions are always included.
+Interactive Dash uses Node 22+ and installs its locked UI packages on first use.
+Snapshots need only Node 18+.`;
+
+function options(args) {
+  if (args.includes('--open')) {
+    if (args.some(arg => arg !== '--open' && arg !== '--rex')) throw new Error('Use rapid dash --open [--rex].');
+    return { hosts: [], open: true, rex: args.includes('--rex') };
+  }
+  const opts = { hosts: [] };
+  while (args.length) {
+    const arg = args.shift();
+    switch (arg) {
+      case '--host': opts.hosts.push(args.shift()); break;
+      case '--all': case '--stopped': case '--history': case '--archive':
+        if (opts.view) throw new Error('Choose a single starting view.');
+        opts.view = { '--all': 3, '--stopped': 5, '--history': 6, '--archive': 7 }[arg];
+        break;
+      case '--local': opts.local = true; break;
+      case '--once': opts.once = true; break;
+      case '--json': opts.json = true; break;
+      case '--help': case '-h': console.log(help); return;
+      default: throw new Error('Unknown option. See rapid dash --help');
+    }
+  }
+  if (opts.local && opts.hosts.length) throw new Error('Choose --local or --host.');
+  return opts;
+}
+
+// Prepare before splitting. A slow first install must never leave the Rex
+// launcher waiting on a blank pane. Snapshots and SSH readers skip this path.
+function prepareUI() {
+  if (Number(process.versions.node.split('.')[0]) < 22) {
+    throw new Error('Interactive Dash needs Node 22 or newer');
+  }
+  const cwd = fileURLToPath(new URL('.', import.meta.url));
+  const modules = join(cwd, 'node_modules');
+  if (existsSync(modules)) return;
+  console.error('Rapid Dash · Setting up Ink…');
+  // Stage a clean install in the same directory. Concurrent launches cannot
+  // see a partial install, and npm ci never prunes a developer's packages.
+  const stage = mkdtempSync(join(cwd, '.ink-install-'));
+  try {
+    for (const file of ['package.json', 'package-lock.json']) {
+      copyFileSync(join(cwd, file), join(stage, file));
+    }
+    execFileSync('npm', ['ci', '--ignore-scripts', '--no-fund', '--no-audit', '--fetch-retries=1'], {
+      cwd: stage, stdio: ['ignore', 'ignore', 'inherit'], timeout: 90000,
+    });
+    renameSync(join(stage, 'node_modules'), modules);
+  } catch {
+    if (!existsSync(modules)) throw new Error('Could not install Ink. Run npm ci --ignore-scripts in ' + cwd);
+  } finally { rmSync(stage, { recursive: true, force: true }); }
+}
+
+async function main() {
+  const opts = options(process.argv.slice(2));
+  if (!opts) return;
+  const config = readConfig();
+  const machines = sources(config, opts);
+  let ui;
+  if (opts.open || (!opts.once && !opts.json && process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== 'dumb')) {
+    try {
+      prepareUI();
+      ui = await import('./app.mjs');
+    } catch (error) {
+      console.error('Rapid Dash · ' + clean(error.message.split('\n')[0]) + '. Showing a snapshot.');
+    }
+  }
+  if (opts.open && ui) {
+    const { openDash } = await import('./open.mjs');
+    const destination = await openDash(opts.rex || config.collabMux === 'rex').catch(error => {
+      console.error('Rapid Dash · ' + clean(error.message.split('\n')[0]));
+      return null;
+    });
+    if (destination) {
+      console.log('Opened Rapid Dash in ' + destination + '.');
+      return;
+    }
+    console.error('Could not confirm a visible terminal. Showing a snapshot here.');
+  }
+  const workspace = createWorkspace(machines, opts.view);
+  if (ui && !opts.open) return ui.run(workspace);
+
+  await workspace.reload();
+  const { peers, state, view: { list } } = workspace.snapshot();
+  if (opts.json) {
+    const status = peers.map(({ name, updated, error, skipped }) => ({ name, updated, error, skipped }));
+    console.log(JSON.stringify({ machines: status, sessions: list }, null, 2));
+  } else {
+    console.log('Rapid Dash  /  ' + views[state.view] + '  ·  ' + peers.map(machineStatus).join('   '));
+    for (const row of list) console.log(clean([
+      row.stale ? '!' : '', row.pinned ? '★' : '', row.id, row.project, states[displayStatus(row)][0],
+      row.title, age(row.updated),
+    ].filter(Boolean).join('  ')));
+    if (!list.length) console.log('No sessions in this view.');
+  }
+  if (peers.some(s => s.error || s.skipped)) process.exitCode = 1;
+}
+
+main().catch(error => { console.error('rapid dash: ' + clean(error.message)); process.exitCode = 1; });

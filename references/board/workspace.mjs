@@ -1,0 +1,262 @@
+// The same data and filters drive snapshots and the Ink application. Only
+// the interactive app subscribes to changes or starts a refresh timer.
+import { cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
+import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
+import { clean } from './format.mjs';
+
+const cycle = (values, value) => values[(values.indexOf(value) + 1) % values.length];
+const clamp = (n, length) => Math.min(length - 1, Math.max(0, n));
+export const priorities = ['None', 'High', 'Medium', 'Low'];
+
+function actions(state, view, row) {
+  const commands = [];
+  const add = (key, label, shortcut = key) => commands.push({ key, label, shortcut });
+  if (row) {
+    add('return', row.folder ? (row.folded ? 'Expand project' : 'Collapse project') : 'Read session notes', 'Enter');
+    if (!row.folder && !row.archived) {
+      add(' ', row.pinned ? 'Unpin session' : 'Pin session', 'Space');
+      add('u', 'Change priority · ' + priorities[(row.priority + 1) % 4]);
+      if (row.open || row.marked) add('x', row.marked ? 'Restore session' : 'Move to Stopped locally');
+    }
+    add('p', state.project ? 'Show all projects' : 'Focus ' + row.project);
+  }
+  add('/', 'Search sessions');
+  add('s', 'Sort by ' + cycle(sorts, sorts[state.sort]));
+  add('m', 'Cycle machines');
+  add('f', 'Cycle note states');
+  add('z', 'Collapse or expand all projects');
+  add('escape', 'Clear filters', 'Esc');
+  add('r', 'Refresh machines');
+  add('?', 'Keyboard shortcuts');
+  views.forEach((name, i) => add(String(i + 1), 'View · ' + name));
+  for (const [project] of view.folders) commands.push({ project, label: 'Project · ' + project, shortcut: '→' });
+  const terms = state.command.toLowerCase().trim().split(/\s+/);
+  return commands.filter(c => terms.every(t => c.label.toLowerCase().includes(t)));
+}
+
+export function createWorkspace(machines, initialView = 0) {
+  const state = {
+    view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
+    filter: '', query: '', project: '', host: '', nav: 0, sidebar: false, notice: '',
+    command: '', cursor: 0, palette: false, expanded: false, searching: false, help: false,
+  };
+  const collapsed = new Set();
+  const archives = machines.map(s => ({ name: s.name, local: s.local, archive: true, rows: [] }));
+  const marks = {};
+  for (const name of ['pins', 'stopped', 'priorities']) {
+    try { marks[name] = name === 'priorities' ? readPriorities() : readMarks(name); }
+    catch {
+      marks[name] = name === 'priorities' ? new Map() : new Set();
+      state.notice = 'Could not read local ' + name;
+    }
+  }
+
+  function connections() {
+    return machines.map((s, i) => {
+      const a = archives[i];
+      if (!historyView(state.view)) return { ...s };
+      return { ...s, busy: s.busy || a.busy, updated: Math.min(s.updated || 0, a.updated || 0),
+        error: s.error || (a.error && 'Archive · ' + a.error), skipped: (s.skipped || 0) + (a.skipped || 0) };
+    });
+  }
+
+  let current, frame, timer;
+  const listeners = new Set();
+  const controller = new AbortController();
+  function publish(keep = true) {
+    if (controller.signal.aborted) return;
+    const rows = sessions([...machines, ...archives], marks.pins, marks.stopped, marks.priorities);
+    const view = visible(rows, state);
+    const entries = tree(view.list, state.query.trim() ? new Set() : collapsed);
+    const found = keep && current ? entries.findIndex(item => item.id === current.id) : -1;
+    const first = state.index === -1 ? entries.findIndex(r => !r.folder) : state.index;
+    state.index = clamp(found < 0 ? first : found, entries.length);
+    // A background refresh must not retarget a pending action to another chat.
+    if (state.palette && keep && current && found < 0) {
+      state.palette = false;
+      state.notice = 'Selection changed · open actions again';
+    }
+    state.nav = clamp(state.nav, view.nav.length);
+    state.historyReady = archives.every(s => s.updated);
+    const selected = entries[state.index];
+    if (state.expanded && current?.id !== selected?.id) {
+      state.expanded = false;
+      state.notice = 'Session left this view';
+    }
+    current = selected;
+    const commands = state.palette ? actions(state, view, current) : [];
+    state.cursor = Math.max(0, clamp(state.cursor, commands.length));
+    frame = { state: { ...state }, peers: connections(), view, entries, current, commands };
+    for (const notify of listeners) notify();
+  }
+
+  // Local reads finish synchronously. A slow laptop never holds up a frame.
+  async function reload(remote = true, history = true) {
+    const targets = history && historyView(state.view) ? [...machines, ...archives] : machines;
+    const pending = [];
+    for (const s of targets) {
+      if (s.busy || (!s.local && !remote)) continue;
+      const task = refresh(s, controller.signal);
+      if (!s.local) pending.push(task.then(() => publish()));
+    }
+    publish();
+    await Promise.all(pending);
+  }
+  function start() {
+    let tick = 0;
+    reload();
+    timer = setInterval(() => reload(++tick % 5 === 0, tick % 20 === 0), 3000);
+  }
+  function stop() {
+    clearInterval(timer);
+    controller.abort();
+  }
+  function choose(view, project = state.project) {
+    if (historyView(view) !== historyView(state.view)) state.sort = historyView(view) ? 1 : 0;
+    state.view = view;
+    state.index = -1;
+    state.project = project;
+    collapsed.delete(project);
+    state.sidebar = false;
+    current = undefined;
+    if (historyView(view) && archives.some(a => !a.updated || Date.now() - a.updated > 60000)) {
+      void reload();
+    } else publish(false);
+  }
+
+  function mark(key) {
+    if (!current || current.folder || current.archived) return;
+    if (key === 'x' && !current.open && !current.marked) {
+      state.notice = 'Only open sessions can be marked stopped';
+      return;
+    }
+    try {
+      if (key === 'u') {
+        marks.priorities = cyclePriority(current.id);
+        state.notice = 'Priority · ' + priorities[marks.priorities.get(current.id) || 0];
+      } else {
+        const name = key === 'x' ? 'stopped' : 'pins';
+        marks[name] = toggleMark(name, current.id);
+        if (key === 'x') state.notice = current.marked ? 'Cleared local stop' : 'Moved to Stopped here · agent unchanged';
+      }
+    } catch { state.notice = 'Could not save this preference'; }
+  }
+
+  function edit(field, key, text) {
+    if (key === 'backspace' || key === 'delete') state[field] = [...state[field]].slice(0, -1).join('');
+    else if (key === 'ctrl+u') state[field] = '';
+    else if (text) state[field] += clean(text);
+  }
+
+  function press(key, text = '', maxScroll = 0) {
+    state.notice = '';
+    if (state.palette) {
+      if (key === 'escape' || key === 'ctrl+k') state.palette = false;
+      else if (key === 'return') {
+        const action = frame.commands[state.cursor];
+        if (!action) return;
+        state.palette = false;
+        state.sidebar = false;
+        if (action.project) return choose(state.view, action.project);
+        return press(action.key);
+      } else if (key === 'upArrow' || key === 'downArrow') {
+        state.cursor += key === 'downArrow' ? 1 : -1;
+      } else {
+        edit('command', key, text);
+        state.cursor = 0;
+      }
+      return publish();
+    }
+    if (state.searching) {
+      if (key === 'escape' || key === 'return') {
+        if (key === 'escape') state.query = state.previous;
+        state.searching = false;
+      } else edit('query', key, text);
+      state.index = -1;
+      return publish(false);
+    }
+    if (key === 'q') return 'quit';
+    if (key === 'r') { void reload(); return; }
+    if (key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
+    const step = key === 'downArrow' || key === 'j' ? 1 : key === 'upArrow' || key === 'k' ? -1 :
+      key === 'pageDown' ? 10 : key === 'pageUp' ? -10 : 0;
+    const left = key === 'leftArrow' || key === 'h';
+    const enter = key === 'return' || key === 'rightArrow' || key === 'l';
+    if (state.expanded || state.help) {
+      if (key === 'escape' || key === 'return' || left) {
+        if (state.help) state.help = false;
+        else state.expanded = false;
+        state.scroll = 0;
+      } else if (key === 'home') state.scroll = 0;
+      else if (key === 'end') state.scroll = maxScroll;
+      else state.scroll = Math.min(maxScroll, Math.max(0, state.scroll + step));
+      return publish();
+    }
+    if (key === 'ctrl+k' || key === ':') {
+      state.palette = true;
+      state.command = '';
+      state.cursor = 0;
+      return publish();
+    }
+    if (state.sidebar) {
+      if (step) { state.nav += step; return publish(); }
+      if (key === 'escape' || left) { state.sidebar = false; return publish(); }
+      if (enter) {
+        const item = frame.view.nav[state.nav];
+        return choose(item.view ?? state.view, item.project ?? state.project);
+      }
+      if ([' ', 'x', 'u', 'z', 'p'].includes(key)) return;
+    }
+    if (left) {
+      state.sidebar = true;
+      state.nav = state.view;
+      return publish();
+    }
+    if (step) { state.index = Math.max(0, state.index + step); return publish(false); }
+    if (key === 'home' || key === 'end') {
+      state.index = key === 'home' ? 0 : frame.entries.length - 1;
+      return publish(false);
+    }
+    if (enter) {
+      if (current?.folder) {
+        if (state.query.trim()) state.notice = 'Clear search to fold projects';
+        else if (!collapsed.delete(current.project)) collapsed.add(current.project);
+      } else {
+        state.expanded = !!current;
+        state.scroll = 0;
+      }
+      return publish();
+    }
+    if (key === 'z') {
+      if (state.query.trim()) { state.notice = 'Clear search to fold projects'; return publish(); }
+      const projects = new Set(frame.view.list.map(r => r.project));
+      const fold = [...projects].some(name => !collapsed.has(name));
+      for (const name of projects) {
+        if (fold) collapsed.add(name);
+        else collapsed.delete(name);
+      }
+      state.index = 0;
+      return publish(false);
+    }
+    if ([' ', 'x', 'u'].includes(key)) { mark(key); return publish(); }
+    if (key === 's') { state.sort = (state.sort + 1) % sorts.length; return publish(); }
+    if (key === 'tab') return choose((state.view + 1) % views.length);
+    if (/^[1-8]$/.test(key)) return choose(Number(key) - 1);
+    if (key === '/') { state.searching = true; state.previous = state.query; }
+    else if (key === 'f') state.filter = cycle(filters, state.filter);
+    else if (key === 'm') state.host = cycle(['', ...machines.map(s => s.name)], state.host);
+    else if (key === 'p') return choose(state.view, state.project ? '' : current?.project || '');
+    else if (key === 'escape') state.query = state.host = state.project = state.filter = '';
+    else return;
+    state.sidebar = false;
+    state.index = -1;
+    publish(false);
+  }
+
+  publish();
+  return {
+    start, stop, reload, press,
+    snapshot: () => frame,
+    subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify); },
+  };
+}

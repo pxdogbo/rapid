@@ -1,0 +1,192 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseDoc, summary } from '../sessions.mjs';
+import { sources } from './sources.mjs';
+import { sessions, tree, visible } from './model.mjs';
+import { createElement } from 'react';
+import { renderToString } from 'ink';
+import stringWidth from 'string-width';
+import { stripVTControlCharacters } from 'node:util';
+import { Dashboard, viewport } from './view.mjs';
+import { createWorkspace } from './workspace.mjs';
+
+function screen(state, peers, view, columns, rows) {
+  const entries = view.entries || view.list;
+  const data = { state, peers, view, entries, current: entries[state.index] };
+  return renderToString(createElement(Dashboard, { data, columns, rows }), { columns }).split('\n');
+}
+
+const doc = `# rapid/tram
+**Surface:**
+**Repo:** /home/example/work/shop
+**Autoship:** held
+## Notes
+
+- [x] [11:01] Add cart
+  - → PR #42 https://github.com/example/shop/pull/42
+- [!] [11:03] Tax display
+  - waiting on: Include delivery?
+  - internal: private
+- [~] Make invoice
+- [-] Remove footer
+
+## Inbox
+
+- [ ] private message
+`;
+const row = summary('tram', doc, 1000);
+const state = { view: 0, index: 0, sort: 0, query: '', scroll: 0 };
+const machines = [{ name: 'desk', rows: [row] }, { name: 'laptop', rows: [row], error: 'Offline' }];
+const rows = sessions(machines, new Set(['laptop/tram']));
+
+test('session summary shares page statuses but excludes private details and inbox bodies', () => {
+  assert.equal(row.project, 'shop');
+  assert.equal(row.surface, undefined);
+  assert.equal(row.unread, 1);
+  assert.equal(row.notes[0].pr, 42);
+  assert.equal(row.notes[1].reason, 'waiting on: Include delivery?');
+  assert.doesNotMatch(JSON.stringify(row), /private|\/home/);
+  assert.equal(summary('scratch', '## Notes\n- [ ] task', 0), null);
+  assert.equal(summary('ended', doc + '\n**Ended:** today', 0), null);
+});
+
+test('a late blocker remains visible beyond the page cap', () => {
+  const text = '# rapid/jet\n## Notes\n' + '- [x] Done\n'.repeat(500) + '- [!] Decision';
+  assert.equal(parseDoc('jet', text).notes.length, 500);
+  assert.equal(summary('jet', text, 0).notes.at(-1).status, 'needs-you');
+});
+
+test('the same slug on two machines can be pinned and searched separately', () => {
+  const { list, counts } = visible(rows, state);
+  assert.deepEqual(counts, [2, 2, 1, 2, 2, 0, 0, 0]);
+  assert.equal(list[0].id, 'laptop/tram');
+  assert.equal(list[0].progress, '1/3');
+  assert.equal(list[0].stale, true);
+  assert.equal(list[1].status, 'needs-you');
+  assert.equal(visible(rows, { ...state, query: 'DESK #42 delivery', filter: 'working' }).list.length, 1);
+  assert.equal(visible(rows, { ...state, host: 'desk', view: 2 }).list.length, 0);
+});
+
+test('handoffs and inbox items stay open. Parked and empty queues are stopped', () => {
+  const tasks = ['', '- [x] Sent', '- [p] Later', '- [c] Ready', '- [ ] Next', '## Inbox\n- [ ] Read me'];
+  const data = tasks.map((body, i) => summary('s' + i, '# rapid/example\n## Notes\n' + body, i));
+  data.push(summary('seed', '**Handoff:** pending\n## Notes\nA plan', 10));
+  const result = visible(sessions([{ name: 'local', rows: data }], new Set()), state);
+  assert.deepEqual(result.counts, [4, 1, 0, 7, 0, 2, 1, 0]);
+});
+
+test('SSH destinations are explicit and cannot be options', () => {
+  assert.throws(() => sources({}, { hosts: ['-x'] }));
+  assert.throws(() => sources({}, { hosts: ['two words'] }));
+  assert.equal(sources({ boardHosts: ['desk'] }, { local: true }).length, 1);
+  assert.equal(sources({}, { hosts: ['desk', 'desk'] }).length, 2);
+});
+
+test('wide and phone-size screens contain notes and control characters', () => {
+  const view = visible(rows, state);
+  view.list[0] = { ...view.list[0], title: '🛒 \x1b[2J' };
+  for (const columns of [36, 55, 80, 110, 150]) {
+    const lines = screen(state, machines, view, columns, 16);
+    assert.equal(lines.length, 16);
+    assert.doesNotMatch(lines.join(''), /\x1b\[2J/);
+    assert.ok(lines.every(line => stringWidth(line) <= columns));
+    assert.match(lines.join(''), /laptop/);
+  }
+  assert.match(screen({ ...state, expanded: true }, machines, view, 80, 24).join(''), /Include delivery/);
+});
+
+test('identify a Rex chat with no inherited pane ID without guessing among peers', async () => {
+  const { matchChat } = await import('./rex.mjs');
+  const agent = { block: 'chat', foreground: { name: 'codex', cwd: '/project' } };
+  const shell = { block: 'shell', foreground: { name: 'zsh', cwd: '/project' } };
+  const nested = { block: 'outer', foreground: { name: 'tmux', pid: 123 } };
+  assert.equal(matchChat([shell, agent, nested], '/project', []), 'chat');
+  assert.equal(matchChat([shell, agent, nested], '/project', [123]), 'outer');
+  assert.equal(matchChat([shell, agent], '/elsewhere', []), undefined);
+  assert.throws(() => matchChat([agent, { ...agent, block: 'peer' }], '/project', []), /More than one/);
+});
+
+test('folders group machines, fold independently and keep the flat list intact', () => {
+  const view = visible(rows, state);
+  assert.deepEqual(view.folders, [['shop', 2]]);
+  assert.equal(view.nav.at(-1).project, 'shop');
+  const collapsed = tree(view.list, new Set(['shop']));
+  assert.deepEqual(collapsed.map(r => r.id), ['folder:shop']);
+  assert.deepEqual(tree(view.list, new Set()).map(r => r.id), ['folder:shop', 'laptop/tram', 'desk/tram']);
+  assert.equal(view.list.length, 2);
+  assert.equal(summary('tram', doc.replace('/home/example/work/shop', '/home/worktrees/shop/tram'), 1).project, 'shop');
+  assert.equal(summary('tram', doc.replace('/home/example/work/shop', 'n/a (see /other/shop)'), 1).project, 'No project');
+});
+
+test('local stops do not alter notes or apply to archives and finished sessions', () => {
+  const archived = summary('tram', doc + '\n**Ended:** today', 20, true);
+  const shipped = summary('old', '# rapid/old\n## Notes\n- [x] Sent', 10);
+  const data = sessions([{ name: 'desk', rows: [row, archived, shipped] }], new Set(['desk/tram']),
+    new Set(['desk/tram', 'desk/old']));
+  const ids = view => visible(data, { ...state, view }).list.map(r => r.id);
+  assert.deepEqual(ids(0), []);
+  assert.deepEqual(ids(4), []);
+  assert.deepEqual(ids(5), ['desk/tram']);
+  assert.deepEqual(ids(6).sort(), ['desk/archive/tram', 'desk/old']);
+  assert.deepEqual(ids(7), ['desk/archive/tram']);
+  assert.equal(data[1].pinned, false);
+  assert.equal(data[1].ended, 'today');
+  assert.equal(row.notes[2].status, 'working');
+  assert.equal(sessions(machines, new Set())[0].working, true);
+});
+
+test('Rex split shows project navigation, a folder, a task title and one footer', () => {
+  const view = visible(rows, state);
+  view.entries = tree(view.list, new Set());
+  const lines = screen({ ...state, index: 1 }, machines, view, 80, 46).map(stripVTControlCharacters);
+  assert.equal(lines.length, 46);
+  assert.ok(lines.every(line => stringWidth(line) <= 80));
+  const text = lines.join('\n');
+  for (const word of ['/rapid dash', 'In progress', 'Stopped', 'History', 'Archived', 'Projects', 'shop', 'Tax display']) {
+    assert.ok(text.includes(word), word);
+  }
+  assert.equal(lines.filter(l => l.includes('retry')).length, 1);
+  const drawer = screen({ ...state, sidebar: true, nav: 7 }, machines, view, 45, 16).map(stripVTControlCharacters);
+  assert.match(drawer.join('\n'), /› 8 Archived/);
+});
+
+test('the palette narrows actions, opens the selected view and respects search focus', () => {
+  const app = createWorkspace(machines);
+  app.press('ctrl+k');
+  app.press('paste', 'Needs me');
+  const data = app.snapshot();
+  assert.equal(data.commands.length, 1);
+  const output = renderToString(createElement(Dashboard, { data, columns: 39, rows: 24 }), { columns: 39 });
+  assert.match(output, /Actions/);
+  assert.match(output, /Needs me/);
+  app.press('return');
+  assert.equal(app.snapshot().state.view, 1);
+  app.press('/');
+  app.press('q', 'q');
+  assert.equal(app.snapshot().state.query, 'q');
+  app.press('escape');
+  assert.equal(app.snapshot().state.query, '');
+  assert.equal(app.press('q'), 'quit');
+});
+
+test('manual priorities rank below pins and do not cross machines or archives', () => {
+  const priorities = new Map([['laptop/tram', 1], ['desk/tram', 2]]);
+  const list = sessions(machines, new Set(), new Set(), priorities);
+  assert.equal(visible(list, state).list[0].id, 'laptop/tram');
+  const pinned = sessions(machines, new Set(['desk/tram']), new Set(), priorities);
+  assert.equal(visible(pinned, state).list[0].id, 'desk/tram');
+  const history = sessions([{ name: 'laptop', rows: [{ ...row, archived: true }] }], new Set(), new Set(), priorities);
+  assert.equal(history[0].priority, 0);
+});
+
+test('a scrolled viewport keeps the selected two-line session and its folder visible', () => {
+  const entries = tree(Array.from({ length: 60 }, (_, i) => ({ ...rows[0], id: String(i) })), new Set());
+  let offset = 0;
+  for (const index of [1, 2, 10, 59, 60, 30, 2, 0]) {
+    const { items, top } = viewport(entries, index, 9, offset);
+    assert.ok(items[0].row.folder);
+    assert.ok(items.some(item => item.row.id === entries[index].id));
+    assert.ok(items.every(item => item.y >= top && item.y + item.size <= top + 9));
+    offset = top;
+  }
+});

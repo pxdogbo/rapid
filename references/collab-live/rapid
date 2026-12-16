@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# rapid — browse sessions and manage agents from the shell.
+#
+#   rapid start [agent] [agent args]   one lead in tmux at this repo (also: new, lead, driver)
+#   rapid rider [N] [agent]            ask this repo's lead for N riders (default 1)
+#   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
+#   rapid add-rider --lead <slug> [--agent <a>] [--count N] [--on mini|macbook]
+#                                      open riders from the driver's current code, here or on another Mac
+#   rapid dash --open [--rex]          open beside the chat in Rex or in a separate terminal
+#   rapid dash [--all] [--local]       browse all projects and machines (also board, tui)
+#   rapid list                         this repo's riders, and why each one is still open
+#   rapid close [slug] [--anyway]      close finished riders now (they also close by themselves)
+#   rapid layout [name]                arrange the chats: columns, main-left, main-top, rows, grid
+#   rapid open                         reattach (closing the window only detaches)
+#   rapid resume                       reattach, or recreate it after kill/reboot
+#   rapid kill                         shut it down (docs, worktrees, branches kept)
+#
+# agent = claude, codex or opencode.
+# `-n <name>` before the verb targets a second session in the same repo.
+# Shell aliases: rapid-start, rapid-new, rapid-lead, rapid-rider, rapid-open,
+# rapid-resume, rapid-kill (each is `rapid <verb>`). `rapid-collab` and
+# `rapid-driver` keep working.
+set -euo pipefail
+SCRIPT="$0"
+if [ -L "$SCRIPT" ]; then SCRIPT="$(realpath "$SCRIPT")"; fi
+HERE="$(cd "$(dirname "$SCRIPT")" && pwd)"
+CS="$HERE/collab-start"
+MUX="$HERE/mux.mjs"
+. "$HERE/mux.sh" # `tmux` also reaches collabs that live in Rex
+
+NAMEARGS=()
+if [ "${1:-}" = "-n" ] || [ "${1:-}" = "--name" ]; then
+  [ "$#" -ge 2 ] || { echo "rapid: -n needs a name." >&2; exit 2; }
+  NAMEARGS=(-n "$2"); shift 2
+fi
+
+usage() {
+  sed -n '1d; /^#/!q; s/^# \{0,1\}//p' "$SCRIPT"
+}
+
+VERB="${1:-}"
+[ "$#" -gt 0 ] && shift
+case "$VERB" in
+  dash|board|tui)
+    exec node "$HERE/../board/board.mjs" "$@" ;;
+  start|new|lead|driver)
+    exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} solo "$@" ;;
+  open|resume|kill)
+    exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} "$VERB" ;;
+  rider|riders)
+    # Riders are minted by the lead (it opens their sessions and worktrees), so
+    # this types `rider N [codex]` into the lead's pane, the same as saying it.
+    N=1; AGENT=""
+    for a in "$@"; do
+      case "$a" in
+        [1-8]) N="$a" ;;
+        claude|codex|opencode) AGENT=" $a" ;;
+        *) echo "rapid rider: unknown argument '$a' (use a number 1-8 and/or claude, codex, opencode)." >&2; exit 2 ;;
+      esac
+    done
+    command -v tmux >/dev/null || { echo "rapid: tmux not found." >&2; exit 1; }
+    # Resolve the session the same way kill/open do, without acting on it.
+    SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which)" || exit $?
+    if ! tmux has-session -t "$SESS" 2>/dev/null; then
+      echo "rapid: no '$SESS' session running. Start one first:  rapid start" >&2
+      exit 1
+    fi
+    LEAD="$(tmux list-panes -s -t "$SESS" -F '#{window_index} #{pane_index} #{pane_id}' | sort -n -k1,1 -k2,2 | head -1 | cut -d' ' -f3)"
+    if [ "$(node "$HERE/relay.mjs" box "$LEAD")" = "unknown" ]; then
+      echo "rapid: no agent is running in '$SESS'. Start one first:  rapid start" >&2
+      exit 1
+    fi
+    node "$HERE/relay.mjs" type "$LEAD" "rider $N$AGENT" >/dev/null || exit 1
+    echo "Asked the lead in '$SESS' for $N rider(s)${AGENT:+ (${AGENT# })}."
+    ;;
+  layout)
+    SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which 2>/dev/null || true)"
+    exec node "$HERE/riders.mjs" layout "$@" ${SESS:+--session "$SESS"} ;;
+  add-rider) exec node "$HERE/crew.mjs" add "$@" ;;
+  base|sync|fetch|peek) exec node "$HERE/crew.mjs" "$VERB" "$@" ;;
+  list|close)
+    # A rider on another Mac is closed over there.
+    if [ "$VERB" = close ] && [ -n "${1:-}" ] && node "$HERE/crew.mjs" list | grep -q "^rapid/${1#rapid/}:"; then exec node "$HERE/crew.mjs" close "$@"; fi
+    if [ "$VERB" = list ] && [ -s "$HOME/.rapid/away-riders.json" ]; then node "$HERE/crew.mjs" list; fi
+    SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which)" || exit $?
+    exec node "$HERE/riders.mjs" "$VERB" --session "$SESS" "$@" ;;
+  rider-agent)
+    exec node -e '
+const fs=require("fs"),os=require("os");
+const dir=os.homedir()+"/.rapid",f=dir+"/config.json",want=process.argv[1];
+let c={}; if(fs.existsSync(f)) c=JSON.parse(fs.readFileSync(f,"utf8"));
+if(want){
+  if(!["claude","codex","opencode","same"].includes(want)){console.error("rapid rider-agent: use claude, codex, opencode or same.");process.exit(2);}
+  c.riderAgent=want; fs.mkdirSync(dir,{recursive:true}); fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n");
+}
+const a=c.riderAgent||"same";
+console.log(a==="same"?"New riders run the same agent as their driver.":"New riders run "+a+" unless you name another one.");' "$@" ;;
+  ""|-h|--help|help) usage ;;
+  *) echo "rapid: unknown command '$VERB'." >&2; usage >&2; exit 2 ;;
+esac
