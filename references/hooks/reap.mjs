@@ -267,18 +267,21 @@ const isAgentWorktree = (p) => /\/\.claude\/worktrees\/agent-[^/]+$/.test(p) || 
 
 const real = (p) => { try { return realpathSync(p); } catch { return p; } };
 
-function sweep(root, { apply, idle, only, ignoreInUse }) {
+function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
   const res = { repo: basename(root), root, reaped: [], detached: [], stripped: [], kept: [], freedKb: 0, apply };
-  const fetched = git(root, ['fetch', '--prune', '--quiet', 'origin'], { timeout: 90_000 });
+  const fetched = git(root, ['fetch', ...(dash ? [] : ['--prune']), '--quiet', 'origin'], { timeout: 90_000 });
   res.fetched = fetched.ok;
+  if (dash && !fetched.ok) return { ...res, error: 'Could not refresh origin. No changes made.' };
   const base = ['origin/main', 'origin/master', 'main', 'master'].find((b) => git(root, ['rev-parse', '--verify', '--quiet', b]).ok);
-  if (!base) { res.error = 'no main branch found'; return res; }
+  if (!base || (dash && !base.startsWith('origin/'))) { res.error = 'no main branch found'; return res; }
   const merged = mergedBranches(root);
   res.prStateKnown = merged.known;
   const shipped = makeShipped(root, base, merged);
   const busy = busyDirs();
+  if (dash && !busy.size) return { ...res, error: 'Could not check running processes.' };
   const docs = sessionDocs(root);
   const wts = linkedWorktrees(root);
+  if (dash && !wts.some(w => dirname(w.path) === dash.folder)) return { ...res, error: 'No linked worktrees in this folder.' };
   const slugs = new Set([...docs.map((d) => d.slug), ...wts.map((w) => basename(w.path))]);
   const checkedOut = new Set(wts.map((w) => w.branch).filter(Boolean));
   const localBranches = (git(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/rapid/']).out || '').split('\n').filter(Boolean);
@@ -292,6 +295,7 @@ function sweep(root, { apply, idle, only, ignoreInUse }) {
   };
 
   for (const wt of wts) {
+    if (dash && (dirname(wt.path) !== dash.folder || real(wt.path) !== wt.path)) continue;
     if (only && real(wt.path) !== real(only)) continue;
     const slug = basename(wt.path);
     // Codex names the folder after the repo; its parent folder is the useful name
@@ -301,17 +305,31 @@ function sweep(root, { apply, idle, only, ignoreInUse }) {
     if (wt.prunable || !existsSync(wt.path)) continue; // `git worktree prune` handles it
     if (!ignoreInUse && inUse(wt.path, busy)) { keep('in use'); continue; }
     if (wt.locked) { keep('locked'); continue; }
+    if (dash && (!wt.branch?.startsWith('rapid/') || isAgentWorktree(wt.path))) {
+      keep('outside Rapid'); continue;
+    }
     const work = workState(root, wt.path);
     if (!work) { keep('could not read its state'); continue; }
+    if (dash) {
+      // Ignore only known build output. In particular keep ignored .env files,
+      // private settings, and any untracked files even if copied from main.
+      const extra = git(wt.path, ['status', '--porcelain', '--ignored', '--untracked-files=normal']);
+      if (!extra.ok || work.copies.length || extra.out.split('\n').some(line => line &&
+          (!line.startsWith('!! ') || !line.endsWith('/') || !HEAVY.includes(basename(line.slice(3)))))) {
+        keep('local changes or private files'); continue;
+      }
+    }
     const dirty = work.real.length;
     const removeWorktree = () => { // copies of main-checkout files would make git refuse
       for (const c of work.copies) rmSync(join(wt.path, c), { recursive: true, force: true });
       return git(root, ['worktree', 'remove', wt.path]);
     };
     const doc = docs.find((d) => d.wt === wt.path) || docs.find((d) => d.slug === slug && !d.wt);
+    if (dash && !doc && existsSync(join(sessionsDir(), slug + '.md'))) { keep('session identity unclear'); continue; }
+    if (dash && doc && /^\s*- \[[~c]\]/m.test(doc.body)) { keep('unfinished notes'); continue; }
     const hours = idleHours(wt.path, doc?.path);
     const stripIfIdle = () => {
-      if (hours < idle) return;
+      if (dash || hours < idle) return;
       const dirs = heavyDirs(wt.path);
       if (!dirs.length) return;
       const size = dirs.reduce((t, d) => t + kb(d), 0);
@@ -347,11 +365,20 @@ function sweep(root, { apply, idle, only, ignoreInUse }) {
     }
     if (hours < idle) { keep(`shipped, but used ${Math.round(hours)}h ago`); continue; }
 
+    if (dash && apply && !dash.plan.some(p => p.path === wt.path && p.head === wt.head &&
+        p.branch === wt.branch && p.doc === Boolean(doc))) { keep('preview changed'); continue; }
     const size = kb(wt.path);
+    if (dash && apply) {
+      const current = git(wt.path, ['rev-parse', 'HEAD']);
+      const branch = git(wt.path, ['branch', '--show-current']);
+      const nowBusy = busyDirs();
+      if (!branch.ok || branch.out !== wt.branch || !current.ok || current.out !== wt.head || !nowBusy.size || inUse(wt.path, nowBusy) ||
+          idleHours(wt.path, doc?.path) < idle) { keep('state changed'); continue; }
+    }
     if (apply) {
       const rm = removeWorktree();
       if (!rm.ok) { keep(`git would not remove it: ${rm.err.split('\n')[0]}`); continue; }
-      for (const b of mine) if (!checkedOut.has(b) || b === wt.branch) git(root, ['branch', '-D', b]);
+      if (!dash) for (const b of mine) if (!checkedOut.has(b) || b === wt.branch) git(root, ['branch', '-D', b]);
       if (doc) {
         const arch = join(sessionsDir(), 'archive');
         mkdirSync(arch, { recursive: true });
@@ -360,10 +387,10 @@ function sweep(root, { apply, idle, only, ignoreInUse }) {
         try { renameSync(doc.path, dest); } catch {}
       }
     }
-    res.reaped.push({ name, branches: mine.length, kb: size, doc: !!doc });
+    res.reaped.push({ name, ...(dash ? { path: wt.path, head: wt.head, branch: wt.branch } : {}), branches: dash ? 0 : mine.length, kb: size, doc: !!doc });
     res.freedKb += size;
   }
-  if (apply) git(root, ['worktree', 'prune']);
+  if (apply && !dash) git(root, ['worktree', 'prune']);
   return res;
 }
 
@@ -419,10 +446,35 @@ async function hook() {
   writeState(state);
 }
 
+// Dashboard cleanup never strips kept folders, detaches agents or deletes
+// branches. Each apply is limited to the exact worktrees shown in its preview.
+function dashboard(project, apply) {
+  if (!project || project.startsWith('-') || project === '.' || project === '..' ||
+      basename(project) !== project || /[\x00-\x1f]/.test(project)) throw new Error('Invalid project');
+  const parent = realpathSync(expand(config().worktreesRoot) || join(homedir(), 'worktrees'));
+  const folder = join(parent, project);
+  if (realpathSync(folder) !== folder || parent === '/' || parent === homedir()) throw new Error('Invalid folder');
+  const roots = new Set();
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = join(folder, entry.name);
+    if (!entry.isDirectory() || !existsSync(join(path, '.git'))) continue;
+    const root = mainRoot(path);
+    if (root && basename(root) === project) roots.add(root);
+  }
+  if (roots.size !== 1) return { error: 'No unique linked repository found.' };
+  const plan = apply ? JSON.parse(readFileSync(0, 'utf8')) : [];
+  if (apply && (!Array.isArray(plan) || !plan.length)) throw new Error('Preview required');
+  return sweep([...roots][0], { apply, idle: 12, dash: { folder, plan } });
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const flag = (n) => argv.includes(n);
   const value = (n) => { const i = argv.indexOf(n); return i === -1 ? undefined : argv[i + 1]; };
+  if (argv[0] === '--dash-project') {
+    console.log(JSON.stringify(dashboard(argv[1], argv[2] === '--apply')));
+    return;
+  }
   if (flag('--hook')) { try { await hook(); } catch {} process.exit(0); }
 
   const root = mainRoot(resolve(expand(value('--repo') || process.cwd())));

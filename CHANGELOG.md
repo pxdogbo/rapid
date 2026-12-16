@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.65.0 — 2026-12-16
+
+- Rapid Dash shows worktree disk usage beside each machine. Press **d** for projects ranked by size and **Tab** to change machines.
+- Press **Enter** on a local project to preview eligible shipped worktrees. Cleanup requires confirmation, rechecks the preview and keeps branches. Remote machines stay read-only.
+
+## 1.64.2 — 2026-12-16
+
+- Rapid Dash uses green for active controls, connected machines and confirmations. Yellow highlights pins, stopped work and warnings.
+
 ## 1.64.1 — 2026-12-16
 
 - Dash uses a softer charcoal background and lighter panels in dark mode.

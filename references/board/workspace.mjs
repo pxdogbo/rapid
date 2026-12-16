@@ -1,6 +1,6 @@
 // The same data and filters drive snapshots and the Ink application. Only
 // the interactive app subscribes to changes or starts a refresh timer.
-import { cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
+import { cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
 
@@ -26,6 +26,7 @@ function actions(state, view, row) {
   add('f', 'Cycle note states');
   add('z', 'Collapse or expand all projects');
   add('escape', 'Clear filters', 'Esc');
+  add('d', 'Worktree disk usage · cleanup preview / burn guide');
   add('r', 'Refresh machines');
   add('?', 'Keyboard shortcuts');
   views.forEach((name, i) => add(String(i + 1), 'View · ' + name));
@@ -37,7 +38,7 @@ function actions(state, view, row) {
 export function createWorkspace(machines, initialView = 0) {
   const state = {
     view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
-    filter: '', query: '', project: '', host: '', nav: 0, sidebar: false, notice: '',
+    filter: '', query: '', project: '', host: '', nav: 0, sidebar: false, notice: '', confirmation: '',
     command: '', cursor: 0, palette: false, expanded: false, searching: false, help: false,
   };
   const collapsed = new Set();
@@ -102,10 +103,69 @@ export function createWorkspace(machines, initialView = 0) {
     publish();
     await Promise.all(pending);
   }
+  function measureDisk() {
+    for (const machine of machines) {
+      if (machine.scanning) continue;
+      machine.scanning = true;
+      void scanDisk(machine, controller.signal).finally(() => {
+        machine.scanning = false;
+        publish();
+      });
+    }
+  }
+
+  async function reviewDisk(panel, project, plan) {
+    panel.pending = true;
+    panel.project = project;
+    panel.result = null;
+    panel.confirm = false;
+    state.scroll = 0;
+    publish();
+    try {
+      panel.result = await cleanup(project, plan, controller.signal);
+    } catch {
+      panel.result = { error: plan ? 'Cleanup interrupted. Refresh to check disk usage.' : 'Could not preview this project.' };
+    } finally {
+      panel.pending = false;
+      if (plan && !controller.signal.aborted) { measureDisk(); void reload(); }
+      publish();
+    }
+  }
+
+  function diskKey(key, step, maxScroll) {
+    const panel = state.disk;
+    const machine = machines[panel.machine];
+    const projects = machine.disk?.projects || [];
+    if (panel.pending) return;
+    if (key === 'escape' || key === 'leftArrow') {
+      if (panel.confirm) panel.confirm = false;
+      else if (panel.result) panel.result = null;
+      else state.disk = null;
+      state.scroll = 0;
+    } else if (panel.result) {
+      const result = panel.result;
+      if (panel.confirm && key === 'y') return void reviewDisk(panel, panel.project, result.reaped);
+      if (key === 'n') panel.confirm = false;
+      if (key === 'c' && !result.apply && result.reaped?.length) panel.confirm = true;
+      state.scroll = Math.min(maxScroll, Math.max(0, state.scroll + step));
+    } else if (key === 'tab' || key === 'm') {
+      panel.machine = (panel.machine + 1) % machines.length;
+      panel.index = 0;
+    } else if (key === 'r') measureDisk();
+    else if (key === 'return' && machine.local && !machine.diskError && projects[panel.index]) {
+      return void reviewDisk(panel, projects[panel.index].name);
+    } else if (step) panel.index = Math.max(0, clamp(panel.index + step, projects.length));
+    publish();
+  }
+
   function start() {
     let tick = 0;
     reload();
-    timer = setInterval(() => reload(++tick % 5 === 0, tick % 20 === 0), 3000);
+    measureDisk();
+    timer = setInterval(() => {
+      reload(++tick % 5 === 0, tick % 20 === 0);
+      if (tick % 100 === 0) measureDisk();
+    }, 3000);
   }
   function stop() {
     clearInterval(timer);
@@ -133,11 +193,12 @@ export function createWorkspace(machines, initialView = 0) {
     try {
       if (key === 'u') {
         marks.priorities = cyclePriority(current.id);
-        state.notice = 'Priority · ' + priorities[marks.priorities.get(current.id) || 0];
+        state.confirmation = 'Priority · ' + priorities[marks.priorities.get(current.id) || 0];
       } else {
         const name = key === 'x' ? 'stopped' : 'pins';
         marks[name] = toggleMark(name, current.id);
-        if (key === 'x') state.notice = current.marked ? 'Cleared local stop' : 'Moved to Stopped here · agent unchanged';
+        if (key === 'x') state.confirmation = current.marked ? 'Cleared local stop' : 'Moved to Stopped here · agent unchanged';
+        else state.confirmation = marks.pins.has(current.id) ? 'Pinned' : 'Unpinned';
       }
     } catch { state.notice = 'Could not save this preference'; }
   }
@@ -150,6 +211,7 @@ export function createWorkspace(machines, initialView = 0) {
 
   function press(key, text = '', maxScroll = 0) {
     state.notice = '';
+    state.confirmation = '';
     if (state.palette) {
       if (key === 'escape' || key === 'ctrl+k') state.palette = false;
       else if (key === 'return') {
@@ -176,10 +238,16 @@ export function createWorkspace(machines, initialView = 0) {
       return publish(false);
     }
     if (key === 'q') return 'quit';
-    if (key === 'r') { void reload(); return; }
-    if (key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
+    if (!state.disk && key === 'r') { measureDisk(); void reload(); return; }
+    if (!state.disk && key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
     const step = key === 'downArrow' || key === 'j' ? 1 : key === 'upArrow' || key === 'k' ? -1 :
       key === 'pageDown' ? 10 : key === 'pageUp' ? -10 : 0;
+    if (state.disk) return diskKey(key, step, maxScroll);
+    if (key === 'd' && !state.help && !state.expanded) {
+      state.disk = { machine: 0, index: 0 };
+      state.scroll = 0;
+      return publish();
+    }
     const left = key === 'leftArrow' || key === 'h';
     const enter = key === 'return' || key === 'rightArrow' || key === 'l';
     if (state.expanded || state.help) {

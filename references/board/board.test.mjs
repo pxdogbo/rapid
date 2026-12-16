@@ -190,3 +190,20 @@ test('a scrolled viewport keeps the selected two-line session and its folder vis
     offset = top;
   }
 });
+
+test('disk view lists machine totals and never starts cleanup from a remote selection', () => {
+  const local = { ...machines[0], local: true, disk: { kb: 12582912, projects: [{ name: 'shop', kb: 12582912 }] } };
+  const remote = { name: 'laptop', rows: [], disk: { kb: 0, projects: [{ name: 'shop', kb: 0 }] } };
+  const app = createWorkspace([local, remote]);
+  app.press('d');
+  const output = renderToString(createElement(Dashboard, { data: app.snapshot(), columns: 80, rows: 24 }), { columns: 80 });
+  assert.match(output, /12.0 GB/);
+  assert.match(output, /shop/);
+  app.press('tab');
+  app.press('return');
+  assert.equal(app.snapshot().state.disk.machine, 1);
+  assert.equal(app.snapshot().state.disk.pending, undefined);
+  app.press('escape');
+  assert.equal(app.snapshot().state.disk, null);
+  app.stop();
+});

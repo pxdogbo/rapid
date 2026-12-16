@@ -44,6 +44,10 @@ a session, **/** to search and **Space** to pin. Use **2** for Needs me,
 **5** for In progress, **6** for Stopped, **7** for History and **8** for
 Archived. The list refreshes as notes change.
 
+The header shows worktree disk usage by machine. Press **d** to find
+large projects, **Tab** to change machines and **Enter** on a local project
+to preview a cleanup. Worktrees are only removed after confirmation.
+
 Use **:** or **Ctrl+K** to find an action or jump to a project. Press **u**
 to set a session's local priority. Interactive Dash needs Node 22+ and
 installs its Ink packages with npm on first use. Snapshots still use Node 18+.

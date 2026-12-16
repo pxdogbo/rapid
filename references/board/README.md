@@ -22,6 +22,26 @@ Press **Esc** to close the palette. **/** searches the session contents.
 When the terminal is wide enough, a panel previews the selected queue.
 Press **Enter** on any session for a full-width, scrollable version.
 
+## Worktree disk usage
+
+Press **d** or search for **disk** in Actions. Dash measures the configured
+worktrees folder (normally `~/worktrees`) on each machine every five minutes.
+Press **r** to refresh. A tilde marks an older reading and a dash means
+the size is unavailable. Numbers reflect allocated blocks, including build
+folders. Shared files and filesystem snapshots can affect space recovered.
+
+Use **Tab** to switch machines and **↑ ↓** to pick a project. On this Mac,
+press **Enter** to preview eligible worktrees and reasons for keeping others.
+Press **c** then **y** to confirm. **Esc** backs out. Dash checks again
+before removing the listed shipped folders, including ignored build output.
+It keeps local branches, archives session notes and skips work in use, with
+pending edits or touched in the past 12 hours. Remote totals are read-only.
+Run Dash on the other machine to clean up there.
+
+For a full project reset, ask for **burn** in that project’s Rapid chat.
+That separate operation can remove unshipped work, branches and session docs.
+Review its own confirmation first.
+
 ## Rex shortcut
 
 Press **Control + Option + ←** to open Dash on the right in the current
@@ -36,8 +56,8 @@ to the Rex config directory, and add `require("rapid_dash")` to `init.lua`.
 Run `rex config check` and `rex config reload` on that host. The shortcut
 checks the executable and script before closing a named pane.
 
-Dash uses a dark background with lime, blue and pink accents from Rapid's
-landing page. It leaves the terminal's font and other panes alone.
+Dash uses green for active controls, online machines and confirmations.
+Yellow highlights pins, paused work and warnings on the charcoal background. It leaves the terminal's font and other panes alone.
 
 ## Launching from chat
 
@@ -106,6 +126,7 @@ counts finished queues so far and **–** means the archive count is unknown.
 | m / p / f | Cycle machines, focus the selected project, or cycle note states |
 | s | Sort by priority, most recent edit or project |
 | Space | Pin or unpin locally. Priority sort puts pins first, then assigned priorities, current work and blockers |
+| d | Worktree storage and cleanup preview |
 | r | Refresh now |
 | Esc | Back out of search or details, or clear filters |
 | q | Quit |
@@ -131,7 +152,7 @@ each host. The board looks on PATH and in the usual Homebrew and user bins.
 
 - Local notes refresh every 3 seconds. SSH refreshes every 15 seconds.
 - Only explicit hosts are contacted. SSH verifies known host keys and
-  runs the same read-only session parser from standard input. No remote
+  runs the read-only session parser and disk measurement from standard input. No remote
   installation or listening service is needed.
 - The response includes project and session names, note titles, statuses,
   recorded questions and parking reasons, PR numbers, driver, progress
