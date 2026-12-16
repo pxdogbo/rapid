@@ -37,7 +37,7 @@ function actions(state, view, row) {
 export function createWorkspace(machines, initialView = 0) {
   const state = {
     view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
-    filter: '', query: '', project: '', host: '', nav: 0, sidebar: false, notice: '',
+    filter: '', query: '', project: '', host: '', nav: 0, sidebar: false, notice: '', confirmation: '',
     command: '', cursor: 0, palette: false, expanded: false, searching: false, help: false,
   };
   const collapsed = new Set();
@@ -133,11 +133,12 @@ export function createWorkspace(machines, initialView = 0) {
     try {
       if (key === 'u') {
         marks.priorities = cyclePriority(current.id);
-        state.notice = 'Priority · ' + priorities[marks.priorities.get(current.id) || 0];
+        state.confirmation = 'Priority · ' + priorities[marks.priorities.get(current.id) || 0];
       } else {
         const name = key === 'x' ? 'stopped' : 'pins';
         marks[name] = toggleMark(name, current.id);
-        if (key === 'x') state.notice = current.marked ? 'Cleared local stop' : 'Moved to Stopped here · agent unchanged';
+        if (key === 'x') state.confirmation = current.marked ? 'Cleared local stop' : 'Moved to Stopped here · agent unchanged';
+        else state.confirmation = marks.pins.has(current.id) ? 'Pinned' : 'Unpinned';
       }
     } catch { state.notice = 'Could not save this preference'; }
   }
@@ -150,6 +151,7 @@ export function createWorkspace(machines, initialView = 0) {
 
   function press(key, text = '', maxScroll = 0) {
     state.notice = '';
+    state.confirmation = '';
     if (state.palette) {
       if (key === 'escape' || key === 'ctrl+k') state.palette = false;
       else if (key === 'return') {

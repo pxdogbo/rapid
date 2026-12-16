@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.64.1
+version: 1.64.2
 user-invocable: true
 description: >
   Say "Rapid dash" (including "Rapid dash." or /rapid dash) to open the

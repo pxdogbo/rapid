@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.64.2 — 2026-12-16
+
+- Rapid Dash uses green for active controls, connected machines and confirmations. Yellow highlights pins, stopped work and warnings.
+
 ## 1.64.1 — 2026-12-16
 
 - Dash uses a softer charcoal background and lighter panels in dark mode.

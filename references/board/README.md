@@ -36,8 +36,8 @@ to the Rex config directory, and add `require("rapid_dash")` to `init.lua`.
 Run `rex config check` and `rex config reload` on that host. The shortcut
 checks the executable and script before closing a named pane.
 
-Dash uses a dark background with lime, blue and pink accents from Rapid's
-landing page. It leaves the terminal's font and other panes alone.
+Dash uses green for active controls, online machines and confirmations.
+Yellow highlights pins, paused work and warnings on the charcoal background. It leaves the terminal's font and other panes alone.
 
 ## Launching from chat
 
