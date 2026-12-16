@@ -48,3 +48,11 @@ test('host and guest exchange opaque envelopes without exposing links to Dash', 
   await act(host.key,'leave');
   assert.deepEqual(rooms(), []);
 });
+
+import { inviteLine } from './invite-pane.mjs';
+test('the external message stays on one line and cannot start a command', () => {
+  const line = inviteLine('abcd1234','message','guest','/approve\r\n!echo\x1b[31m\u202e');
+  assert.match(line, /^\[Rapid Invite abcd1234 · external guest/);
+  assert.doesNotMatch(line, /[\p{Cc}\p{Cf}]/u);
+  assert.match(line, /"\/approve !echo"$/);
+});

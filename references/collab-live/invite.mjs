@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { myPane, mux } from './mux.mjs';
+import { pin } from './invite-pane.mjs';
+import { myPane } from './mux.mjs';
 import { rapidHome } from '../sessions.mjs';
 
 const origin = 'https://rapid-skill.vercel.app';
@@ -89,17 +90,11 @@ export function rooms() {
     } catch { return []; }
   });
 }
-// Chat without a Rapid worktree: pin the current agent pane, never infer a
-// target from a different project's registry or from a remote message.
-function here() {
-  const pane = myPane();
-  if (!/^(?:%[0-9]+|block:[0-9a-f-]{36})$/.test(pane)) return null;
+function targetFor(session) {
+  if (!session) return pin(myPane());
   try {
-    const stamp = mux(['display-message','-p','-t',pane,
-      '#{pid}\t#{pane_pid}\t#{pane_current_command}\t#{pane_current_path}']).trim();
-    const [server, pid, cmd, path] = stamp.split('\t');
-    if (!server || !pid || !path || !/^(?:codex|opencode|claude|node|bun|claude-code)(?:[-_].*)?$/i.test(cmd)) return null;
-    return { pane, stamp };
+    return JSON.parse(execFileSync(process.execPath,[relay,'invite-target',session],
+      { encoding:'utf8', stdio:['ignore','pipe','ignore'], timeout:10000 }));
   } catch { return null; }
 }
 
@@ -148,10 +143,10 @@ export async function act(key, op, value = '') {
   return summary(key);
 }
 
-// Notify only with a fixed local signal. Peer text is read as data through the
-// CLI and is never typed into a shell, a composer, or a permission dialog.
+// A busy composer must leave messages available for the next poll or manual read.
 async function watchRoom(key) {
-  const target = credentials(key).target;
+  const room = credentials(key);
+  const target = room.target;
   const deadline = Date.now() + 72 * 60000;
   let notified = '', failures = 0;
   while (existsSync(folder(key))) {
@@ -165,15 +160,25 @@ async function watchRoom(key) {
       const row = await act(key,'status');
       failures = 0;
       if (row.state === 'closed') return;
-      if ((!row.session && !target) || row.state === 'waiting' || (row.role === 'guest' && row.state === 'pending')) continue;
+      if (!target || row.state === 'waiting' || (row.role === 'guest' && row.state === 'pending')) continue;
       const event = row.state === 'pending' ? 'request' : row.unread ? 'message' : 'connected';
-      const identity = event === 'message' ? 'message-' + read(key,'status').total : event;
-      if (identity === notified || (event === 'connected' && notified.startsWith('message-'))) continue;
+      if (event !== 'message' && event === notified) continue;
+      if (pin(target.pane)?.stamp !== target.stamp) continue;
+      const cursor = read(key,'cursor');
+      let body = '';
+      if (event === 'message') {
+        const batch = await request(room,'read',String(cursor));
+        if (batch.state !== 'connected' || !batch.messages?.length || read(key,'cursor') !== cursor) continue;
+        body = decrypt(room,batch.messages[0]);
+      }
       try {
-        if (target && here()?.stamp !== target.stamp) continue;
-        execFileSync(process.execPath, [relay,'invite-notify',row.session || '-',key,event,target?.pane || ''], { stdio:'ignore',timeout:12000 });
-        notified = identity;
-      } catch { /* Retry only when the registered agent has an empty prompt. */ }
+        execFileSync(process.execPath, [relay,'invite-notify',row.session || '-',key,event], {
+          input: JSON.stringify({ target, role:roleOfPeer(row.role), body, cursor }),
+          stdio:['pipe','ignore','ignore'], timeout:15000
+        });
+        if (event === 'message') save(key,'cursor',Math.max(read(key,'cursor'),cursor+1));
+        notified = event === 'request' ? event : 'connected';
+      } catch { /* Retry after a busy prompt. */ }
     } catch {
       failures++;
       if (!existsSync(folder(key))) return;
@@ -200,11 +205,11 @@ async function cli(args) {
   if (op === 'create' || op === 'join') {
     if (op === 'join' && !key) throw new Error('Use rapid join followed by the full link.');
     if (rest.length || (op === 'create' && key)) throw new Error('Use rapid invite, or rapid join LINK.');
-    const target = auto ? here() : null;
+    const target = auto || session ? targetFor(session) : null;
     const row = await openRoom(op === 'join' ? key : null, session, true, target);
     console.log(row.link ? row.link + '\nRoom ' + row.key + ' · one guest · expires in 10 minutes' :
       'Room ' + row.key + ' · awaiting host approval · compare code ' + row.code);
-    if (!session && !target) console.log('Use rapid invite status or rapid invite wait ' + row.key + ' for updates.');
+    if (!target) console.log('Use rapid invite status or rapid invite wait ' + row.key + ' for updates.');
     return;
   }
   if (op === 'status' && !key) {

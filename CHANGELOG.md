@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.68.0 — 2026-12-16
+
+- Deliver approved Invite messages inline to the original agent, deferring when the prompt is occupied.
+
 ## 1.67.0 — 2026-12-16
 
 - Rapid opens this project in Dash. Press g to switch to all projects or say Rapid dash.

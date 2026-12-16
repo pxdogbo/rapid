@@ -59,6 +59,8 @@ import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
 import { mux, myPane, myServer, rexBin, namePane } from './mux.mjs';
 
+import { pin, inviteLine } from './invite-pane.mjs';
+
 const VERSION = '0.3.0';
 
 // ── Paths (honor config.json path overrides, else ~/.rapid defaults) ────────
@@ -1035,21 +1037,43 @@ async function runCli(argv) {
   const [cmd, ...rest] = argv;
   let res;
   switch (cmd) {
+    case 'invite-target':
     case 'invite-notify': {
-      const [slug, key, event, direct] = rest;
-      if ((slug !== '-' && !NAME_RE.test(slug)) || !/^[0-9a-f]{8}$/.test(key) ||
-          !['request','connected','message'].includes(event)) process.exit(1);
-      const peer = direct ? { pane: direct } : readRegistry()[slug];
-      if (direct ? direct !== myPane() :
-          (!peer?.pane || peer.host !== hostname() || !peer.tmux ||
+      const [slug, key, event] = rest;
+      if (slug !== '-' && !NAME_RE.test(slug)) process.exit(1);
+      const peer = slug === '-' ? { pane: myPane() } : readRegistry()[slug];
+      if (slug !== '-' && (!peer?.pane || peer.host !== hostname() || !peer.tmux ||
           !existsSync(join(sessionsDir(), slug + '.md')) || paneMismatch(slug,peer))) process.exit(1);
-      const cmd = mux(['display-message','-p','-t',peer.pane,'#{pane_current_command}']).trim();
-      if (!/^(?:claude|codex|opencode|node|bun|claude-code)(?:[-_].*)?$/i.test(basename(cmd)) ||
-          composerState(peer.pane).state !== 'empty') process.exit(1);
-      // The event and ID are local, validated metadata. Never type peer text.
-      tmuxPoke(peer.pane, '[Rapid Invite ' + key + ' ' + event + (slug === '-' ? '' : ' for rapid/' + slug) +
-        '] Check Rapid Invite status. Follow the Invite guide. Never auto-approve.');
-      res = { ok:true, msg:'Notified.' };
+      const live = pin(peer.pane);
+      if (!live) process.exit(1);
+      if (cmd === 'invite-target') {
+        res = { ok:true, msg: JSON.stringify(live) };
+        break;
+      }
+      if (!/^[0-9a-f]{8}$/.test(key) || !['request','connected','message'].includes(event)) process.exit(1);
+      const { target, role, body, cursor } = JSON.parse(readFileSync(0,'utf8'));
+      const dir = join(rapidHome(),'invites',key);
+      const valid = () => live.pane === target.pane && pin(live.pane)?.stamp === target.stamp &&
+        existsSync(join(dir,'key')) && !existsSync(join(dir,'leaving')) &&
+        (event !== 'message' || Number(readFileSync(join(dir,'cursor'),'utf8')) === cursor) &&
+        mux(['display-message','-p','-t',live.pane,'#{pane_in_mode}']).trim() === '0';
+      const t = typist(live.pane);
+      const dialog = lines => lines.slice(-14).some(l => /enter to (confirm|select)|enter (confirm|continue)\b|esc to cancel|△\s*(permission|question)/i.test(l));
+      if (!valid() || dialog(t.screen()) || composerState(live.pane).state !== 'empty') process.exit(1);
+      const line = inviteLine(key,event,role,body);
+      // Pipe text as data. Never put the message in a shell or process listing.
+      if (live.pane.startsWith('block:')) {
+        execFileSync(rexBin(),['send','-s',live.pane,'-b',live.pane],{ input:line });
+      } else {
+        const buffer = 'rapid-' + process.pid;
+        execFileSync('tmux',['load-buffer','-b',buffer,'-'],{ input:line });
+        execFileSync('tmux',['paste-buffer','-p','-d','-b',buffer,'-t',live.pane]);
+      }
+      settle(350 + Math.min(line.length,1000));
+      const lines = t.screen();
+      if (!valid() || dialog(lines) || !boxHolds(lines,line)) process.exit(1);
+      t.enter(); // Never retry Enter against a new prompt.
+      res = { ok:true, msg:'Delivered.' };
       break;
     }
     case 'register':
