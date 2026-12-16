@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.65.1 — 2026-12-16
+
+- Machine names in Dash now have short, muted storage labels. Choose **Storage & cleanup** at the bottom of the sidebar or press **d** for detailed totals and a cleanup preview.
+
 ## 1.65.0 — 2026-12-16
 
 - Rapid Dash shows worktree disk usage beside each machine. Press **d** for projects ranked by size and **Tab** to change machines.

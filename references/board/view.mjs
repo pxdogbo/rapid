@@ -68,9 +68,14 @@ export function diskSize(kb) {
   return (kb / 1048576).toFixed(1) + ' GB';
 }
 
-function diskLabel(peer) {
+function diskLabel(peer, compact = false) {
   if (!peer.disk) return peer.diskError ? '—' : '…';
-  return (peer.diskError || peer.error ? '~' : '') + diskSize(peer.disk.kb);
+  const { kb } = peer.disk;
+  const prefix = peer.diskError || peer.error ? '~' : '';
+  if (!compact) return prefix + diskSize(kb);
+  if (!kb) return prefix + '0B';
+  const unit = Math.min(3, Math.floor(Math.log2(kb) / 10));
+  return prefix + Math.round(kb / 1024 ** unit) + 'KMGT'[unit];
 }
 
 function Machine({ peer }) {
@@ -79,11 +84,11 @@ function Machine({ peer }) {
   const symbol = warning ? '!' : peer.busy ? '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[frame % 10] : peer.updated ? '●' : '○';
   return line({ marginLeft: 1 }, label(symbol + ' ', warning ? c.yellow : peer.updated ? c.green : c.muted),
     label(peer.name, warning ? c.yellow : c.ink),
-    label(' ' + diskLabel(peer), peer.diskError || peer.disk?.kb >= 10 * 1048576 ? c.yellow : c.muted));
+    label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : '#92969e'));
 }
 
 function Masthead({ peers, counts, width, height, projects }) {
-  const machineWidth = peers.reduce((n, s) => n + stringWidth(s.name) + stringWidth(diskLabel(s)) + 4, 0);
+  const machineWidth = peers.reduce((n, s) => n + stringWidth(s.name) + stringWidth(diskLabel(s, true)) + 4, 0);
   const roomy = width >= 100 && height >= 3 && machineWidth <= width - 78;
   const namesFit = machineWidth <= width - 18;
   const online = peers.filter(s => s.updated && !s.error).length;
@@ -124,10 +129,18 @@ function Sidebar({ state, view, width, height }) {
       fluid(label(item.label, focus ? c.white : active ? c.green : c.ink, active || focus)),
       label(count(number), active ? c.green : c.muted)));
   }
-  const start = Math.max(0, Math.min(cursor - Math.floor(height / 2), items.length - height));
+  // The cleanup shortcut stays visible even when the project list scrolls.
+  const storage = state.sidebar && state.nav === 'disk';
+  const room = height - 1;
+  const start = storage ? Math.max(0, items.length - room) :
+    Math.max(0, Math.min(cursor - Math.floor(room / 2), items.length - room));
   return block({ width, height, backgroundColor: c.rail, flexShrink: 0,
     borderStyle: 'single', borderTop: false, borderLeft: false, borderBottom: false, borderRight: true,
-    borderColor: c.border }, items.slice(start, start + height));
+    borderColor: c.border },
+    block({ height: room }, items.slice(start, start + room)),
+    line({ backgroundColor: storage ? c.selected : c.band },
+      label(storage ? '› ' : '  ', c.green), label('d ', c.green, true),
+      label('Storage & cleanup', storage ? c.white : c.ink, storage)));
 }
 
 function Folder({ row, focus, width }) {
@@ -275,7 +288,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['Space', 'Pin or unpin on this computer'],
       ['u', 'Priority · High → Medium → Low → None'],
       ['x', 'Set aside or restore on this computer'],
-      ['d', 'Worktree disk usage and cleanup preview'],
+      ['d', 'Storage & cleanup · preview shipped worktrees'],
       ['r', 'Refresh now'],
       ['Esc', 'Go back or clear all filters'],
       ['?  q', 'Keyboard guide / quit'],
@@ -332,7 +345,7 @@ function Storage({ data, width, height }) {
   const help = peer.diskError ? 'Scan failed · r to retry' : !peer.local ? 'Open Dash on this Mac to clean up.' :
     'Enter previews shipped work idle for 12h+';
   return block({ width, height, paddingX: 2, backgroundColor: c.rail },
-    line({}, fluid(label('Worktrees  /  ' + peer.name, c.white, true)), label(diskLabel(peer), c.green, true)),
+    line({}, fluid(label('Storage  /  ' + peer.name, c.white, true)), label(diskLabel(peer), c.green, true)),
     line({}, label(help, peer.diskError ? c.yellow : c.muted)),
     ...projects.slice(first, first + count).map((project, i) => {
       const focus = i + first === panel.index;

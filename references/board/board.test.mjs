@@ -207,3 +207,21 @@ test('disk view lists machine totals and never starts cleanup from a remote sele
   assert.equal(app.snapshot().state.disk, null);
   app.stop();
 });
+
+test('compact header and fixed Storage shortcut keep the detailed local total available', () => {
+  const local = { ...machines[0], local: true, disk: { kb: 12281964, projects: [] } };
+  const app = createWorkspace([local]);
+  const draw = columns => stripVTControlCharacters(renderToString(createElement(Dashboard,
+    { data: app.snapshot(), columns, rows: 16 }), { columns }));
+  assert.match(draw(80), /desk 12G/);
+  assert.match(draw(80), /d Storage & cleanup/);
+  app.press('leftArrow');
+  app.press('end');
+  assert.match(draw(45), /› d Storage & cleanup/);
+  app.press('return');
+  assert.match(draw(45), /11.7 GB/);
+  app.press('escape');
+  app.press('upArrow');
+  assert.equal(app.snapshot().state.nav, app.snapshot().view.nav.length - 1);
+  app.stop();
+});
