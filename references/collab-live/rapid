@@ -13,6 +13,7 @@
 #   rapid invite approve ROOM CODE     admit the guest after comparing codes
 #   rapid invite send ROOM TEXT        send an encrypted message
 #   rapid invite read ROOM             read new messages
+#   rapid disconnect [ROOM]           end a call (room required for multiple calls)
 #   rapid invite leave ROOM            close the room for both people
 #   rapid dash --open [--rex]          open beside the chat in Rex or in a separate terminal
 #   rapid dash [--all] [--local]       browse all projects and machines (also board, tui)
@@ -49,6 +50,7 @@ usage() {
 VERB="${1:-}"
 [ "$#" -gt 0 ] && shift
 case "$VERB" in
+  disconnect|leave) exec node "$HERE/invite.mjs" leave "$@" ;;
   invite) exec node "$HERE/invite.mjs" "$@" ;;
   join) exec node "$HERE/invite.mjs" join "$@" ;;
   dash|board|tui)

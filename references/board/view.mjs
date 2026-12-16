@@ -361,8 +361,8 @@ function Collab({ data, width, height }) {
       const minutes = Math.ceil((r.expires * 1000 - Date.now()) / 60000);
       return block({ key: r.key, height: 2, backgroundColor: focus ? c.selected : c.rail },
         line({}, label(focus ? '› ' : '  ', c.green), fluid(label(r.session || 'Terminal', c.white, focus)),
-          label((r.stale ? 'offline' : r.state) + '  ' + minutes + 'm', color)),
-        line({}, muted('  ' + r.key + '  ' + r.role),
+          label((r.leaving ? 'ending' : r.stale ? 'offline' : r.state) + '  ' + minutes + 'm', color)),
+        line({}, muted('  ' + r.key + ' · external ' + (r.role === 'host' ? 'guest' : 'host')),
           r.state === 'pending' ? label('  ' + r.code, c.yellow, true) :
             r.unread > 0 && label('  ' + r.unread + ' new', c.green)));
     }),
@@ -419,7 +419,7 @@ function Footer({ data, width }) {
     const pending = r?.role === 'host' && r.state === 'pending' && !r.stale;
     const hint = busy ? 'Connecting…' : confirm ? (confirm.op === 'approve' ?
       'Code ' + confirm.code + ' matches? y/n' : 'End room ' + key + '? y/n') :
-      state.notice || state.confirmation || (pending ? 'a approve  x deny  Esc back' : r ? '↑↓ move  x end  Esc back' : 'Esc back');
+      state.notice || state.confirmation || (pending ? 'a approve  x deny  Esc back' : r ? '↑↓ move  x disconnect  Esc back' : 'Esc back');
     return line(props, label(hint, confirm || state.notice ? c.yellow : c.green, true));
   }
   if (state.disk) {

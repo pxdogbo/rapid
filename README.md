@@ -35,7 +35,9 @@ agent:  ✅ merged to main — PR #123 https://github.com/you/repo/pull/123
 Say **Rapid invite** in chat and share the single-use link privately.
 Your friend pastes it into their agent with Rapid installed. Compare the code
 and approve in chat or press **i** in Dash. Each person keeps their own
-terminal. No Tailscale account needed. [How to pair and disconnect](references/invite.md).
+terminal. In a verified Rex or tmux chat, a persistent strip shows who is
+connected while messages arrive inline. Say **Rapid disconnect** or focus
+the strip and press **X**, then **Y**. No Tailscale account needed. [How to pair and disconnect](references/invite.md).
 
 ## See every project in your terminal
 

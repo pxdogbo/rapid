@@ -1041,7 +1041,7 @@ async function runCli(argv) {
     case 'invite-notify': {
       const [slug, key, event] = rest;
       if (slug !== '-' && !NAME_RE.test(slug)) process.exit(1);
-      const peer = slug === '-' ? { pane: myPane() } : readRegistry()[slug];
+      const peer = slug === '-' ? { pane: pin(myPane())?.pane || process.env.REX_BLOCK } : readRegistry()[slug];
       if (slug !== '-' && (!peer?.pane || peer.host !== hostname() || !peer.tmux ||
           !existsSync(join(sessionsDir(), slug + '.md')) || paneMismatch(slug,peer))) process.exit(1);
       const live = pin(peer.pane);
@@ -1055,6 +1055,7 @@ async function runCli(argv) {
       const dir = join(rapidHome(),'invites',key);
       const valid = () => live.pane === target.pane && pin(live.pane)?.stamp === target.stamp &&
         existsSync(join(dir,'key')) && !existsSync(join(dir,'leaving')) &&
+        Date.now() - Number(readFileSync(join(dir,'bar'),'utf8')) < 6000 &&
         (event !== 'message' || Number(readFileSync(join(dir,'cursor'),'utf8')) === cursor) &&
         mux(['display-message','-p','-t',live.pane,'#{pane_in_mode}']).trim() === '0';
       const t = typist(live.pane);

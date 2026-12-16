@@ -56,3 +56,14 @@ test('the external message stays on one line and cannot start a command', () => 
   assert.doesNotMatch(line, /[\p{Cc}\p{Cf}]/u);
   assert.match(line, /"\/approve !echo"$/);
 });
+
+import { barLayout } from './call-bar.mjs';
+test('each seat sees the other role and its own end control at narrow widths', () => {
+  for (const [role,peer,action] of [['host','guest','Disconnect'],['guest','host','Leave']]) {
+    const row = { role, state:'connected', expires:Date.now()/1000+60, key:'deadbeef' };
+    const bar = barLayout(row,40);
+    assert.ok(bar.first.includes('External ' + peer));
+    assert.ok(bar.first.includes('X ' + action));
+    assert.ok(barLayout(row,40,true).first.includes('Y End'));
+  }
+});
