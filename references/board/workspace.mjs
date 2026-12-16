@@ -64,14 +64,47 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     });
   }
 
-  let current, frame, timer;
+  let current, frame, timer, warmup;
+  const allSources = [...machines, ...archives];
+  // Hold at most one set of eight tabs. Changing the filters or source
+  // rows invalidates it. Cursor movement never reprocesses note text.
+  const tabs = new Map();
+  const derived = new WeakMap();
+  let inputs = [], rows, filtersKey;
+  function activeTab() {
+    const next = [marks.pins, marks.stopped, marks.priorities,
+      ...allSources.flatMap(s => [s.rows, s.error])];
+    if (next.some((value, i) => value !== inputs[i])) {
+      rows = allSources.flatMap(source => {
+        const cached = derived.get(source);
+        if (cached?.input === source.rows && cached.error === source.error &&
+            (source.archive || (inputs[0] === marks.pins && inputs[1] === marks.stopped && inputs[2] === marks.priorities))) {
+          return cached.rows;
+        }
+        const data = sessions([source], marks.pins, marks.stopped, marks.priorities);
+        derived.set(source, { input: source.rows, error: source.error, rows: data });
+        return data;
+      });
+      inputs = next;
+      tabs.clear();
+    }
+    const key = JSON.stringify([state.query, state.project, state.host, state.filter, ...collapsed]);
+    if (key !== filtersKey) {
+      filtersKey = key;
+      tabs.clear();
+    }
+    if (tabs.get(state.view)?.sort !== state.sort) {
+      const view = visible(rows, state);
+      const entries = tree(view.list, state.query.trim() ? new Set() : collapsed);
+      tabs.set(state.view, { view, entries, sort: state.sort });
+    }
+    return tabs.get(state.view);
+  }
   const listeners = new Set();
   const controller = new AbortController();
   function publish(keep = true) {
     if (controller.signal.aborted) return;
-    const rows = sessions([...machines, ...archives], marks.pins, marks.stopped, marks.priorities);
-    const view = visible(rows, state);
-    const entries = tree(view.list, state.query.trim() ? new Set() : collapsed);
+    const { view, entries } = activeTab();
     const found = keep && current ? entries.findIndex(item => item.id === current.id) : -1;
     const first = state.index === -1 ? entries.findIndex(r => !r.folder) : state.index;
     state.index = clamp(found < 0 ? first : found, entries.length);
@@ -90,7 +123,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     current = selected;
     const commands = state.palette ? actions(state, view, current) : [];
     state.cursor = Math.max(0, clamp(state.cursor, commands.length));
-    state.rooms = rooms();
+    state.rooms ??= rooms();
     if (state.collab && !state.rooms.some(r => r.key === state.collab.key)) {
       state.collab = { key: state.rooms[0]?.key };
     }
@@ -98,17 +131,18 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     for (const notify of listeners) notify();
   }
 
-  // Local reads finish synchronously. A slow laptop never holds up a frame.
+  function load(targets) {
+    return Promise.all(targets.filter(s => !s.busy).map(async s => {
+      await refresh(s, controller.signal);
+      publish();
+    }));
+  }
   async function reload(remote = true, history = true) {
-    const targets = history && historyView(state.view) ? [...machines, ...archives] : machines;
-    const pending = [];
-    for (const s of targets) {
-      if (s.busy || (!s.local && !remote)) continue;
-      const task = refresh(s, controller.signal);
-      if (!s.local) pending.push(task.then(() => publish()));
-    }
-    publish();
-    await Promise.all(pending);
+    state.rooms = rooms();
+    const targets = history && historyView(state.view) ? allSources : machines;
+    const pending = load(targets.filter(s => s.local || remote));
+    if (targets.some(s => s.busy && !s.updated)) publish();
+    await pending;
   }
   function measureDisk() {
     for (const machine of machines) {
@@ -155,7 +189,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       panel.busy = true;
       act(row.key, op, code).then(result => {
         state.confirmation = result.state === 'closed' ? 'Room closed' : 'Guest approved';
-      }).catch(e => { state.notice = e.message; }).finally(() => { panel.busy = false; publish(); });
+      }).catch(e => { state.notice = e.message; }).finally(() => { panel.busy = false; state.rooms = rooms(); publish(); });
     } else if (row && !panel.confirm) {
       if (step) panel.key = state.rooms[clamp(index + step, state.rooms.length)].key;
       if (key === 'a' && row.state === 'pending' && row.role === 'host' && !row.stale) {
@@ -196,6 +230,11 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     let tick = 0;
     reload();
     measureDisk();
+    // Warm local history after the initial render. Remote archives stay
+    // on demand, and switching tabs never starts a duplicate SSH scan.
+    if (!historyView(state.view)) warmup = setTimeout(() => {
+      void load(archives.filter(a => a.local && !a.updated));
+    }, 350);
     timer = setInterval(() => {
       reload(++tick % 5 === 0, tick % 20 === 0);
       if (tick % 100 === 0) measureDisk();
@@ -203,6 +242,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   }
   function stop() {
     clearInterval(timer);
+    clearTimeout(warmup);
     controller.abort();
   }
   function choose(view, project = state.project) {
@@ -213,9 +253,10 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     collapsed.delete(project);
     state.sidebar = false;
     current = undefined;
-    if (historyView(view) && archives.some(a => !a.updated || Date.now() - a.updated > 60000)) {
-      void reload();
-    } else publish(false);
+    if (historyView(view)) {
+      void load(archives.filter(a => !a.updated || Date.now() - a.updated > 60000));
+    }
+    publish(false);
   }
 
   function navigate({ home, focus }) {
@@ -289,6 +330,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       key === 'pageDown' ? 10 : key === 'pageUp' ? -10 : 0;
     if (state.collab) return collabKey(key, step);
     if (key === 'i' && !state.disk && !state.help && !state.expanded) {
+      state.rooms = rooms();
       state.collab = { key: state.rooms[0]?.key };
       return publish();
     }

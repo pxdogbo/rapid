@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { rapidHome, snapshot } from '../sessions.mjs';
+import { rapidHome, localReader } from '../sessions.mjs';
 
 export function sources(config, { local, hosts }) {
   const name = config.boardName || 'local';
@@ -57,11 +57,13 @@ function remote(host, signal, archive) {
 
 // Keep the last good rows in memory when a laptop goes to sleep. Report
 // freshness separately, so a failed scan never looks like a clear queue.
+const readers = new WeakMap();
 export async function refresh(source, signal) {
   if (source.busy) return;
   source.busy = true;
   try {
-    const data = source.local ? snapshot(undefined, source.archive) : await remote(source.name, signal, source.archive);
+    if (source.local && !readers.has(source)) readers.set(source, localReader(source.archive));
+    const data = source.local ? await readers.get(source)(signal) : await remote(source.name, signal, source.archive);
     if (data.missing) throw new Error('No sessions folder');
     source.rows = data.rows;
     source.skipped = data.skipped;

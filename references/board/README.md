@@ -125,7 +125,8 @@ The **x** key sets an open session aside on this computer. Use it again
 in Stopped to clear that mark. It never stops an agent, edits its notes or
 archives a queue. When the work finishes it appears in History.
 
-Archives load when you visit History or Archived, then refresh once a minute
+Local archives load in the background. Remote archives load on the first visit
+to History or Archived. Both refresh once a minute
 while either view is open. Until the first read, **+** means history only
 counts finished queues so far and **–** means the archive count is unknown.
 

@@ -1,4 +1,4 @@
-import { createElement as h, useEffect, useRef } from 'react';
+import { createElement as h, memo, useEffect, useRef } from 'react';
 import { Box, Text, useAnimation } from 'ink';
 import stringWidth from 'string-width';
 import wrap from 'wrap-ansi';
@@ -164,7 +164,7 @@ function Folder({ row, focus, width }) {
     width >= 36 && h(Meter, { total, shipped, color, size: width < 50 ? 4 : 7 }));
 }
 
-function Session({ row, focus, width }) {
+function SessionRow({ row, focus, width, ageLabel }) {
   const status = displayStatus(row);
   const compact = width < 45;
   const lead = label(focus ? '›' : ' ', c.green, true);
@@ -179,8 +179,11 @@ function Session({ row, focus, width }) {
       width >= 36 && muted(compact ? ' ' : '  '),
       fluid(label(row.slug, focus ? c.ink : c.muted)),
       label(' ' + host, row.stale ? c.yellow : c.muted),
-      muted(age(row.updated).padStart(compact ? 4 : 6))));
+      muted(ageLabel.padStart(compact ? 4 : 6))));
 }
+
+const Session = memo(SessionRow);
+const ProjectFolder = memo(Folder);
 
 // Limit the number of mounted rows to the viewport, including a sticky
 // project heading whenever a long group scrolls past the top.
@@ -240,7 +243,7 @@ function Browser({ data, width, height, filtered }) {
       const prev = items[i - 1];
       const marginTop = y - (prev ? prev.y + prev.size : top);
       return block({ key: row.id, marginTop, height: size, flexShrink: 0 },
-        h(row.folder ? Folder : Session, { row, width, focus: !state.sidebar && current?.id === row.id }));
+        h(row.folder ? ProjectFolder : Session, { row, width, ageLabel: row.folder ? '' : age(row.updated), focus: !state.sidebar && current?.id === row.id }));
     }));
 }
 
@@ -311,7 +314,7 @@ export function documentLines(data, width, limit = Infinity) {
     add('Reading Dash', c.green, true);
     add('Progress counts notes on PRs, excluding dropped notes. Age is the last edit.');
     add('In progress means a note is marked working. Stopped includes parked and empty queues. Local stops leave agents running.');
-    add('History includes finished queues and archived sessions. Archive counts load when you visit either history view.');
+    add('History includes finished queues and archived sessions. Local archives load in the background. Remote archives load on demand.');
     return lines;
   }
   if (!row || row.folder) return lines;

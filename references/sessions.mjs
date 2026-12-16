@@ -113,7 +113,9 @@ export function summary(slug, body, updated, archived = false) {
   };
 }
 
-export function snapshot(dir = sessionsDir(), archive = false) {
+// SSH and one-shot readers consume the same iterator without yielding.
+// Interactive scans can give the terminal time between files.
+function* scan(dir, archive, previous, next) {
   if (archive) dir = join(dir, 'archive');
   const rows = [];
   let skipped = 0;
@@ -126,9 +128,17 @@ export function snapshot(dir = sessionsDir(), archive = false) {
   }
   for (const file of files) {
     if (!file.isFile() || !file.name.endsWith('.md')) continue;
+    if (next) yield;
     const path = join(dir, file.name);
     try {
-      const row = summary(file.name.slice(0, -3), readFileSync(path, 'utf8'), statSync(path).mtimeMs, archive);
+      const stat = statSync(path);
+      const old = previous?.get(path);
+      const same = old && old.ino === stat.ino && old.size === stat.size &&
+        old.mtimeMs === stat.mtimeMs && old.ctimeMs === stat.ctimeMs;
+      const row = same ? old.row : summary(file.name.slice(0, -3), readFileSync(path, 'utf8'), stat.mtimeMs, archive);
+      if (next) next.set(path, same ? old : {
+        ino:stat.ino, size:stat.size, mtimeMs:stat.mtimeMs, ctimeMs:stat.ctimeMs, row,
+      });
       if (row) rows.push(row);
     } catch (error) {
       // A file can move into the archive during a refresh.
@@ -136,4 +146,33 @@ export function snapshot(dir = sessionsDir(), archive = false) {
     }
   }
   return { rows, skipped };
+}
+
+export function snapshot(dir = sessionsDir(), archive = false) {
+  return scan(dir, archive).next().value;
+}
+
+// One cache per local source. Swap only after a complete scan, dropping
+// removed files and keeping the previous good result during a refresh.
+export function localReader(archive = false) {
+  let previous, rows;
+  return async (signal, dir = sessionsDir()) => {
+    const next = new Map();
+    const files = scan(dir, archive, previous, next);
+    let slice = performance.now();
+    for (;;) {
+      signal?.throwIfAborted();
+      const { done, value } = files.next();
+      if (done) {
+        previous = next;
+        if (rows?.length === value.rows.length && rows.every((r,i) => r === value.rows[i])) value.rows = rows;
+        rows = value.rows;
+        return value;
+      }
+      if (performance.now() - slice >= 3) {
+        await new Promise(resolve => setImmediate(resolve));
+        slice = performance.now();
+      }
+    }
+  };
 }

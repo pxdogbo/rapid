@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.69.2 — 2026-12-16
+
+- Dash reuses tab results, scans local history in the background and skips parsing unchanged sessions. Opening Dash from chat loads Ink only in the viewer.
+
 ## 1.69.1 — 2026-12-16
 
 - Dash keeps workspace totals visible when you select a project, search or filter. The sidebar counts matching sessions.

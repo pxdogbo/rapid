@@ -28,8 +28,10 @@ function App({ workspace }) {
 export async function run(workspace) {
   workspace.start();
   try {
+    // Let a small local scan settle before the first paint. Never wait for SSH.
+    await new Promise(resolve => setImmediate(resolve));
     const app = render(createElement(App, { workspace }), {
-      alternateScreen: true, interactive: true, incrementalRendering: true, maxFps: 30,
+      alternateScreen: true, interactive: true, incrementalRendering: true, maxFps: 60,
     });
     const close = () => app.unmount();
     process.stdin.once('end', close);

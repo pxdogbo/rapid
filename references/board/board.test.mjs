@@ -258,3 +258,40 @@ test('workspace header stays global when a project or search has no active work'
     assert.match(output, /Filtered sessions/);
   }
 });
+
+test('tabs reuse unchanged rows and refresh when their source changes', () => {
+  const local = {name:'desk', rows:[row]};
+  const ui = createWorkspace([local]);
+  const first = ui.snapshot();
+  ui.press('2');
+  ui.press('1');
+  assert.equal(ui.snapshot().entries, first.entries);
+  ui.press('downArrow');
+  assert.equal(ui.snapshot().view, first.view);
+  local.rows = [];
+  ui.press('1');
+  assert.equal(ui.snapshot().entries.length, 0);
+});
+
+test('incremental reader notices edits, additions, replacements and removals', async t => {
+  const { localReader, snapshot } = await import('../sessions.mjs');
+  const fs = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'dash-reader-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const read = localReader();
+  const file = join(dir,'tram.md');
+  fs.writeFileSync(file, doc);
+  const first = await read(undefined,dir);
+  assert.equal((await read(undefined,dir)).rows, first.rows);
+  fs.appendFileSync(file, '\nMore\n');
+  assert.notEqual((await read(undefined,dir)).rows, first.rows);
+  const replacement = join(dir,'other.md');
+  fs.writeFileSync(replacement, doc.replace('Make invoice','Send invoice'));
+  assert.deepEqual(await read(undefined,dir), snapshot(dir));
+  fs.renameSync(replacement,file);
+  assert.deepEqual(await read(undefined,dir), snapshot(dir));
+  fs.unlinkSync(file);
+  assert.deepEqual((await read(undefined,dir)).rows, []);
+});
