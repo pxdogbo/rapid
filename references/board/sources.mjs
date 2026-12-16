@@ -2,6 +2,7 @@
 // listening socket, page upload, or cross-session writes.
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { rapidHome, snapshot } from '../sessions.mjs';
 
@@ -19,11 +20,14 @@ export function sources(config, { local, hosts }) {
 // Send a fixed program on stdin. The remote shell sees no interpolated paths,
 // search terms or session text. Homebrew is often missing from SSH's PATH.
 const reader = readFileSync(new URL('../sessions.mjs', import.meta.url), 'utf8');
-function remote(host, signal, archive) {
-  const args = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
+function sshArgs(host) {
+  return ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5',
     '-o', 'StrictHostKeyChecking=yes', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no',
     '-o', 'ClearAllForwardings=yes', host,
     'export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; exec node --input-type=module -'];
+}
+function remote(host, signal, archive) {
+  const args = sshArgs(host);
   return new Promise((resolve, reject) => {
     const child = execFile('ssh', args, { timeout: 10000, maxBuffer: 16 * 1024 ** 2, signal },
       (error, stdout, stderr) => {
@@ -112,4 +116,45 @@ function writePreference(name, values) {
   const tmp = file + '.' + process.pid;
   writeFileSync(tmp, JSON.stringify(values) + '\n', { mode: 0o600 });
   renameSync(tmp, file);
+}
+
+// Disk scans are slower than note reads. Give them a separate process and
+// cadence so a large node_modules never stalls a frame or SSH snapshot.
+const diskReader = readFileSync(new URL('./disk.mjs', import.meta.url), 'utf8');
+export function scanDisk(source, signal) {
+  return new Promise(resolve => {
+    const child = execFile(source.local ? process.execPath : 'ssh',
+      source.local ? ['--input-type=module', '-'] : sshArgs(source.name),
+      { timeout: 100000, signal }, (error, stdout) => {
+        try {
+          if (error) throw error;
+          const data = JSON.parse(stdout.trim().split('\n').at(-1));
+          const size = n => Number.isSafeInteger(n) && n >= 0;
+          if (!size(data.kb) || !Array.isArray(data.projects) ||
+              data.projects.some(p => typeof p.name !== 'string' || !size(p.kb))) throw new Error();
+          source.disk = data;
+          source.diskError = false;
+        } catch { source.diskError = true; }
+        resolve();
+      });
+    child.stdin.on('error', () => {});
+    child.stdin.end(diskReader + '\nconsole.log(JSON.stringify(measure()));\n');
+  });
+}
+
+// Never use a peer-supplied path for a local cleanup. The sweeper resolves
+// the configured root itself and validates the preview again before removal.
+export function cleanup(project, plan, signal) {
+  return new Promise((resolve, reject) => {
+    const args = [fileURLToPath(new URL('../hooks/reap.mjs', import.meta.url)), '--dash-project', project];
+    if (plan) args.push('--apply');
+    const child = execFile(process.execPath, args, { timeout: 240000, signal,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } },
+    (error, stdout) => {
+      if (error) return reject(error);
+      try { resolve(JSON.parse(stdout)); } catch (e) { reject(e); }
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(JSON.stringify(plan || []));
+  });
 }
