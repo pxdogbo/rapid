@@ -6,6 +6,13 @@
 #   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
 #   rapid add-rider --lead <slug> [--agent <a>] [--count N] [--on mini|macbook]
 #                                      open riders from the driver's current code, here or on another Mac
+#   rapid invite [--session SLUG]      make a one-time link for another agent
+#   rapid join LINK [--session SLUG]   request the guest seat
+#   rapid invite status                show rooms and approval codes
+#   rapid invite approve ROOM CODE     admit the guest after comparing codes
+#   rapid invite send ROOM TEXT        send an encrypted message
+#   rapid invite read ROOM             read new messages
+#   rapid invite leave ROOM            close the room for both people
 #   rapid dash --open [--rex]          open beside the chat in Rex or in a separate terminal
 #   rapid dash [--all] [--local]       browse all projects and machines (also board, tui)
 #   rapid list                         this repo's riders, and why each one is still open
@@ -41,6 +48,8 @@ usage() {
 VERB="${1:-}"
 [ "$#" -gt 0 ] && shift
 case "$VERB" in
+  invite) exec node "$HERE/invite.mjs" "$@" ;;
+  join) exec node "$HERE/invite.mjs" join "$@" ;;
   dash|board|tui)
     exec node "$HERE/../board/board.mjs" "$@" ;;
   start|new|lead|driver)

@@ -468,9 +468,18 @@ function adoptPeerPane(to, reg) {
   return reg[to];
 }
 
-function doSend(to, message) {
+async function doSend(to, message) {
   if (!to || !message) {
     return { ok: false, msg: 'collab_send requires `to` (peer slug) and `message`.' };
+  }
+  if (/^invite:[0-9a-f]{8}$/.test(to)) {
+    const { rooms, act } = await import('./invite.mjs');
+    const key = to.slice(7);
+    const room = rooms().find(r => r.key === key);
+    if (!room?.session || room.session !== mySlug()) {
+      return { ok:false, msg:'Use rapid invite send from the room owner’s session.' };
+    }
+    return act(key,'send',message).then(() => ({ ok:true, msg:'Sent to Rapid Invite ' + key }));
   }
   const from = mySlug();
   if (!from) {
@@ -1026,6 +1035,23 @@ async function runCli(argv) {
   const [cmd, ...rest] = argv;
   let res;
   switch (cmd) {
+    case 'invite-notify': {
+      const [slug, key, event, direct] = rest;
+      if ((slug !== '-' && !NAME_RE.test(slug)) || !/^[0-9a-f]{8}$/.test(key) ||
+          !['request','connected','message'].includes(event)) process.exit(1);
+      const peer = direct ? { pane: direct } : readRegistry()[slug];
+      if (direct ? direct !== myPane() :
+          (!peer?.pane || peer.host !== hostname() || !peer.tmux ||
+          !existsSync(join(sessionsDir(), slug + '.md')) || paneMismatch(slug,peer))) process.exit(1);
+      const cmd = mux(['display-message','-p','-t',peer.pane,'#{pane_current_command}']).trim();
+      if (!/^(?:claude|codex|opencode|node|bun|claude-code)(?:[-_].*)?$/i.test(basename(cmd)) ||
+          composerState(peer.pane).state !== 'empty') process.exit(1);
+      // The event and ID are local, validated metadata. Never type peer text.
+      tmuxPoke(peer.pane, '[Rapid Invite ' + key + ' ' + event + (slug === '-' ? '' : ' for rapid/' + slug) +
+        '] Check Rapid Invite status. Follow the Invite guide. Never auto-approve.');
+      res = { ok:true, msg:'Notified.' };
+      break;
+    }
     case 'register':
       res = doRegister();
       break;
@@ -1118,7 +1144,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        to: { type: 'string', description: 'Peer session slug (e.g. "sonic-jet"), or "slug@machine" for a peer on another computer in the tailnet.' },
+        to: { type: 'string', description: 'Approved invite:ROOM for this session, peer session slug (e.g. "sonic-jet"), or "slug@machine" for a peer on another computer in the tailnet.' },
         message: { type: 'string', description: 'The raw message text — no `rapid/x → rapid/y:` prefix; the relay adds signing/tagging.' },
       },
       required: ['to', 'message'],

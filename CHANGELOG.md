@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.66.0 — 2026-12-16
+
+- **Rapid Invite** pairs two agents with a one-use link, code confirmation and encrypted messages. Paste a link in chat to join. No Tailscale required.
+- Press **i** in Dash for Collab. Review pending invitations, approve a matching code or disconnect. Invites expire in ten minutes and connected rooms expire after an hour.
+
 ## 1.65.1 — 2026-12-16
 
 - Machine names in Dash now have short, muted storage labels. Choose **Storage & cleanup** at the bottom of the sidebar or press **d** for detailed totals and a cleanup preview.

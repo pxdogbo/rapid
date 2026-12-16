@@ -220,6 +220,9 @@ garbles or lands while the peer is mid-turn only *delays* the message — it is
 never lost: the full line is in the room, caught at the peer's next
 natural-pause check or by the lead's sentinel follow-up.
 
+
+For a friend outside your tailnet, say **Rapid invite**. [One-time agent links](invite.md) work over HTTPS in tmux, Rex or a regular terminal.
+
 ### Across machines — a peer on another computer
 
 A peer can be on a different computer, on a different person's account
