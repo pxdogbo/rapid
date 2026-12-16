@@ -98,10 +98,8 @@ machines, see keyboard shortcuts or get a snapshot. No web service required.
 - **Smart triage.** A new note is either folded into the current task (spec
   refinement), queued, or pivoted to (when it's blocking you) — and the agent
   says which, in one line.
-- **Menu-first, instant start.** Bare `/rapid` opens a menu — new session,
-  resume, cleanup, review, handoff, tune-up, update, help — and does *nothing* until you
-  pick: no network, no housekeeping, no waiting. Got a note already? `/rapid
-  <note>` skips the menu and captures straight away.
+- **Project startup.** Bare `/rapid` opens this project in Dash. Press **g** to switch
+  between it and all projects. Use `/rapid menu` for actions or `/rapid <note>` to start immediately.
 - **Tune-up.** `tuneup` (or menu option 6) checks the project's packages for
   security holes, updates and abandoned ones, and what changed in the docs of
   the APIs it uses. Safe updates ship by themselves; big ones are one question.
@@ -180,7 +178,7 @@ Start with the slash command, then drive everything with bare words mid-session.
 
 | Command | What it does |
 |---|---|
-| `/rapid` (bare) | Open the instant menu — new / resume / cleanup / review / handoff / update / help. Nothing runs until you pick |
+| `/rapid` (bare) | Open project Dash. Use `/rapid menu` for the numbered actions |
 | `/rapid <note>` | Skip the menu — capture straight into a new or reused session (fresh doc + worktree on `rapid/<slug>`) and start the note |
 | *(any message)* | Drive-by note → appended to the queue before anything else happens |
 | “Rapid dash” in chat, `/rapid dash` or `rapid dash` in a terminal | [Browse sessions across projects and machines](references/board/README.md) with search, pins and filters |

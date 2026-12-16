@@ -1,5 +1,9 @@
 # Rapid Dash
 
+Say **Rapid** or run **`rapid`** to open this Git project, including its worktrees.
+**g** switches between the project and all open sessions. **`rapid dash --here`**
+also selects the project. Outside Git the default is all projects.
+
 Say **“Rapid dash”** in chat or type **`/rapid dash`**. Rapid opens a
 terminal dashboard on the machine running the chat. Capitalization and a
 trailing period are fine. You can do this with no active session.

@@ -4,18 +4,21 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { currentProject, listenForScope, parseScope } from './scope.mjs';
 import { readConfig } from '../sessions.mjs';
 import { sources } from './sources.mjs';
 import { states, views } from './model.mjs';
 import { createWorkspace } from './workspace.mjs';
 import { age, clean, displayStatus, machineStatus } from './format.mjs';
 
-const help = `rapid dash --open [--rex]
+const help = `rapid                         This project in Dash
+rapid dash [--here] --open [--rex]
 rapid dash [--all | --stopped | --history | --archive] [--local | --host NAME ...] [--once | --json]
 
   Open sessions across projects and machines. Press : for actions or ? for keys.
   --open        Open beside the chat in Rex, or in a terminal outside Rex
   --rex         Require a Rex split with --open, even if the chat lost its pane ID
+  --here        Start with the current Git project across machines
   --all         Include finished and empty sessions
   --stopped     Show parked, empty or locally stopped queues
   --history     Show finished sessions and archives
@@ -31,14 +34,16 @@ Interactive Dash uses Node 22+ and installs its locked UI packages on first use.
 Snapshots need only Node 18+.`;
 
 function options(args) {
+  if (args[0] === '--scope' && args.length === 2) return { hosts: [], scope: parseScope(args[1]) };
   if (args.includes('--open')) {
-    if (args.some(arg => arg !== '--open' && arg !== '--rex')) throw new Error('Use rapid dash --open [--rex].');
-    return { hosts: [], open: true, rex: args.includes('--rex') };
+    if (args.some(arg => !['--open','--rex','--here'].includes(arg))) throw new Error('Use rapid dash [--here] --open [--rex].');
+    return { hosts: [], open: true, here: args.includes('--here'), rex: args.includes('--rex') };
   }
   const opts = { hosts: [] };
   while (args.length) {
     const arg = args.shift();
     switch (arg) {
+      case '--here': opts.here = true; break;
       case '--host': opts.hosts.push(args.shift()); break;
       case '--all': case '--stopped': case '--history': case '--archive':
         if (opts.view) throw new Error('Choose a single starting view.');
@@ -84,6 +89,8 @@ function prepareUI() {
 async function main() {
   const opts = options(process.argv.slice(2));
   if (!opts) return;
+  const scope = opts.scope || { home: currentProject(), focus: !!opts.here };
+  const project = scope.focus ? scope.home : '';
   const config = readConfig();
   const machines = sources(config, opts);
   let ui;
@@ -97,18 +104,21 @@ async function main() {
   }
   if (opts.open && ui) {
     const { openDash } = await import('./open.mjs');
-    const destination = await openDash(opts.rex || config.collabMux === 'rex').catch(error => {
+    const destination = await openDash(opts.rex || config.collabMux === 'rex', scope).catch(error => {
       console.error('Rapid Dash · ' + clean(error.message.split('\n')[0]));
       return null;
     });
     if (destination) {
-      console.log('Opened Rapid Dash in ' + destination + '.');
+      console.log('Opened Rapid Dash in ' + destination + ' · ' + (project || 'All projects') + '.');
       return;
     }
     console.error('Could not confirm a visible terminal. Showing a snapshot here.');
   }
-  const workspace = createWorkspace(machines, opts.view);
-  if (ui && !opts.open) return ui.run(workspace);
+  const workspace = createWorkspace(machines, opts.view ?? (project ? 3 : 0), scope);
+  if (ui && !opts.open) {
+    const stop = listenForScope(workspace);
+    try { return await ui.run(workspace); } finally { stop?.(); }
+  }
 
   await workspace.reload();
   const { peers, state, view: { list } } = workspace.snapshot();
@@ -116,7 +126,7 @@ async function main() {
     const status = peers.map(({ name, updated, error, skipped }) => ({ name, updated, error, skipped }));
     console.log(JSON.stringify({ machines: status, sessions: list }, null, 2));
   } else {
-    console.log('Rapid Dash  /  ' + views[state.view] + '  ·  ' + peers.map(machineStatus).join('   '));
+    console.log('Rapid Dash  /  ' + (project ? project + '  /  ' : '') + views[state.view] + '  ·  ' + peers.map(machineStatus).join('   '));
     for (const row of list) console.log(clean([
       row.stale ? '!' : '', row.pinned ? '★' : '', row.id, row.project, states[displayStatus(row)][0],
       row.title, age(row.updated),

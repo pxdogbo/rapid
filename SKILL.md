@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.66.1
+version: 1.67.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -10,10 +10,7 @@ description: >
   live cross-machine session dashboard beside this chat in Rex, or in a
   terminal outside Rex. Works even without an active session. Rapid session — capture realtime notes from the user while working with a
   live product (app, website, etc.) without losing context. Bare `/rapid` (or
-  `/rapid start` with no slug) opens an instant menu — new session, resume,
-  cleanup, review, handoff, tune-up, update, help — and does nothing until you pick, so
-  starting never blocks on housekeeping or the network. `/rapid <note>` skips
-  the menu and captures straight into a new-or-reused session (fresh doc +
+  `/rapid start` with no slug) opens Dash on the current project. Use /rapid menu for other actions. /rapid <note> skips startup and captures straight into a new-or-reused session (fresh doc +
   sibling git worktree on a `rapid/<slug>` branch). Work SHIPS ITSELF: when
   the queue goes quiet, autoship arms a 2-minute window and then opens and
   merges the PR with no ship word from the user (`hold` stops it, `autoship
@@ -696,7 +693,8 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 
 | User input              | Action                                                            |
 |-------------------------|-------------------------------------------------------------------|
-| `/rapid` (bare)         | **Open the instant menu** — new session, resume, cleanup, review, handoff, tune-up, update, help — and stop. Nothing is created, scanned over the network, or cleaned up until you pick. See Step 2·menu. |
+| `/rapid` (bare)         | Open Dash focused on this project (Step 2·menu). |
+| `/rapid menu` | Show the numbered action menu (Step 2·menu). |
 | `Rapid dash` / `/rapid dash` (also `rapid board` or `rapid tui`, with or without the slash) | **Open Rapid Dash now** in a visible terminal. Follow “Open Rapid Dash from chat” below before considering note capture. Works with or without a session. |
 | `Rapid invite` / `/rapid invite` | Create a private, one-use link for another agent. Follow `references/invite.md`. |
 | `Rapid join <link>` / `/rapid join <link>` | Request the guest seat. A direct Rapid invite URL from the user works too. Follow `references/invite.md`. |
@@ -729,7 +727,7 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 | `tuneup` ("check for updates", "check my packages"; any time) | **Bring the project's packages and API use up to date.** A script finds outdated, insecure and abandoned packages, and what changed in the docs of the APIs the app uses since the last look. Safe updates are made and shipped; big ones are one question. `tuneup check` only reports; `tuneup all` gives one line per project. Not `/rapid update`, which updates rapid. See `references/tuneup.md`. |
 | `burn` (bare word, any time) | **Nuke ALL rapid artifacts for the current repo** (docs, worktrees, `rapid/*` branches) **and everything the disk sweep covers** (leftover agent worktrees, build leftovers in any worktree it has to keep, build folders written outside the repo). Confirms first; lists anything that would be lost and how many GB it frees. See `references/cleanup.md`. |
 | `/rapid done` / `/rapid end` / `/rapid off` | Archive **this chat's** session. See Step 6. |
-| `/rapid resume <slug>` / `/rapid start <slug>` | Re-activate an archived session in this chat, OR **adopt a seeded hand-off session** (`**Handoff:** pending`): read its plan, flip the header to `adopted`, and cut its worktree + `rapid/<slug>` branch off `origin/main` (it has none yet). `start` and `resume` are aliases. `/rapid start` alone (no slug) behaves like bare `/rapid` — it opens the menu (Step 2·menu). |
+| `/rapid resume <slug>` / `/rapid start <slug>` | Re-activate an archived session in this chat, OR **adopt a seeded hand-off session** (`**Handoff:** pending`): read its plan, flip the header to `adopted`, and cut its worktree + `rapid/<slug>` branch off `origin/main` (it has none yet). `start` and `resume` are aliases. `/rapid start` alone (no slug) behaves like bare `/rapid` — it opens project Dash (Step 2·menu). |
 | `/rapid update` | Pull the latest version of this skill and show the changelog delta. Works any time, no session needed. See `references/setup.md`. |
 | `/rapid handoff [this session \| <note N> \| <description>]` | **Hand work to a fresh chat.** Seed a NEW session doc (own slug, header `**Handoff:** pending`, no worktree yet) holding the full instructions to build — the whole current session, one note, or a described task — then **ALWAYS end your reply with the copy-paste line `/rapid start <slug>`**. A fresh chat runs that to adopt it: it cuts its own worktree + `rapid/<slug>` branch off `origin/main` and works in its OWN doc (never this one). NOT a loose `~/.rapid/*.md` file. See `references/handoff.md`. |
 | `/rapid collab` (no arg — **the boot prime**) | **Bind this pane's collab identity, then check the room.** A collab launcher primes every pane it opens with exactly this line before the user says a word, so it normally arrives in a chat with **no session bound yet** — that is expected, **not** "this chat has no rapid session, nothing to do." Resolve who this pane is first: `collab_register` (or `node …/relay.mjs status`) → `self`; if neither is available, match this chat's cwd against the `**Worktree:**` headers in `~/.rapid/sessions/*.md` (incl. `archive/`). A match **binds this chat to that slug** — the directory named it, so this is explicit, not an implicit adoption — then read the roster (`**Room**` line), load the project rules, and show the **startup menu in its rider form** (Step 2·menu → "In a new collab pane"); a pane that is the room's driver shows the driver form. Bind first, menu second: **never** show the plain menu *instead of* binding, never reply "no rapid session in this chat", and never ask the user what to do. The menu only on this first bind; a later `collab` is a room check, no menu. Only if the cwd is no session's worktree is there genuinely nothing to bind — say that and stop. Same for the bare word `collab` arriving with no session bound. See `references/collab.md`. |
@@ -850,7 +848,7 @@ session's `**Worktree:**` (rider panes sit in their worktree; the driver sits
 at the repo root). In a driver pane:
 - the launcher's `/rapid driver` line opens and binds its session, then
   shows the driver form of the startup menu (Triggers; Step 2·menu);
-- bare `/rapid` still shows the menu, with one extra line under the header:
+- `/rapid menu` shows the menu, with one extra line under the header:
   `you're the driver of this tmux collab — say "rider 2" to add riders`;
 - asking for riders in any wording ("rider 2", "make a writer for the docs")
   adds them beside this chat with `--add --lead` — never a printed launch
@@ -859,9 +857,7 @@ at the repo root). In a driver pane:
 When deciding what to do:
 
 - **“Rapid dash” or an alias** → follow “Open Rapid Dash from chat” above and stop.
-- **Bare `/rapid` or `/rapid start` (no slug, no note)** → open the menu
-  (Step 2·menu) and stop. Do not create, scan over the network, or clean up
-  anything until the user picks.
+- **Bare `/rapid` or `/rapid start` (no slug, no note)** → open project Dash (Step 2·menu) and stop.
 - **`/rapid <text>` (note attached)** → skip the menu; reuse an empty session
   if one exists in `sessions/`, else start a brand-new one, and capture the
   note (Step 2a/2b).
@@ -889,13 +885,19 @@ context compaction.
 
 ---
 
-## Step 2·menu — the instant menu (bare `/rapid` / `/rapid start`)
+## Step 2·menu — project startup
 
-When the user types **bare `/rapid`** or **`/rapid start` with no slug and no
-note**, do NOT create, reuse, scan over the network, or clean up anything.
-Render a menu and stop. The whole point is that starting feels immediate and
-stays under the user's control — the menu appears the moment they type, and the
-only work that ever happens is whatever option they then pick.
+For bare `/rapid`, “Rapid.” or `/rapid start` without a slug, complete first-run setup if needed.
+Follow “Open Rapid Dash from chat” above with **`dash --open --here`** (include `--rex` in Rex).
+Start in this repository across machines. Outside Git, show all projects.
+On success say “Type a note to start, or say resume or menu. Press g to switch views.”
+Treat the first note as `/rapid <text>`. An explicit `/rapid new` creates or reuses
+an empty session per Step 2a/2b and opens the same project view. Keep explicit
+note capture immediate and retain the role menu for driver and rider boot.
+Opening Dash alone never creates a session or runs cleanup.
+
+For `/rapid menu`, “menu” after startup, or when no visible terminal opens,
+show the numbered menu below and stop.
 
 **Four cheap things may run before the menu — all local, all instant:**
 - **First-run check.** If `~/.rapid/config.json` does not exist, run the
@@ -1640,7 +1642,7 @@ hand-off** (`**Handoff:** pending`): flip the header to `adopted <ISO> by
 this chat`, create the worktree + `rapid/<slug>` branch off `origin/main`
 (it was doc-only), then start on its `## Notes`. `start` and `resume`
 are interchangeable. If `/rapid start` is given without a slug, treat
-it as bare `/rapid` — open the menu (Step 2·menu).
+it as bare `/rapid` — open project Dash (Step 2·menu).
 
 ---
 
@@ -1789,9 +1791,9 @@ it as bare `/rapid` — open the menu (Step 2·menu).
 
 ---
 
-## Example — bare `/rapid` (the menu)
+## Example — action menu
 
-User: `/rapid`
+User: `/rapid menu`
 
 Claude (this chat had no session):
 1. Config exists (not a first run). Does a CHEAP local scan of `sessions/` for

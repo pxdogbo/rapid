@@ -21,6 +21,7 @@ function actions(state, view, row) {
     }
     add('p', state.project ? 'Show all projects' : 'Focus ' + row.project);
   }
+  if (state.home || state.project || row) add('g', state.project ? 'All projects · open sessions' : 'Project overview · ' + (state.home || row.project));
   add('/', 'Search sessions');
   add('s', 'Sort by ' + cycle(sorts, sorts[state.sort]));
   add('m', 'Cycle machines');
@@ -37,10 +38,10 @@ function actions(state, view, row) {
   return commands.filter(c => terms.every(t => c.label.toLowerCase().includes(t)));
 }
 
-export function createWorkspace(machines, initialView = 0) {
+export function createWorkspace(machines, initialView = 0, scope = {}) {
   const state = {
     view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
-    filter: '', query: '', project: '', host: '', nav: 0, sidebar: false, notice: '', confirmation: '',
+    filter: '', query: '', home: scope.home || '', project: scope.focus ? scope.home : '', host: '', nav: 0, sidebar: false, notice: '', confirmation: '',
     command: '', cursor: 0, palette: false, expanded: false, searching: false, help: false,
   };
   const collapsed = new Set();
@@ -217,6 +218,17 @@ export function createWorkspace(machines, initialView = 0) {
     } else publish(false);
   }
 
+  function navigate({ home, focus }) {
+    if (state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm ||
+        state.searching || state.palette) return false;
+    const project = focus ? home : '';
+    Object.assign(state, { home, help: false, expanded: false, disk: null, collab: null,
+      host: '', query: '', filter: '', notice: '', confirmation: '', sort: 0 });
+    collapsed.clear();
+    choose(project ? 3 : 0, project);
+    return true;
+  }
+
   function mark(key) {
     if (!current || current.folder || current.archived) return;
     if (key === 'x' && !current.open && !current.marked) {
@@ -298,6 +310,11 @@ export function createWorkspace(machines, initialView = 0) {
       else state.scroll = Math.min(maxScroll, Math.max(0, state.scroll + step));
       return publish();
     }
+    if (key === 'g') {
+      const home = state.home || state.project || current?.project || '';
+      if (home) navigate({ home, focus: !state.project });
+      return;
+    }
     if (key === 'ctrl+k' || key === ':') {
       state.palette = true;
       state.command = '';
@@ -373,7 +390,7 @@ export function createWorkspace(machines, initialView = 0) {
 
   publish();
   return {
-    start, stop, reload, press,
+    start, stop, reload, press, navigate,
     snapshot: () => frame,
     subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify); },
   };

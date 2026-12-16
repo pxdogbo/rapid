@@ -206,6 +206,8 @@ export function viewport(entries, index, height, previous = 0) {
 function Empty({ state, peers, filtered }) {
   const [title, hint] = peers.some(s => s.busy && !s.updated) ? ['Reading sessions…', ''] :
     peers.some(s => s.error || s.skipped) ? ['Some sessions are unavailable', 'Press r to retry or ? for connection details.'] :
+    state.project && state.view === 3 && !state.query && !state.filter && !state.host ?
+      ['No sessions in ' + state.project, 'Type a note in chat to start. Press g for all projects.'] :
     filtered ? ['No matches', 'Press Esc to clear filters.'] : [
       ['No open sessions', 'Press 7 to browse history.'],
       ['All caught up', 'Blockers and unread messages will appear here.'],
@@ -288,6 +290,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['1 2 3 4', 'Open / Needs me / Pinned / All'],
       ['5 6 7 8', 'In progress / Stopped / History / Archived'],
       ['Tab', 'Next view'],
+      ['g', 'Switch between this project and all projects'],
       ['z', 'Fold or expand all projects'],
       ['/', 'Search notes, projects, machines and PRs'],
       ['p  m  f', 'Focus project / cycle machines / note states'],
@@ -444,6 +447,8 @@ function Footer({ data, width }) {
       ...(current.open || current.marked ? [['x', current.marked ? 'restore' : 'set aside']] : []));
   }
   if (!compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) keys.splice(-2, 0, ['d', 'disk']);
+  if (state.home && !state.project && !state.sidebar && !state.palette && !state.help && !state.expanded && !state.searching && width >= 55)
+    keys.splice(1, 0, ['g', 'project']);
   const gap = compact ? 1 : width >= 112 ? 3 : 2;
   const length = () => keys.reduce((n, [k, name]) => n + stringWidth(k + ' ' + name) + gap, -gap);
   for (const optional of ['x', 'u', 'Space', 'z', '↵', '/', 'd']) {
@@ -486,7 +491,7 @@ export function Dashboard({ data, columns, rows, sizes = layout(data, columns, r
     h(Masthead, { peers, counts: view.counts, projects: view.folders.length, width, height: header }),
     bar && line({ paddingX: 1, backgroundColor: c.selected },
       fluid(label(state.searching ? '/ ' + state.query + '▏' : filter, c.green, true,
-        { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching && muted(' Esc clear')),
+        { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching && muted(state.project ? ' g All projects' : ' Esc clear')),
     rows >= 30 && line({}),
     body, rows >= 30 && line({}), h(Footer, { data, width }));
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.67.0 — 2026-12-16
+
+- Rapid opens this project in Dash. Press g to switch to all projects or say Rapid dash.
+
 ## 1.66.1 — 2026-12-16
 
 - Rapid Invite now starts from linked skill directories, including shared installations used by more than one agent.
