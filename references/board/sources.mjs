@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { rapidHome, snapshot } from '../sessions.mjs';
+import { rapidHome, sessionsDir, localReader, readSessionDocument } from '../sessions.mjs';
 
 export function sources(config, { local, hosts }) {
   const name = config.boardName || 'local';
@@ -26,7 +26,14 @@ function sshArgs(host) {
     '-o', 'ClearAllForwardings=yes', host,
     'export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; exec node --input-type=module -'];
 }
-function remote(host, signal, archive) {
+// SSH receives a fixed reader with a JSON string literal, never a shell argument.
+export function openDocument(machine, row, signal) {
+  if (!machine || machine.name !== row.host) throw new Error('Unknown machine');
+  if (machine.local) return readSessionDocument(row.slug, row.archived);
+  return remote(machine.name, signal, row.archived, row.slug);
+}
+
+function remote(host, signal, archive, slug) {
   const args = sshArgs(host);
   return new Promise((resolve, reject) => {
     const child = execFile('ssh', args, { timeout: 10000, maxBuffer: 16 * 1024 ** 2, signal },
@@ -41,6 +48,10 @@ function remote(host, signal, archive) {
         }
         try {
           const data = JSON.parse(stdout.trim().split('\n').at(-1));
+          if (slug !== undefined) {
+            if (typeof data !== 'string' || data.length > 2 * 1024 ** 2) throw new Error('Invalid document');
+            return resolve(data);
+          }
           if (!Array.isArray(data.rows) || data.rows.some(row =>
             typeof row.slug !== 'string' || typeof row.project !== 'string' ||
             !Array.isArray(row.notes) || row.notes.some(note => typeof note.status !== 'string'))) {
@@ -51,17 +62,21 @@ function remote(host, signal, archive) {
       });
     // SSH can close before accepting stdin. The callback reports the cause.
     child.stdin.on('error', () => {});
-    child.stdin.end(reader + '\nprocess.stdout.write(JSON.stringify(snapshot(undefined, ' + Boolean(archive) + ')));\n');
+    const expression = slug === undefined ? 'snapshot(undefined, ' + Boolean(archive) + ')' :
+      'await readSessionDocument(' + JSON.stringify(slug) + ', ' + Boolean(archive) + ')';
+    child.stdin.end(reader + '\nprocess.stdout.write(JSON.stringify(' + expression + '));\n');
   });
 }
 
 // Keep the last good rows in memory when a laptop goes to sleep. Report
 // freshness separately, so a failed scan never looks like a clear queue.
+const readers = new WeakMap();
 export async function refresh(source, signal) {
   if (source.busy) return;
   source.busy = true;
   try {
-    const data = source.local ? snapshot(undefined, source.archive) : await remote(source.name, signal, source.archive);
+    if (source.local && !readers.has(source)) readers.set(source, localReader(source.archive));
+    const data = source.local ? await readers.get(source)(signal) : await remote(source.name, signal, source.archive);
     if (data.missing) throw new Error('No sessions folder');
     source.rows = data.rows;
     source.skipped = data.skipped;
@@ -156,5 +171,31 @@ export function cleanup(project, plan, signal) {
     });
     child.stdin.on('error', () => {});
     child.stdin.end(JSON.stringify(plan || []));
+  });
+}
+
+// No automatic writes or retries. The remote action is sent only after
+// confirmation of the exact host, slug, source folder and revision.
+export async function moveSession(machine, row) {
+  if (!machine || machine.name !== row.host || row.stale) throw new Error('Refresh the machine first.');
+  const target = { slug:row.slug, archived:!!row.archived, updated:row.updated };
+  const path = new URL('./manage.mjs', import.meta.url);
+  if (machine.local) {
+    const { moveDocument } = await import(path);
+    moveDocument(sessionsDir(),target);
+    return;
+  }
+  const program = reader + '\n' + readFileSync(path,'utf8') +
+    '\ntry { moveDocument(sessionsDir(), ' + JSON.stringify(target) +
+    '); console.log("moved"); } catch (e) { console.log(e.code === "EEXIST" ? "exists" : "changed"); }\n';
+  await new Promise((resolve,reject) => {
+    const child = execFile('ssh', sshArgs(machine.name), {timeout:10000}, (error,stdout) => {
+      const result = stdout.trim().split('\n').at(-1);
+      if (error || result !== 'moved') return reject(new Error(result === 'exists' ?
+        'Destination exists. Nothing overwritten.' : 'Move unconfirmed. Refresh and check both views.'));
+      resolve();
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(program);
   });
 }

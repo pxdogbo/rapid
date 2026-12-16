@@ -89,20 +89,26 @@ function prepareUI() {
 async function main() {
   const opts = options(process.argv.slice(2));
   if (!opts) return;
-  const scope = opts.scope || { home: currentProject(), focus: !!opts.here };
+  const interactive = !opts.once && !opts.json && process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== 'dumb';
+  const scope = opts.scope || { home: opts.here || opts.open || interactive ? currentProject() : '', focus: !!opts.here };
   const project = scope.focus ? scope.home : '';
   const config = readConfig();
   const machines = sources(config, opts);
-  let ui;
-  if (opts.open || (!opts.once && !opts.json && process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== 'dumb')) {
+  let ui, ready = false;
+  if (opts.open || interactive) {
     try {
       prepareUI();
-      ui = await import('./app.mjs');
+      ready = true;
+      // Only the rendering process needs React, Ink and Yoga.
+      if (!opts.open) {
+        process.env.NODE_ENV ??= 'production';
+        ui = await import('./app.mjs');
+      }
     } catch (error) {
       console.error('Rapid Dash · ' + clean(error.message.split('\n')[0]) + '. Showing a snapshot.');
     }
   }
-  if (opts.open && ui) {
+  if (opts.open && ready) {
     const { openDash } = await import('./open.mjs');
     const destination = await openDash(opts.rex || config.collabMux === 'rex', scope).catch(error => {
       console.error('Rapid Dash · ' + clean(error.message.split('\n')[0]));

@@ -113,7 +113,9 @@ export function summary(slug, body, updated, archived = false) {
   };
 }
 
-export function snapshot(dir = sessionsDir(), archive = false) {
+// SSH and one-shot readers consume the same iterator without yielding.
+// Interactive scans can give the terminal time between files.
+function* scan(dir, archive, previous, next) {
   if (archive) dir = join(dir, 'archive');
   const rows = [];
   let skipped = 0;
@@ -126,9 +128,17 @@ export function snapshot(dir = sessionsDir(), archive = false) {
   }
   for (const file of files) {
     if (!file.isFile() || !file.name.endsWith('.md')) continue;
+    if (next) yield;
     const path = join(dir, file.name);
     try {
-      const row = summary(file.name.slice(0, -3), readFileSync(path, 'utf8'), statSync(path).mtimeMs, archive);
+      const stat = statSync(path);
+      const old = previous?.get(path);
+      const same = old && old.ino === stat.ino && old.size === stat.size &&
+        old.mtimeMs === stat.mtimeMs && old.ctimeMs === stat.ctimeMs;
+      const row = same ? old.row : summary(file.name.slice(0, -3), readFileSync(path, 'utf8'), stat.mtimeMs, archive);
+      if (next) next.set(path, same ? old : {
+        ino:stat.ino, size:stat.size, mtimeMs:stat.mtimeMs, ctimeMs:stat.ctimeMs, row,
+      });
       if (row) rows.push(row);
     } catch (error) {
       // A file can move into the archive during a refresh.
@@ -136,4 +146,53 @@ export function snapshot(dir = sessionsDir(), archive = false) {
     }
   }
   return { rows, skipped };
+}
+
+export function snapshot(dir = sessionsDir(), archive = false) {
+  return scan(dir, archive).next().value;
+}
+
+// One cache per local source. Swap only after a complete scan, dropping
+// removed files and keeping the previous good result during a refresh.
+export function localReader(archive = false) {
+  let previous, rows;
+  return async (signal, dir = sessionsDir()) => {
+    const next = new Map();
+    const files = scan(dir, archive, previous, next);
+    let slice = performance.now();
+    for (;;) {
+      signal?.throwIfAborted();
+      const { done, value } = files.next();
+      if (done) {
+        previous = next;
+        if (rows?.length === value.rows.length && rows.every((r,i) => r === value.rows[i])) value.rows = rows;
+        rows = value.rows;
+        return value;
+      }
+      if (performance.now() - slice >= 3) {
+        await new Promise(resolve => setImmediate(resolve));
+        slice = performance.now();
+      }
+    }
+  };
+}
+
+// Used only on explicit document open. Never follow a session symlink,
+// read a device or accept a path in place of a single session name.
+export async function readSessionDocument(slug, archive = false, dir = sessionsDir()) {
+  if (typeof slug !== 'string' || !slug || /[\\/\p{Cc}]/u.test(slug)) throw new Error('Invalid session');
+  const { open, lstat } = await import('node:fs/promises');
+  const { constants } = await import('node:fs');
+  if (archive) {
+    dir = join(dir, 'archive');
+    if (!(await lstat(dir)).isDirectory()) throw new Error('Invalid archive');
+  }
+  const file = await open(join(dir, slug + '.md'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > 2 * 1024 ** 2) throw new Error('Unsupported document');
+    const body = await file.readFile('utf8');
+    if (!/^## Notes[ \t]*\r?$/m.test(body)) throw new Error('Missing notes');
+    return body;
+  } finally { await file.close(); }
 }

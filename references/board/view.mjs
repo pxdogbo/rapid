@@ -1,7 +1,8 @@
-import { createElement as h, useEffect, useRef } from 'react';
+import { createElement as h, memo, useEffect, useRef } from 'react';
 import { Box, Text, useAnimation } from 'ink';
 import stringWidth from 'string-width';
 import wrap from 'wrap-ansi';
+import { overview, pages, sectionLines } from './session-view.mjs';
 import { queue, sorts, states, views } from './model.mjs';
 import { age, clean, displayStatus, machineStatus, plain } from './format.mjs';
 import { priorities } from './workspace.mjs';
@@ -164,7 +165,7 @@ function Folder({ row, focus, width }) {
     width >= 36 && h(Meter, { total, shipped, color, size: width < 50 ? 4 : 7 }));
 }
 
-function Session({ row, focus, width }) {
+function SessionRow({ row, focus, width, ageLabel }) {
   const status = displayStatus(row);
   const compact = width < 45;
   const lead = label(focus ? '›' : ' ', c.green, true);
@@ -179,8 +180,11 @@ function Session({ row, focus, width }) {
       width >= 36 && muted(compact ? ' ' : '  '),
       fluid(label(row.slug, focus ? c.ink : c.muted)),
       label(' ' + host, row.stale ? c.yellow : c.muted),
-      muted(age(row.updated).padStart(compact ? 4 : 6))));
+      muted(ageLabel.padStart(compact ? 4 : 6))));
 }
+
+const Session = memo(SessionRow);
+const ProjectFolder = memo(Folder);
 
 // Limit the number of mounted rows to the viewport, including a sticky
 // project heading whenever a long group scrolls past the top.
@@ -240,7 +244,7 @@ function Browser({ data, width, height, filtered }) {
       const prev = items[i - 1];
       const marginTop = y - (prev ? prev.y + prev.size : top);
       return block({ key: row.id, marginTop, height: size, flexShrink: 0 },
-        h(row.folder ? Folder : Session, { row, width, focus: !state.sidebar && current?.id === row.id }));
+        h(row.folder ? ProjectFolder : Session, { row, width, ageLabel: row.folder ? '' : age(row.updated), focus: !state.sidebar && current?.id === row.id }));
     }));
 }
 
@@ -252,6 +256,7 @@ const dateLabel = value => {
 
 // Help and session details share a line-based scrollbar so questions and
 // long note titles stay readable in even the narrowest split.
+const wrappedPages = new WeakMap();
 export function documentLines(data, width, limit = Infinity) {
   const { current: row, state, peers } = data;
   const lines = [];
@@ -287,7 +292,8 @@ export function documentLines(data, width, limit = Infinity) {
       [':  Ctrl+K', 'Find an action or jump to a project'],
       ['↑ ↓  j k', 'Move or scroll'],
       ['←  h', 'Browse views and projects'],
-      ['→  l  Enter', 'Choose, fold a folder or read notes'],
+      ['→  l  Enter', 'Choose, fold a folder or open the session document'],
+      ['In session', '1 Overview · 2 Notes · 3 Inbox · 4 Collab · 5 Pushes · 6 Full doc'],
       ['Home  End', 'Jump to the beginning or end'],
       ['1 2 3 4', 'Open / Needs me / Pinned / All'],
       ['5 6 7 8', 'In progress / Stopped / History / Archived'],
@@ -300,6 +306,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['s', 'Sort by priority, recent edit or name'],
       ['Space', 'Pin or unpin on this computer'],
       ['u', 'Priority · High → Medium → Low → None'],
+      ['a', 'Archive or restore a session on its own machine'],
       ['x', 'Set aside or restore on this computer'],
       ['i', 'Collab · approve an invite or disconnect'],
       ['d', 'Storage & cleanup · preview shipped worktrees'],
@@ -311,10 +318,25 @@ export function documentLines(data, width, limit = Infinity) {
     add('Reading Dash', c.green, true);
     add('Progress counts notes on PRs, excluding dropped notes. Age is the last edit.');
     add('In progress means a note is marked working. Stopped includes parked and empty queues. Local stops leave agents running.');
-    add('History includes finished queues and archived sessions. Archive counts load when you visit either history view.');
+    add('History includes finished queues and archived sessions. Local archives load in the background. Remote archives load on demand.');
     return lines;
   }
   if (!row || row.folder) return lines;
+  if (state.expanded && state.document) {
+    const { content, loading, error } = state.document;
+    if (!content) {
+      add(loading ? 'Reading session…' : 'Cannot read this document. Press r to retry.', c.yellow);
+      add('Session preview', c.muted);
+    } else {
+      const page = state.page || 0;
+      const cached = wrappedPages.get(content);
+      if (cached?.width === width && cached.page === page && cached.row === row) return cached.lines;
+      if (page === 0) overview(content, row, add, c);
+      else sectionLines(content, page, add, c);
+      wrappedPages.set(content, {width, page, row, lines});
+      return lines;
+    }
+  }
   const status = displayStatus(row);
   add((row.pinned ? '★ ' : '') + row.slug, c.white, true);
   add(row.project + '  /  ' + row.host + '  ·  ' + age(row.updated), c.muted);
@@ -333,6 +355,7 @@ export function documentLines(data, width, limit = Infinity) {
   add('Notes', c.white, true);
   add('');
   if (!row.notes.length) add('No notes yet', c.muted);
+  if (!state.expanded) add('Enter  ·  Session document and inbox', c.green);
   for (const note of queue(row)) {
     if (lines.length > limit) break;
     const [name] = states[note.status];
@@ -342,6 +365,18 @@ export function documentLines(data, width, limit = Infinity) {
     add('');
   }
   return lines;
+}
+
+function SessionHeader({ data, width }) {
+  const { current, state } = data;
+  const page = state.page || 0;
+  const status = state.document.error ? 'Read failed · r retry' : state.document.loading ? 'Loading…' :
+    current.archived ? 'Archived' : current.stale ? 'Offline' : current.host;
+  return block({height:2, paddingX:1, backgroundColor:c.band},
+    line({}, fluid(label('rapid/' + current.slug, c.white, true)), label(status, state.document.error ? c.yellow : c.muted)),
+    width >= 62 ? line({columnGap:1}, pages.map((name,i) =>
+      line({key:name}, label((i+1) + ' ' + name, page === i ? c.green : c.muted, page === i)))) :
+      line({}, fluid(label((page+1) + '/6  ' + pages[page], c.green, true)), muted('Tab next')));
 }
 
 function Document({ lines, scroll, width, height }) {
@@ -412,10 +447,24 @@ function Palette({ data, width, height }) {
       })));
 }
 
+function MovePrompt({ action, width, height }) {
+  const { row, busy } = action;
+  const title = row.archived ? 'Restore session' : 'Archive session';
+  const target = [row.host, row.project, row.slug].map(clean).join(' / ');
+  return block({width, height, paddingX:2, paddingTop:height >= 9 ? 1 : 0, backgroundColor:c.rail},
+    label(title, c.white, true),
+    h(Text, {color:c.green, bold:true, wrap:'wrap'}, target),
+    height >= 6 && line({}),
+    h(Text,{color:c.ink},row.archived ? 'Move the document back to All sessions.' : 'Move the document to Archived. Restore it with A in view 8.'),
+    h(Text,{color:c.yellow}, 'Agents keep running. Files and branches stay in place.'),
+    busy && label('Updating…', c.green));
+}
+
 function Footer({ data, width }) {
   const { current, state, peers } = data;
   const error = peers.find(s => s.error || s.skipped);
   const props = { paddingX: 1, backgroundColor: c.band };
+  if (state.move) return line(props, label(state.move.busy ? 'Updating session…' : 'y confirm   Esc cancel', c.yellow, true));
   if (state.collab) {
     const { busy, confirm, key } = state.collab;
     const r = state.rooms.find(s => s.key === key);
@@ -433,6 +482,12 @@ function Footer({ data, width }) {
     return line(props, label(hint, confirm ? c.yellow : c.green, true));
   }
   if (state.notice) return line(props, label(state.notice, c.yellow));
+  if (state.expanded && !state.help) {
+    const move = current?.archived ? 'restore' : 'archive';
+    const hint = width >= 66 ? 'Tab next  i Inbox  6 Full doc  a ' + move + '  r refresh  Esc back' :
+      width >= 42 ? 'Tab next  i Inbox  a ' + move + '  Esc back' : 'i Inbox  6 Doc  Esc back';
+    return line(props, label(hint, c.green));
+  }
   if (state.confirmation) return line(props, label(state.confirmation, c.green));
   if (error && !state.help && !state.palette && !state.searching) {
     return line(props, fluid(label(machineStatus(error), c.yellow)), label(' r retry', c.white));
@@ -444,7 +499,8 @@ function Footer({ data, width }) {
     state.sidebar ? [['↑↓', 'move'], ['↵', 'choose'], ['Esc', 'back']] :
     [['←', compact ? 'menu' : 'sidebar'], [':', compact ? 'act' : 'actions'], ['/', 'find'], ['?', 'keys'], ['q', 'quit']];
   if (!compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) {
-    if (current) keys.splice(1, 0, ['↵', current.folder ? current.folded ? 'expand' : 'fold' : 'notes']);
+    if (current) keys.splice(1, 0, ['↵', current.folder ? current.folded ? 'expand' : 'fold' : 'session']);
+    if (current && !current.folder) keys.splice(2, 0, ['a', current.archived ? 'restore' : 'archive']);
     if (current?.folder) keys.splice(2, 0, ['z', 'fold all']);
     else if (current && !current.archived) keys.splice(4, 0, ['Space', current.pinned ? 'unpin' : 'pin'], ['u', 'priority'],
       ...(current.open || current.marked ? [['x', current.marked ? 'restore' : 'set aside']] : []));
@@ -454,7 +510,7 @@ function Footer({ data, width }) {
     keys.splice(1, 0, ['g', 'project']);
   const gap = compact ? 1 : width >= 112 ? 3 : 2;
   const length = () => keys.reduce((n, [k, name]) => n + stringWidth(k + ' ' + name) + gap, -gap);
-  for (const optional of ['x', 'u', 'Space', 'z', '↵', '/', 'd']) {
+  for (const optional of ['x', 'u', 'Space', 'z', '/', 'd', '↵', 'a']) {
     if (length() <= width - 2) break;
     const i = keys.findIndex(([k]) => k === optional);
     if (i !== -1) keys.splice(i, 1);
@@ -469,7 +525,8 @@ export function layout(data, columns, rows) {
   const header = rows < 15 ? 1 : rows < 22 || width < 50 ? 2 : width >= 100 ? 3 : 4;
   const filter = [state.project, state.host, states[state.filter]?.[0], state.query && '/' + state.query].filter(Boolean).join('  ·  ');
   const bar = !state.collab && !state.disk && !state.palette && !state.expanded && !state.help && !!(filter || state.searching);
-  const height = rows - header - 1 - Number(bar) - (rows >= 30 ? 2 : 0);
+  const reading = !state.move && state.expanded && state.document && !state.help;
+  const height = rows - header - 1 - (reading ? 2 : 0) - Number(bar) - (rows >= 30 ? 2 : 0);
   const drawer = state.sidebar && (width < 69 || height < 10);
   const left = drawer ? width : width < 69 ? 0 : width >= 100 ? 26 : 22;
   const right = !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
@@ -481,7 +538,8 @@ export function Dashboard({ data, columns, rows, sizes = layout(data, columns, r
   const { width, height, header, filter, bar, drawer, left, right, lines } = sizes;
   const { view, peers, state } = data;
   if (width < 30 || rows < 9) return line({}, label('Rapid Dash · enlarge or q'));
-  const body = state.collab ? h(Collab, { data, width, height }) :
+  const body = state.move ? h(MovePrompt, {action:state.move, width, height}) :
+    state.collab ? h(Collab, { data, width, height }) :
     state.disk ? (state.disk.result || state.disk.pending ?
     h(Document, { lines, scroll: state.scroll, width, height }) : h(Storage, { data, width, height })) :
     state.palette ? h(Palette, { data, width, height }) :
@@ -496,5 +554,6 @@ export function Dashboard({ data, columns, rows, sizes = layout(data, columns, r
       fluid(label(state.searching ? '/ ' + state.query + '▏' : filter, c.green, true,
         { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching && muted(state.project ? ' g All projects' : ' Esc clear')),
     rows >= 30 && line({}),
+    !state.move && state.expanded && state.document && !state.help && h(SessionHeader, {data, width}),
     body, rows >= 30 && line({}), h(Footer, { data, width }));
 }

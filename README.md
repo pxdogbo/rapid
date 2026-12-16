@@ -53,6 +53,14 @@ a session, **/** to search and **Space** to pin. Use **2** for Needs me,
 **5** for In progress, **6** for Stopped, **7** for History and **8** for
 Archived. The list refreshes as notes change.
 
+Inside a session, press **1** for active work and outcomes, **2** for note
+details, **3** for Inbox, **4** for Collab, **5** for Pushes or **6** for
+the full Markdown file. Esc returns to the list.
+
+Select a session and press **a** then **y** to archive its document on
+the owning machine. Press **8** in the list to find it again, then **a**
+and **y** to restore. Agent processes, worktrees and branches stay in place.
+
 The header shows rounded worktree disk usage by machine. Choose
 **Storage & cleanup** in the sidebar or press **d** to find
 large projects, **Tab** to change machines and **Enter** on a local project

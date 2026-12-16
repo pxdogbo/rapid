@@ -1,7 +1,8 @@
 // The same data and filters drive snapshots and the Ink application. Only
 // the interactive app subscribes to changes or starts a refresh timer.
 import { rooms, act } from '../collab-live/invite.mjs';
-import { cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
+import { pages, sessionPages } from './session-view.mjs';
+import { moveSession, openDocument, cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
 
@@ -13,12 +14,13 @@ function actions(state, view, row) {
   const commands = [];
   const add = (key, label, shortcut = key) => commands.push({ key, label, shortcut });
   if (row) {
-    add('return', row.folder ? (row.folded ? 'Expand project' : 'Collapse project') : 'Read session notes', 'Enter');
+    add('return', row.folder ? (row.folded ? 'Expand project' : 'Collapse project') : 'Open session document', 'Enter');
     if (!row.folder && !row.archived) {
       add(' ', row.pinned ? 'Unpin session' : 'Pin session', 'Space');
       add('u', 'Change priority · ' + priorities[(row.priority + 1) % 4]);
       if (row.open || row.marked) add('x', row.marked ? 'Restore session' : 'Move to Stopped locally');
     }
+    if (!row.folder) add('a', (row.archived ? 'Restore' : 'Archive') + ' session on ' + row.host);
     add('p', state.project ? 'Show all projects' : 'Focus ' + row.project);
   }
   if (state.home || state.project || row) add('g', state.project ? 'All projects · open sessions' : 'Project overview · ' + (state.home || row.project));
@@ -64,14 +66,102 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     });
   }
 
-  let current, frame, timer;
+  let current, frame, timer, warmup;
+  const allSources = [...machines, ...archives];
+  // Hold at most one set of eight tabs. Changing the filters or source
+  // rows invalidates it. Cursor movement never reprocesses note text.
+  const tabs = new Map();
+  const derived = new WeakMap();
+  let inputs = [], rows, filtersKey;
+  function activeTab() {
+    const next = [marks.pins, marks.stopped, marks.priorities,
+      ...allSources.flatMap(s => [s.rows, s.error])];
+    if (next.some((value, i) => value !== inputs[i])) {
+      rows = allSources.flatMap(source => {
+        const cached = derived.get(source);
+        if (cached?.input === source.rows && cached.error === source.error &&
+            (source.archive || (inputs[0] === marks.pins && inputs[1] === marks.stopped && inputs[2] === marks.priorities))) {
+          return cached.rows;
+        }
+        const data = sessions([source], marks.pins, marks.stopped, marks.priorities);
+        derived.set(source, { input: source.rows, error: source.error, rows: data });
+        return data;
+      });
+      inputs = next;
+      tabs.clear();
+    }
+    const key = JSON.stringify([state.query, state.project, state.host, state.filter, ...collapsed]);
+    if (key !== filtersKey) {
+      filtersKey = key;
+      tabs.clear();
+    }
+    if (tabs.get(state.view)?.sort !== state.sort) {
+      const view = visible(rows, state);
+      const entries = tree(view.list, state.query.trim() ? new Set() : collapsed);
+      tabs.set(state.view, { view, entries, sort: state.sort });
+    }
+    return tabs.get(state.view);
+  }
   const listeners = new Set();
   const controller = new AbortController();
+  let request;
+  function closeDocument() {
+    request?.abort();
+    request = undefined;
+    state.expanded = false;
+    state.document = null;
+  }
+
+  async function fetchDocument(row) {
+    request?.abort();
+    const pending = request = new AbortController();
+    const last = state.document;
+    state.document = { ...last, updated:row.updated, loading:true, error:false };
+    try {
+      const body = await openDocument(machines.find(m => m.name === row.host), row, pending.signal);
+      if (request !== pending) return;
+      state.document = { updated:row.updated, content:sessionPages(body) };
+    } catch {
+      if (request !== pending) return;
+      state.document = { ...last, updated:row.updated, loading:false, error:true };
+    }
+    request = undefined;
+    publish();
+  }
+
+  async function confirmMove(action) {
+    const { row } = action;
+    const source = machines.find(s => s.name === row.host);
+    const archive = archives.find(s => s.name === row.host);
+    const origin = row.archived ? archive : source;
+    if (!origin || origin.error || current?.id !== row.id || current.updated !== row.updated) {
+      state.move = null;
+      state.notice = 'Session changed. Select it again.';
+      return publish();
+    }
+    state.move = { ...action, busy:true };
+    publish();
+    try {
+      await moveSession(source,row);
+      closeDocument();
+      state.scroll = 0;
+      state.confirmation = (row.archived ? 'Restored · ' : 'Archived · ') + row.slug + ' on ' + row.host;
+    } catch (error) {
+      state.notice = error.code === 'EEXIST' ? 'Destination exists. Nothing overwritten.' :
+        error.code ? 'Could not move the session. Refresh and check both views.' : error.message;
+    } finally {
+      // Finish any older reads before reconciling both folders. A cached
+      // reply must not bring the just-archived row back into the list.
+      await Promise.all([source,archive].map(s => scans.get(s)));
+      if (!controller.signal.aborted) await load([source,archive]);
+      state.move = null;
+      publish();
+    }
+  }
+
   function publish(keep = true) {
     if (controller.signal.aborted) return;
-    const rows = sessions([...machines, ...archives], marks.pins, marks.stopped, marks.priorities);
-    const view = visible(rows, state);
-    const entries = tree(view.list, state.query.trim() ? new Set() : collapsed);
+    const { view, entries } = activeTab();
     const found = keep && current ? entries.findIndex(item => item.id === current.id) : -1;
     const first = state.index === -1 ? entries.findIndex(r => !r.folder) : state.index;
     state.index = clamp(found < 0 ? first : found, entries.length);
@@ -84,13 +174,14 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     state.historyReady = archives.every(s => s.updated);
     const selected = entries[state.index];
     if (state.expanded && current?.id !== selected?.id) {
-      state.expanded = false;
+      closeDocument();
       state.notice = 'Session left this view';
     }
     current = selected;
+    if (state.expanded && current && current.updated !== state.document?.updated) void fetchDocument(current);
     const commands = state.palette ? actions(state, view, current) : [];
     state.cursor = Math.max(0, clamp(state.cursor, commands.length));
-    state.rooms = rooms();
+    state.rooms ??= rooms();
     if (state.collab && !state.rooms.some(r => r.key === state.collab.key)) {
       state.collab = { key: state.rooms[0]?.key };
     }
@@ -98,17 +189,21 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     for (const notify of listeners) notify();
   }
 
-  // Local reads finish synchronously. A slow laptop never holds up a frame.
+  const scans = new WeakMap();
+  function load(targets) {
+    return Promise.all(targets.filter(s => !s.busy).map(async s => {
+      const pending = refresh(s, controller.signal);
+      scans.set(s,pending);
+      await pending;
+      publish();
+    }));
+  }
   async function reload(remote = true, history = true) {
-    const targets = history && historyView(state.view) ? [...machines, ...archives] : machines;
-    const pending = [];
-    for (const s of targets) {
-      if (s.busy || (!s.local && !remote)) continue;
-      const task = refresh(s, controller.signal);
-      if (!s.local) pending.push(task.then(() => publish()));
-    }
-    publish();
-    await Promise.all(pending);
+    state.rooms = rooms();
+    const targets = history && historyView(state.view) ? allSources : machines;
+    const pending = load(targets.filter(s => s.local || remote));
+    if (targets.some(s => s.busy && !s.updated)) publish();
+    await pending;
   }
   function measureDisk() {
     for (const machine of machines) {
@@ -155,7 +250,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       panel.busy = true;
       act(row.key, op, code).then(result => {
         state.confirmation = result.state === 'closed' ? 'Room closed' : 'Guest approved';
-      }).catch(e => { state.notice = e.message; }).finally(() => { panel.busy = false; publish(); });
+      }).catch(e => { state.notice = e.message; }).finally(() => { panel.busy = false; state.rooms = rooms(); publish(); });
     } else if (row && !panel.confirm) {
       if (step) panel.key = state.rooms[clamp(index + step, state.rooms.length)].key;
       if (key === 'a' && row.state === 'pending' && row.role === 'host' && !row.stale) {
@@ -196,6 +291,11 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     let tick = 0;
     reload();
     measureDisk();
+    // Warm local history after the initial render. Remote archives stay
+    // on demand, and switching tabs never starts a duplicate SSH scan.
+    if (!historyView(state.view)) warmup = setTimeout(() => {
+      void load(archives.filter(a => a.local && !a.updated));
+    }, 350);
     timer = setInterval(() => {
       reload(++tick % 5 === 0, tick % 20 === 0);
       if (tick % 100 === 0) measureDisk();
@@ -203,6 +303,8 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   }
   function stop() {
     clearInterval(timer);
+    clearTimeout(warmup);
+    closeDocument();
     controller.abort();
   }
   function choose(view, project = state.project) {
@@ -213,14 +315,16 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     collapsed.delete(project);
     state.sidebar = false;
     current = undefined;
-    if (historyView(view) && archives.some(a => !a.updated || Date.now() - a.updated > 60000)) {
-      void reload();
-    } else publish(false);
+    if (historyView(view)) {
+      void load(archives.filter(a => !a.updated || Date.now() - a.updated > 60000));
+    }
+    publish(false);
   }
 
   function navigate({ home, focus }) {
-    if (state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm ||
+    if (state.move || state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm ||
         state.searching || state.palette) return false;
+    closeDocument();
     const project = focus ? home : '';
     Object.assign(state, { home, help: false, expanded: false, disk: null, collab: null,
       host: '', query: '', filter: '', notice: '', confirmation: '', sort: 0 });
@@ -257,6 +361,12 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   function press(key, text = '', maxScroll = 0) {
     state.notice = '';
     state.confirmation = '';
+    if (state.move) {
+      if (state.move.busy) return;
+      if (key === 'y') return void confirmMove(state.move);
+      state.move = null;
+      return publish();
+    }
     if (state.palette) {
       if (key === 'escape' || key === 'ctrl+k') state.palette = false;
       else if (key === 'return') {
@@ -283,12 +393,28 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       return publish(false);
     }
     if (key === 'q') return 'quit';
+    if (key === 'a' && !state.help && !state.disk && !state.collab && !state.sidebar) {
+      if (!current || current.folder) state.notice = 'Select a session first.';
+      else if (current.stale) state.notice = 'Machine offline. Refresh first.';
+      else if (/^armed\b/.test(current.autoship || '')) state.notice = 'Hold autoship first.';
+      else state.move = { row:current };
+      return publish();
+    }
+    if (state.expanded && !state.help) {
+      if (key === 'r') { void fetchDocument(current); return publish(); }
+      if (key === 'tab' || key === 'rightArrow' || /^[1-6]$/.test(key) || key === 'i') {
+        state.page = key === 'i' ? 2 : /^[1-6]$/.test(key) ? Number(key) - 1 : (state.page + 1) % pages.length;
+        state.scroll = 0;
+        return publish();
+      }
+    }
     if (!state.disk && !state.collab && key === 'r') { measureDisk(); void reload(); return; }
     if (!state.disk && !state.collab && key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
     const step = key === 'downArrow' || key === 'j' ? 1 : key === 'upArrow' || key === 'k' ? -1 :
       key === 'pageDown' ? 10 : key === 'pageUp' ? -10 : 0;
     if (state.collab) return collabKey(key, step);
     if (key === 'i' && !state.disk && !state.help && !state.expanded) {
+      state.rooms = rooms();
       state.collab = { key: state.rooms[0]?.key };
       return publish();
     }
@@ -303,7 +429,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     if (state.expanded || state.help) {
       if (key === 'escape' || key === 'return' || left) {
         if (state.help) state.help = false;
-        else state.expanded = false;
+        else closeDocument();
         state.scroll = 0;
       } else if (key === 'home') state.scroll = 0;
       else if (key === 'end') state.scroll = maxScroll;
@@ -358,6 +484,8 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
         else if (!collapsed.delete(current.project)) collapsed.add(current.project);
       } else {
         state.expanded = !!current;
+        state.page = 0;
+        if (current) void fetchDocument(current);
         state.scroll = 0;
       }
       return publish();
