@@ -22,6 +22,13 @@ Press **Esc** to close the palette. **/** searches the session contents.
 When the terminal is wide enough, a panel previews the selected queue.
 Press **Enter** on any session for a full-width, scrollable version.
 
+## Collab
+
+Say **Rapid invite** in your agent chat. Press **i** in Dash to see this
+machine’s rooms and unread counts. Choose a room, press **a** and compare
+the code with your friend before pressing **y**. Press **x** then **y** to
+deny or end the room. Esc cancels. [Invite guide](../invite.md).
+
 ## Worktree disk usage
 
 Choose **Storage & cleanup** at the bottom of the sidebar or press **d**.

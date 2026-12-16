@@ -1,5 +1,6 @@
 // The same data and filters drive snapshots and the Ink application. Only
 // the interactive app subscribes to changes or starts a refresh timer.
+import { rooms, act } from '../collab-live/invite.mjs';
 import { cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
@@ -26,6 +27,7 @@ function actions(state, view, row) {
   add('f', 'Cycle note states');
   add('z', 'Collapse or expand all projects');
   add('escape', 'Clear filters', 'Esc');
+  add('i', 'Collab · invites and connected agents');
   add('d', 'Storage & cleanup · worktree disk usage / burn guide');
   add('r', 'Refresh machines');
   add('?', 'Keyboard shortcuts');
@@ -77,7 +79,7 @@ export function createWorkspace(machines, initialView = 0) {
       state.palette = false;
       state.notice = 'Selection changed · open actions again';
     }
-    if (state.nav !== 'disk') state.nav = clamp(state.nav, view.nav.length);
+    if (typeof state.nav === 'number') state.nav = clamp(state.nav, view.nav.length);
     state.historyReady = archives.every(s => s.updated);
     const selected = entries[state.index];
     if (state.expanded && current?.id !== selected?.id) {
@@ -87,6 +89,10 @@ export function createWorkspace(machines, initialView = 0) {
     current = selected;
     const commands = state.palette ? actions(state, view, current) : [];
     state.cursor = Math.max(0, clamp(state.cursor, commands.length));
+    state.rooms = rooms();
+    if (state.collab && !state.rooms.some(r => r.key === state.collab.key)) {
+      state.collab = { key: state.rooms[0]?.key };
+    }
     frame = { state: { ...state }, peers: connections(), view, entries, current, commands };
     for (const notify of listeners) notify();
   }
@@ -130,6 +136,33 @@ export function createWorkspace(machines, initialView = 0) {
       if (plan && !controller.signal.aborted) { measureDisk(); void reload(); }
       publish();
     }
+  }
+
+  // The pending confirmation names a specific room, never a list index.
+  // A refresh cannot retarget an approval to a different guest.
+  function collabKey(key, step) {
+    const panel = state.collab;
+    if (panel.busy) return;
+    const index = state.rooms.findIndex(r => r.key === panel.key);
+    const row = state.rooms[index];
+    if (key === 'escape' || key === 'leftArrow' || key === 'n') {
+      if (panel.confirm) panel.confirm = null;
+      else state.collab = null;
+    } else if (row && panel.confirm && key === 'y') {
+      const { op, code } = panel.confirm;
+      panel.confirm = null;
+      panel.busy = true;
+      act(row.key, op, code).then(result => {
+        state.confirmation = result.state === 'closed' ? 'Room closed' : 'Guest approved';
+      }).catch(e => { state.notice = e.message; }).finally(() => { panel.busy = false; publish(); });
+    } else if (row && !panel.confirm) {
+      if (step) panel.key = state.rooms[clamp(index + step, state.rooms.length)].key;
+      if (key === 'a' && row.state === 'pending' && row.role === 'host' && !row.stale) {
+        panel.confirm = { op: 'approve', code: row.code };
+      }
+      if (key === 'x') panel.confirm = { op: 'leave', code: '' };
+    }
+    publish();
   }
 
   function diskKey(key, step, maxScroll) {
@@ -238,10 +271,15 @@ export function createWorkspace(machines, initialView = 0) {
       return publish(false);
     }
     if (key === 'q') return 'quit';
-    if (!state.disk && key === 'r') { measureDisk(); void reload(); return; }
-    if (!state.disk && key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
+    if (!state.disk && !state.collab && key === 'r') { measureDisk(); void reload(); return; }
+    if (!state.disk && !state.collab && key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
     const step = key === 'downArrow' || key === 'j' ? 1 : key === 'upArrow' || key === 'k' ? -1 :
       key === 'pageDown' ? 10 : key === 'pageUp' ? -10 : 0;
+    if (state.collab) return collabKey(key, step);
+    if (key === 'i' && !state.disk && !state.help && !state.expanded) {
+      state.collab = { key: state.rooms[0]?.key };
+      return publish();
+    }
     if (state.disk) return diskKey(key, step, maxScroll);
     if (key === 'd' && !state.help && !state.expanded) {
       state.disk = { machine: 0, index: 0 };
@@ -273,12 +311,14 @@ export function createWorkspace(machines, initialView = 0) {
       }
       if (step) {
         const last = frame.view.nav.length;
-        const next = (state.nav === 'disk' ? last : state.nav) + step;
-        state.nav = next >= last ? 'disk' : Math.max(0, next);
+        const position = state.nav === 'disk' ? last + 1 : state.nav === 'collab' ? last : state.nav;
+        const next = position + step;
+        state.nav = next > last ? 'disk' : next === last ? 'collab' : Math.max(0, next);
         return publish();
       }
       if (key === 'escape' || left) { state.sidebar = false; return publish(); }
       if (enter) {
+        if (state.nav === 'collab') return press('i');
         if (state.nav === 'disk') return press('d');
         const item = frame.view.nav[state.nav];
         return choose(item.view ?? state.view, item.project ?? state.project);

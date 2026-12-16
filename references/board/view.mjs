@@ -131,13 +131,20 @@ function Sidebar({ state, view, width, height }) {
   }
   // The cleanup shortcut stays visible even when the project list scrolls.
   const storage = state.sidebar && state.nav === 'disk';
-  const room = height - 1;
-  const start = storage ? Math.max(0, items.length - room) :
+  const collab = state.sidebar && state.nav === 'collab';
+  const rooms = state.rooms || [];
+  const attention = rooms.some(r => r.unread || (r.role === 'host' && r.state === 'pending'));
+  const room = height - 2;
+  const start = storage || collab ? Math.max(0, items.length - room) :
     Math.max(0, Math.min(cursor - Math.floor(room / 2), items.length - room));
   return block({ width, height, backgroundColor: c.rail, flexShrink: 0,
     borderStyle: 'single', borderTop: false, borderLeft: false, borderBottom: false, borderRight: true,
     borderColor: c.border },
     block({ height: room }, items.slice(start, start + room)),
+    line({ paddingRight: 1, backgroundColor: collab ? c.selected : c.band },
+      label(collab ? '› ' : '  ', c.green), label('i ', c.green, true),
+      fluid(label('Collab', collab ? c.white : c.ink, collab)),
+      rooms.length > 0 && label((attention ? '◆ ' : '') + rooms.length, attention ? c.yellow : c.green)),
     line({ backgroundColor: storage ? c.selected : c.band },
       label(storage ? '› ' : '  ', c.green), label('d ', c.green, true),
       label('Storage & cleanup', storage ? c.white : c.ink, storage)));
@@ -288,6 +295,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['Space', 'Pin or unpin on this computer'],
       ['u', 'Priority · High → Medium → Low → None'],
       ['x', 'Set aside or restore on this computer'],
+      ['i', 'Collab · approve an invite or disconnect'],
       ['d', 'Storage & cleanup · preview shipped worktrees'],
       ['r', 'Refresh now'],
       ['Esc', 'Go back or clear all filters'],
@@ -336,6 +344,28 @@ function Document({ lines, scroll, width, height }) {
     lines.slice(start, start + height).map(({ value, color, bold }, key) => line({ key }, label(value, color, bold))));
 }
 
+function Collab({ data, width, height }) {
+  const { rooms, collab } = data.state;
+  const index = rooms.findIndex(r => r.key === collab.key);
+  const count = Math.max(1, Math.floor((height - 2) / 2));
+  const top = Math.max(0, index - count + 1);
+  return block({ width, height, paddingX: 2, backgroundColor: c.rail },
+    line({}, label('Collab', c.green, true), muted('  /  Rapid Invite')),
+    line({}, muted('Say “Rapid invite” in your agent chat')),
+    ...rooms.slice(top, top + count).map(r => {
+      const focus = r.key === collab.key;
+      const color = r.stale || r.state === 'pending' ? c.yellow : r.state === 'connected' ? c.green : c.muted;
+      const minutes = Math.ceil((r.expires * 1000 - Date.now()) / 60000);
+      return block({ key: r.key, height: 2, backgroundColor: focus ? c.selected : c.rail },
+        line({}, label(focus ? '› ' : '  ', c.green), fluid(label(r.session || 'Terminal', c.white, focus)),
+          label((r.stale ? 'offline' : r.state) + '  ' + minutes + 'm', color)),
+        line({}, muted('  ' + r.key + '  ' + r.role),
+          r.state === 'pending' ? label('  ' + r.code, c.yellow, true) :
+            r.unread > 0 && label('  ' + r.unread + ' new', c.green)));
+    }),
+    !rooms.length && line({}, label('No active invites', c.muted)));
+}
+
 function Storage({ data, width, height }) {
   const panel = data.state.disk;
   const peer = data.peers[panel.machine];
@@ -380,6 +410,15 @@ function Footer({ data, width }) {
   const { current, state, peers } = data;
   const error = peers.find(s => s.error || s.skipped);
   const props = { paddingX: 1, backgroundColor: c.band };
+  if (state.collab) {
+    const { busy, confirm, key } = state.collab;
+    const r = state.rooms.find(s => s.key === key);
+    const pending = r?.role === 'host' && r.state === 'pending' && !r.stale;
+    const hint = busy ? 'Connecting…' : confirm ? (confirm.op === 'approve' ?
+      'Code ' + confirm.code + ' matches? y/n' : 'End room ' + key + '? y/n') :
+      state.notice || state.confirmation || (pending ? 'a approve  x deny  Esc back' : r ? '↑↓ move  x end  Esc back' : 'Esc back');
+    return line(props, label(hint, confirm || state.notice ? c.yellow : c.green, true));
+  }
   if (state.disk) {
     const { pending, result, confirm } = state.disk;
     const hint = pending ? 'Checking…' : confirm ? 'Remove ' + result.reaped.length + ' local? y / n' :
@@ -421,7 +460,7 @@ export function layout(data, columns, rows) {
   const { state, current } = data;
   const header = rows < 15 ? 1 : rows < 22 || width < 50 ? 2 : width >= 100 ? 3 : 4;
   const filter = [state.project, state.host, states[state.filter]?.[0], state.query && '/' + state.query].filter(Boolean).join('  ·  ');
-  const bar = !state.disk && !state.palette && !state.expanded && !state.help && !!(filter || state.searching);
+  const bar = !state.collab && !state.disk && !state.palette && !state.expanded && !state.help && !!(filter || state.searching);
   const height = rows - header - 1 - Number(bar) - (rows >= 30 ? 2 : 0);
   const drawer = state.sidebar && (width < 69 || height < 10);
   const left = drawer ? width : width < 69 ? 0 : width >= 100 ? 26 : 22;
@@ -434,7 +473,8 @@ export function Dashboard({ data, columns, rows, sizes = layout(data, columns, r
   const { width, height, header, filter, bar, drawer, left, right, lines } = sizes;
   const { view, peers, state } = data;
   if (width < 30 || rows < 9) return line({}, label('Rapid Dash · enlarge or q'));
-  const body = state.disk ? (state.disk.result || state.disk.pending ?
+  const body = state.collab ? h(Collab, { data, width, height }) :
+    state.disk ? (state.disk.result || state.disk.pending ?
     h(Document, { lines, scroll: state.scroll, width, height }) : h(Storage, { data, width, height })) :
     state.palette ? h(Palette, { data, width, height }) :
     state.help || state.expanded ? h(Document, { lines, scroll: state.scroll, width, height }) :

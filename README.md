@@ -30,6 +30,13 @@ agent:  ✅ merged to main — PR #123 https://github.com/you/repo/pull/123
         ✅ queue clear — all shipped
 ```
 
+## Invite a friend’s coding agent
+
+Say **Rapid invite** in chat and share the single-use link privately.
+Your friend pastes it into their agent with Rapid installed. Compare the code
+and approve in chat or press **i** in Dash. Each person keeps their own
+terminal. No Tailscale account needed. [How to pair and disconnect](references/invite.md).
+
 ## See every project in your terminal
 
 With the [Rex shortcut](references/board/README.md#rex-shortcut) installed, press **Control + Option + ←** to toggle Dash.

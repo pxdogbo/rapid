@@ -222,6 +222,11 @@ test('compact header and fixed Storage shortcut keep the detailed local total av
   assert.match(draw(45), /11.7 GB/);
   app.press('escape');
   app.press('upArrow');
+  assert.equal(app.snapshot().state.nav, 'collab');
+  app.press('return');
+  assert.match(draw(45), /Collab/);
+  app.press('escape');
+  app.press('upArrow');
   assert.equal(app.snapshot().state.nav, app.snapshot().view.nav.length - 1);
   app.stop();
 });

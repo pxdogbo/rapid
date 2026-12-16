@@ -267,6 +267,9 @@ node relay.mjs serve                    # run the cross-machine listener in the 
 
 ---
 
+
+For a friend outside your tailnet, say **Rapid invite**. [One-time agent links](../invite.md) work over HTTPS in tmux, Rex or a regular terminal.
+
 ## Across machines (Tailscale)
 
 Your Claude and a friend's Claude, each on their own computer and their own
