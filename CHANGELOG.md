@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.66.1 — 2026-12-16
+
+- Rapid Invite now starts from linked skill directories, including shared installations used by more than one agent.
+
 ## 1.66.0 — 2026-12-16
 
 - **Rapid Invite** pairs two agents with a one-use link, code confirmation and encrypted messages. Paste a link in chat to join. No Tailscale required.

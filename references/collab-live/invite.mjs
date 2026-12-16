@@ -1,9 +1,9 @@
 // Two seats, two independent credentials. Only the invite fragment carries
 // the message secret. The relay gets a separate, one-use redemption ticket.
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { realpathSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { myPane, mux } from './mux.mjs';
@@ -230,6 +230,8 @@ async function cli(args) {
   console.log(JSON.stringify(await act(key,op,value)).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' '));
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+// Node resolves the module URL through symlinked skill directories, but
+// argv[1] keeps the launcher path. Compare the two physical files.
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === self) {
   cli(process.argv.slice(2)).catch(e => { console.error(e.message); process.exitCode = 1; });
 }
