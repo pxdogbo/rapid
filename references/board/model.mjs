@@ -55,9 +55,19 @@ function memberships(r) {
 export function visible(rows, state) {
   const terms = state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const counts = views.map(() => 0);
+  // The masthead describes the workspace. Only the sidebar and list
+  // follow the current search, machine, project and note filters.
+  const totals = { open: 0, working: 0, attention: 0, projects: 0 };
+  const allProjects = new Set();
   const projects = new Map();
   const list = [];
   for (const r of rows) {
+    if (!r.archived) {
+      allProjects.add(r.project);
+      if (r.open) totals.open++;
+      if (r.working) totals.working++;
+      if (r.attention) totals.attention++;
+    }
     if (state.host && r.host !== state.host) continue;
     if (state.filter && !r.tags.includes(state.filter)) continue;
     if (terms.length) {
@@ -86,7 +96,8 @@ export function visible(rows, state) {
   const nav = [...views.map((label, view) => ({ label, view, count: counts[view] })),
     { label: 'All projects', project: '', count: folders.reduce((n, [, size]) => n + size, 0) },
     ...folders.map(([project, count]) => ({ label: project, project, count }))];
-  return { list, counts, folders, nav };
+  totals.projects = allProjects.size;
+  return { list, counts, totals, folders, nav };
 }
 
 // Keep the flat list intact for CLI consumers. Only the interactive view

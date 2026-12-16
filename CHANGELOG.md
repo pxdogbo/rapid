@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.69.1 — 2026-12-16
+
+- Dash keeps workspace totals visible when you select a project, search or filter. The sidebar counts matching sessions.
+
 ## 1.69.0 — 2026-12-16
 
 - Show an external-agent call strip below Rex and tmux chats with a timer, queue and disconnect controls.
