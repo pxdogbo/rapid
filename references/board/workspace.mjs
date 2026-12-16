@@ -26,7 +26,7 @@ function actions(state, view, row) {
   add('f', 'Cycle note states');
   add('z', 'Collapse or expand all projects');
   add('escape', 'Clear filters', 'Esc');
-  add('d', 'Worktree disk usage · cleanup preview / burn guide');
+  add('d', 'Storage & cleanup · worktree disk usage / burn guide');
   add('r', 'Refresh machines');
   add('?', 'Keyboard shortcuts');
   views.forEach((name, i) => add(String(i + 1), 'View · ' + name));
@@ -77,7 +77,7 @@ export function createWorkspace(machines, initialView = 0) {
       state.palette = false;
       state.notice = 'Selection changed · open actions again';
     }
-    state.nav = clamp(state.nav, view.nav.length);
+    if (state.nav !== 'disk') state.nav = clamp(state.nav, view.nav.length);
     state.historyReady = archives.every(s => s.updated);
     const selected = entries[state.index];
     if (state.expanded && current?.id !== selected?.id) {
@@ -267,9 +267,19 @@ export function createWorkspace(machines, initialView = 0) {
       return publish();
     }
     if (state.sidebar) {
-      if (step) { state.nav += step; return publish(); }
+      if (key === 'end' || key === 'home') {
+        state.nav = key === 'end' ? 'disk' : 0;
+        return publish();
+      }
+      if (step) {
+        const last = frame.view.nav.length;
+        const next = (state.nav === 'disk' ? last : state.nav) + step;
+        state.nav = next >= last ? 'disk' : Math.max(0, next);
+        return publish();
+      }
       if (key === 'escape' || left) { state.sidebar = false; return publish(); }
       if (enter) {
+        if (state.nav === 'disk') return press('d');
         const item = frame.view.nav[state.nav];
         return choose(item.view ?? state.view, item.project ?? state.project);
       }

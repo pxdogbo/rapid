@@ -24,7 +24,10 @@ Press **Enter** on any session for a full-width, scrollable version.
 
 ## Worktree disk usage
 
-Press **d** or search for **disk** in Actions. Dash measures the configured
+Choose **Storage & cleanup** at the bottom of the sidebar or press **d**.
+Use **←**, **End**, then **Enter** to jump there from the session list.
+The header rounds totals to short labels like **12G**. Open Storage for
+the detailed reading, such as **11.7 GB**. Dash measures the configured
 worktrees folder (normally `~/worktrees`) on each machine every five minutes.
 Press **r** to refresh. A tilde marks an older reading and a dash means
 the size is unavailable. Numbers reflect allocated blocks, including build

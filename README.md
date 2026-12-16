@@ -44,7 +44,8 @@ a session, **/** to search and **Space** to pin. Use **2** for Needs me,
 **5** for In progress, **6** for Stopped, **7** for History and **8** for
 Archived. The list refreshes as notes change.
 
-The header shows worktree disk usage by machine. Press **d** to find
+The header shows rounded worktree disk usage by machine. Choose
+**Storage & cleanup** in the sidebar or press **d** to find
 large projects, **Tab** to change machines and **Enter** on a local project
 to preview a cleanup. Worktrees are only removed after confirmation.
 
