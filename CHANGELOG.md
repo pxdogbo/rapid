@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.70.0 — 2026-12-16
+
+- Enter opens a session reader with current work, outcomes, detailed notes, inbox, collaboration, pushes and the full session file.
+
 ## 1.69.2 — 2026-12-16
 
 - Dash reuses tab results, scans local history in the background and skips parsing unchanged sessions. Opening Dash from chat loads Ink only in the viewer.

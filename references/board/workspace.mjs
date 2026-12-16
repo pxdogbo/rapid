@@ -1,7 +1,8 @@
 // The same data and filters drive snapshots and the Ink application. Only
 // the interactive app subscribes to changes or starts a refresh timer.
 import { rooms, act } from '../collab-live/invite.mjs';
-import { cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
+import { pages, sessionPages } from './session-view.mjs';
+import { openDocument, cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
 
@@ -13,7 +14,7 @@ function actions(state, view, row) {
   const commands = [];
   const add = (key, label, shortcut = key) => commands.push({ key, label, shortcut });
   if (row) {
-    add('return', row.folder ? (row.folded ? 'Expand project' : 'Collapse project') : 'Read session notes', 'Enter');
+    add('return', row.folder ? (row.folded ? 'Expand project' : 'Collapse project') : 'Open session document', 'Enter');
     if (!row.folder && !row.archived) {
       add(' ', row.pinned ? 'Unpin session' : 'Pin session', 'Space');
       add('u', 'Change priority · ' + priorities[(row.priority + 1) % 4]);
@@ -102,6 +103,31 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   }
   const listeners = new Set();
   const controller = new AbortController();
+  let request;
+  function closeDocument() {
+    request?.abort();
+    request = undefined;
+    state.expanded = false;
+    state.document = null;
+  }
+
+  async function fetchDocument(row) {
+    request?.abort();
+    const pending = request = new AbortController();
+    const last = state.document;
+    state.document = { ...last, updated:row.updated, loading:true, error:false };
+    try {
+      const body = await openDocument(machines.find(m => m.name === row.host), row, pending.signal);
+      if (request !== pending) return;
+      state.document = { updated:row.updated, content:sessionPages(body) };
+    } catch {
+      if (request !== pending) return;
+      state.document = { ...last, updated:row.updated, loading:false, error:true };
+    }
+    request = undefined;
+    publish();
+  }
+
   function publish(keep = true) {
     if (controller.signal.aborted) return;
     const { view, entries } = activeTab();
@@ -117,10 +143,11 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     state.historyReady = archives.every(s => s.updated);
     const selected = entries[state.index];
     if (state.expanded && current?.id !== selected?.id) {
-      state.expanded = false;
+      closeDocument();
       state.notice = 'Session left this view';
     }
     current = selected;
+    if (state.expanded && current && current.updated !== state.document?.updated) void fetchDocument(current);
     const commands = state.palette ? actions(state, view, current) : [];
     state.cursor = Math.max(0, clamp(state.cursor, commands.length));
     state.rooms ??= rooms();
@@ -243,6 +270,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   function stop() {
     clearInterval(timer);
     clearTimeout(warmup);
+    closeDocument();
     controller.abort();
   }
   function choose(view, project = state.project) {
@@ -262,6 +290,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   function navigate({ home, focus }) {
     if (state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm ||
         state.searching || state.palette) return false;
+    closeDocument();
     const project = focus ? home : '';
     Object.assign(state, { home, help: false, expanded: false, disk: null, collab: null,
       host: '', query: '', filter: '', notice: '', confirmation: '', sort: 0 });
@@ -324,6 +353,14 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       return publish(false);
     }
     if (key === 'q') return 'quit';
+    if (state.expanded && !state.help) {
+      if (key === 'r') { void fetchDocument(current); return publish(); }
+      if (key === 'tab' || key === 'rightArrow' || /^[1-6]$/.test(key) || key === 'i') {
+        state.page = key === 'i' ? 2 : /^[1-6]$/.test(key) ? Number(key) - 1 : (state.page + 1) % pages.length;
+        state.scroll = 0;
+        return publish();
+      }
+    }
     if (!state.disk && !state.collab && key === 'r') { measureDisk(); void reload(); return; }
     if (!state.disk && !state.collab && key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
     const step = key === 'downArrow' || key === 'j' ? 1 : key === 'upArrow' || key === 'k' ? -1 :
@@ -345,7 +382,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     if (state.expanded || state.help) {
       if (key === 'escape' || key === 'return' || left) {
         if (state.help) state.help = false;
-        else state.expanded = false;
+        else closeDocument();
         state.scroll = 0;
       } else if (key === 'home') state.scroll = 0;
       else if (key === 'end') state.scroll = maxScroll;
@@ -400,6 +437,8 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
         else if (!collapsed.delete(current.project)) collapsed.add(current.project);
       } else {
         state.expanded = !!current;
+        state.page = 0;
+        if (current) void fetchDocument(current);
         state.scroll = 0;
       }
       return publish();

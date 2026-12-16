@@ -176,3 +176,23 @@ export function localReader(archive = false) {
     }
   };
 }
+
+// Used only on explicit document open. Never follow a session symlink,
+// read a device or accept a path in place of a single session name.
+export async function readSessionDocument(slug, archive = false, dir = sessionsDir()) {
+  if (typeof slug !== 'string' || !slug || /[\\/\p{Cc}]/u.test(slug)) throw new Error('Invalid session');
+  const { open, lstat } = await import('node:fs/promises');
+  const { constants } = await import('node:fs');
+  if (archive) {
+    dir = join(dir, 'archive');
+    if (!(await lstat(dir)).isDirectory()) throw new Error('Invalid archive');
+  }
+  const file = await open(join(dir, slug + '.md'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > 2 * 1024 ** 2) throw new Error('Unsupported document');
+    const body = await file.readFile('utf8');
+    if (!/^## Notes[ \t]*\r?$/m.test(body)) throw new Error('Missing notes');
+    return body;
+  } finally { await file.close(); }
+}

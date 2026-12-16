@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.69.2
+version: 1.70.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -760,7 +760,7 @@ End a call on the local user's request, including “kick the guest”.
 
 With the optional Rex binding installed, Control + Option + Left toggles
 the dashboard in the current tab. The chat command always opens or reuses
-the pane. See `references/board/README.md` for shortcut setup.
+the pane. Enter opens the selected session document. Press 3 for Inbox or 6 for the full file. See `references/board/README.md` for shortcut setup.
 
 Handle this before the menu, a new session or drive-by note capture. When
 the entire message is **Rapid dash**, **Rapid board** or **Rapid tui**,

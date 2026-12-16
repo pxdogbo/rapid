@@ -9,7 +9,7 @@ terminal dashboard on the machine running the chat. Capitalization and a
 trailing period are fine. You can do this with no active session.
 
 From a shell, **`rapid dash`** runs in that terminal. Use **2** to catch up on decisions,
-**Space** to pin a session and **Enter** to read its queue. **?** shows
+**Space** to pin a session and **Enter** to open the session document. **?** shows
 the shortcuts and the connection status of each machine.
 
 If you haven't set up the `rapid` shortcut, run the launcher from your
@@ -106,7 +106,13 @@ The selected project carries across views. **p** toggles project focus.
 In the list, press **Enter** on a project to fold or expand it. The bar
 counts notes on PRs across the visible sessions in that folder. Dropped
 notes are excluded. Folders organize the view without moving any files.
-Press **Enter** on a session to read all its notes.
+Press **Enter** on a session to open its document. **1** shows current work,
+blockers and recent outcomes. **2** shows every note with its recorded details.
+**3** or **i** opens Inbox, **4** Collab, **5** Pushes and **6** the full
+Markdown file. Tab cycles sections. Scroll with ↑ ↓ or Page Up and Page Down.
+Press **r** to refresh and Esc to return. Reading leaves unread messages intact.
+Dash shows what Rapid recorded in the document, including archived sessions.
+It does not load the coding agent’s private transcript.
 
 | Key | What you see |
 | --- | --- |
@@ -175,7 +181,10 @@ each host. The board looks on PATH and in the usual Homebrew and user bins.
   installation or listening service is needed.
 - The response includes project and session names, note titles, statuses,
   recorded questions and parking reasons, PR numbers, driver, progress
-  metadata and unread counts. Inbox bodies stay on the source machine.
+  metadata and unread counts. Enter reads only the selected session document
+  (up to 2 MiB) including its inbox over the same SSH connection method.
+  The viewer keeps the document in memory and drops it on close. Snapshots
+  and list refreshes never include inbox bodies.
 - When a machine drops offline, its last successful results stay in memory
   marked stale until it reconnects or you quit. Pins, priorities and local
   stops are saved in `board-pins.json`, `board-priorities.json` and

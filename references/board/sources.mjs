@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { rapidHome, localReader } from '../sessions.mjs';
+import { rapidHome, localReader, readSessionDocument } from '../sessions.mjs';
 
 export function sources(config, { local, hosts }) {
   const name = config.boardName || 'local';
@@ -26,7 +26,14 @@ function sshArgs(host) {
     '-o', 'ClearAllForwardings=yes', host,
     'export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin"; exec node --input-type=module -'];
 }
-function remote(host, signal, archive) {
+// SSH receives a fixed reader with a JSON string literal, never a shell argument.
+export function openDocument(machine, row, signal) {
+  if (!machine || machine.name !== row.host) throw new Error('Unknown machine');
+  if (machine.local) return readSessionDocument(row.slug, row.archived);
+  return remote(machine.name, signal, row.archived, row.slug);
+}
+
+function remote(host, signal, archive, slug) {
   const args = sshArgs(host);
   return new Promise((resolve, reject) => {
     const child = execFile('ssh', args, { timeout: 10000, maxBuffer: 16 * 1024 ** 2, signal },
@@ -41,6 +48,10 @@ function remote(host, signal, archive) {
         }
         try {
           const data = JSON.parse(stdout.trim().split('\n').at(-1));
+          if (slug !== undefined) {
+            if (typeof data !== 'string' || data.length > 2 * 1024 ** 2) throw new Error('Invalid document');
+            return resolve(data);
+          }
           if (!Array.isArray(data.rows) || data.rows.some(row =>
             typeof row.slug !== 'string' || typeof row.project !== 'string' ||
             !Array.isArray(row.notes) || row.notes.some(note => typeof note.status !== 'string'))) {
@@ -51,7 +62,9 @@ function remote(host, signal, archive) {
       });
     // SSH can close before accepting stdin. The callback reports the cause.
     child.stdin.on('error', () => {});
-    child.stdin.end(reader + '\nprocess.stdout.write(JSON.stringify(snapshot(undefined, ' + Boolean(archive) + ')));\n');
+    const expression = slug === undefined ? 'snapshot(undefined, ' + Boolean(archive) + ')' :
+      'await readSessionDocument(' + JSON.stringify(slug) + ', ' + Boolean(archive) + ')';
+    child.stdin.end(reader + '\nprocess.stdout.write(JSON.stringify(' + expression + '));\n');
   });
 }
 

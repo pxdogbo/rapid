@@ -295,3 +295,27 @@ test('incremental reader notices edits, additions, replacements and removals', a
   fs.unlinkSync(file);
   assert.deepEqual((await read(undefined,dir)).rows, []);
 });
+
+test('only the document reader displays details and inbox text', async () => {
+  const { sessionPages } = await import('./session-view.mjs');
+  const view = visible(rows, state);
+  const expanded = { ...state, expanded:true, document:{content:sessionPages(doc)} };
+  const page = n => screen({...expanded, page:n}, machines, view, 80, 36).map(stripVTControlCharacters).join('\n');
+  assert.match(page(1), /internal: private/);
+  assert.match(page(2), /Unread.*private message/);
+  assert.match(page(5), /## Inbox/);
+  assert.doesNotMatch(JSON.stringify(rows), /private message/);
+});
+
+test('document reader cannot follow paths or symlinks', async t => {
+  const { readSessionDocument } = await import('../sessions.mjs');
+  const fs = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'dash-doc-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  fs.writeFileSync(join(dir,'tram.md'),doc);
+  fs.symlinkSync('tram.md',join(dir,'link.md'));
+  assert.equal(await readSessionDocument('tram',false,dir),doc);
+  for (const slug of ['../tram','link']) await assert.rejects(readSessionDocument(slug,false,dir));
+});
