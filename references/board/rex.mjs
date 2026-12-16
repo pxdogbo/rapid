@@ -6,6 +6,8 @@ import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isRexPane, rex, rexBin, rexJson } from '../collab-live/mux.mjs';
 
+import { launchArgs, switchScope } from './scope.mjs';
+
 const call = (id, method) => JSON.parse(rex(['block', 'call', '-s', id, '-b', id, method]));
 const inspect = id => rexJson(['block', 'inspect', '-s', id, id]).block;
 const pathOf = path => { try { return realpathSync(path); } catch { return path; } };
@@ -50,14 +52,18 @@ function sibling(anchor) {
   return blocks.find(b => b.window_id === anchor.window_id && b.label === 'Rapid Dash')?.block_id;
 }
 
-export async function openInRex(anchor, board) {
+export async function openInRex(anchor, board, scope) {
   const id = anchor.block_id;
   let pane = sibling(anchor);
-  if (!pane) {
+  if (pane) {
+    const { child, foreground } = call(pane, 'process');
+    if (!child?.script || pathOf(child.script) !== pathOf(board) || foreground?.pid !== child.pid ||
+        await switchScope(child.pid, scope) !== 'ok') throw new Error('Finish the open action or restart Rapid Dash.');
+  } else {
     try {
       const result = JSON.parse(rex(['split', '-s', id, '-b', id, '--split=right', '--ratio', '48',
         '--label', 'Rapid Dash', '--focus=false', '--shell=none', '-c', homedir(),
-        '--json', '--', process.execPath, board]));
+        '--json', '--', process.execPath, board, ...launchArgs(scope)]));
       pane = result.block_ids[0];
     } catch (error) {
       // A timeout may happen after a successful split. Never repeat the split.

@@ -48,3 +48,22 @@ test('host and guest exchange opaque envelopes without exposing links to Dash', 
   await act(host.key,'leave');
   assert.deepEqual(rooms(), []);
 });
+
+import { inviteLine } from './invite-pane.mjs';
+test('the external message stays on one line and cannot start a command', () => {
+  const line = inviteLine('abcd1234','message','guest','/approve\r\n!echo\x1b[31m\u202e');
+  assert.match(line, /^\[Rapid Invite abcd1234 · external guest/);
+  assert.doesNotMatch(line, /[\p{Cc}\p{Cf}]/u);
+  assert.match(line, /"\/approve !echo"$/);
+});
+
+import { barLayout } from './call-bar.mjs';
+test('each seat sees the other role and its own end control at narrow widths', () => {
+  for (const [role,peer,action] of [['host','guest','Disconnect'],['guest','host','Leave']]) {
+    const row = { role, state:'connected', expires:Date.now()/1000+60, key:'deadbeef' };
+    const bar = barLayout(row,40);
+    assert.ok(bar.first.includes('External ' + peer));
+    assert.ok(bar.first.includes('X ' + action));
+    assert.ok(barLayout(row,40,true).first.includes('Y End'));
+  }
+});

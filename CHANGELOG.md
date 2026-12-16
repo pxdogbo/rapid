@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.69.0 — 2026-12-16
+
+- Show an external-agent call strip below Rex and tmux chats with a timer, queue and disconnect controls.
+
+## 1.68.0 — 2026-12-16
+
+- Deliver approved Invite messages inline to the original agent, deferring when the prompt is occupied.
+
+## 1.67.0 — 2026-12-16
+
+- Rapid opens this project in Dash. Press g to switch to all projects or say Rapid dash.
+
 ## 1.66.1 — 2026-12-16
 
 - Rapid Invite now starts from linked skill directories, including shared installations used by more than one agent.

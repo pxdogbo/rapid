@@ -81,6 +81,7 @@ export function visible(rows, state) {
       Number(b.status === 'working') - Number(a.status === 'working') ||
       a.rank - b.rank || recent(a, b);
   });
+  if (state.project && !projects.has(state.project)) projects.set(state.project, 0);
   const folders = [...projects].sort(([a], [b]) => a.localeCompare(b));
   const nav = [...views.map((label, view) => ({ label, view, count: counts[view] })),
     { label: 'All projects', project: '', count: folders.reduce((n, [, size]) => n + size, 0) },

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # rapid — browse sessions and manage agents from the shell.
 #
+#   rapid                             open Dash for this project (g toggles all projects)
 #   rapid start [agent] [agent args]   one lead in tmux at this repo (also: new, lead, driver)
 #   rapid rider [N] [agent]            ask this repo's lead for N riders (default 1)
 #   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
@@ -12,6 +13,7 @@
 #   rapid invite approve ROOM CODE     admit the guest after comparing codes
 #   rapid invite send ROOM TEXT        send an encrypted message
 #   rapid invite read ROOM             read new messages
+#   rapid disconnect [ROOM]           end a call (room required for multiple calls)
 #   rapid invite leave ROOM            close the room for both people
 #   rapid dash --open [--rex]          open beside the chat in Rex or in a separate terminal
 #   rapid dash [--all] [--local]       browse all projects and machines (also board, tui)
@@ -48,6 +50,7 @@ usage() {
 VERB="${1:-}"
 [ "$#" -gt 0 ] && shift
 case "$VERB" in
+  disconnect|leave) exec node "$HERE/invite.mjs" leave "$@" ;;
   invite) exec node "$HERE/invite.mjs" "$@" ;;
   join) exec node "$HERE/invite.mjs" join "$@" ;;
   dash|board|tui)
@@ -104,6 +107,7 @@ if(want){
 }
 const a=c.riderAgent||"same";
 console.log(a==="same"?"New riders run the same agent as their driver.":"New riders run "+a+" unless you name another one.");' "$@" ;;
-  ""|-h|--help|help) usage ;;
+  "") exec node "$HERE/../board/board.mjs" --here ;;
+  -h|--help|help) usage ;;
   *) echo "rapid: unknown command '$VERB'." >&2; usage >&2; exit 2 ;;
 esac

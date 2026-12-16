@@ -230,3 +230,15 @@ test('compact header and fixed Storage shortcut keep the detailed local total av
   assert.equal(app.snapshot().state.nav, app.snapshot().view.nav.length - 1);
   app.stop();
 });
+
+test('project startup works before the first session and respects edits', () => {
+  const ui = createWorkspace([], 3, { home: 'studio', focus: true });
+  assert.equal(ui.snapshot().state.project, 'studio');
+  ui.press('g');
+  assert.equal(ui.snapshot().state.view, 0);
+  ui.press('g');
+  assert.equal(ui.snapshot().state.project, 'studio');
+  ui.press('/');
+  assert.equal(ui.navigate({home:'other', focus:true}), false);
+  assert.equal(ui.snapshot().state.project, 'studio');
+});
