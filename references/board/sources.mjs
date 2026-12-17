@@ -199,3 +199,11 @@ export async function moveSession(machine, row) {
     child.stdin.end(program);
   });
 }
+
+// A stable ID survives palette reordering. Like pins, this is local to the viewer.
+export function readTheme() {
+  try { return readPreference('theme')[0]; } catch { return undefined; }
+}
+export function saveTheme(id) {
+  writePreference('theme', [id]);
+}
