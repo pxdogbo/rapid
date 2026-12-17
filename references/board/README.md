@@ -34,7 +34,7 @@ Press **Enter** to save or **Esc** to return to the saved colors. Search and
 command entry accept the letter t as text. Finish any confirmation first.
 
 Choose Rapid (default), Midnight, Lavender, Ember, Matcha, Tokyo Night,
-Monochrome, Paper (light), Bubblegum or Ocean. Status labels stay readable
+Prism, Paper (light), Bubblegum or Ocean. Status labels stay readable
 alongside the color cues. Colors look best in a true-color terminal.
 
 Each computer remembers its own selection in `~/.rapid/board-theme.json`.

@@ -16,7 +16,10 @@ const styles = new Map(themes.map(theme => {
   const label = (value, color = c.ink, bold = false, extra = {}) =>
     h(Text, { color, bold, wrap: 'truncate-end', ...extra }, clean(value));
   const muted = value => label(value, c.muted);
-  const section = (value, key) => line({ key, paddingLeft: 2 }, label(value, c.muted, true));
+  const section = (value, key) => {
+    const color = {section0:c.aqua, section4:c.coral, section8:c.violet}[key];
+    return line({ key, paddingLeft: 2 }, label(value, tokens.colorful ? color : c.muted, true));
+  };
   return [theme, { ...tokens, label, muted, section }];
 }));
 const Theme = createContext(styles.get(themes[0]));
@@ -63,17 +66,17 @@ function diskLabel(peer, compact = false) {
 }
 
 function Machine({ peer }) {
-  const { c, label, muted } = useContext(Theme);
+  const { c, label, muted, colorful } = useContext(Theme);
   const { frame } = useAnimation({ isActive: !!peer.busy, interval: 115 });
   const warning = peer.error || peer.skipped;
   const symbol = warning ? '!' : peer.busy ? '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[frame % 10] : peer.updated ? '●' : '○';
   return line({ marginLeft: 1 }, label(symbol + ' ', warning ? c.yellow : peer.updated ? c.green : c.muted),
-    label(peer.name, warning ? c.yellow : c.ink),
-    label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : c.muted));
+    label(peer.name, warning ? c.yellow : colorful ? c.aqua : c.ink),
+    label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : colorful ? c.violet : '#92969e'));
 }
 
 function Masthead({ peers, totals, width, height }) {
-  const { c, label, muted } = useContext(Theme);
+  const { c, label, muted, colorful } = useContext(Theme);
   const machineWidth = peers.reduce((n, s) => n + stringWidth(s.name) + stringWidth(diskLabel(s, true)) + 4, 0);
   const roomy = width >= 100 && height >= 3 && machineWidth <= width - 78;
   const namesFit = machineWidth <= width - 18;
@@ -81,11 +84,11 @@ function Masthead({ peers, totals, width, height }) {
   const machines = namesFit ? peers.map(peer => h(Machine, { peer, key: peer.name })) :
     label(online + '/' + peers.length + ' online', online === peers.length ? c.green : c.yellow);
 
-  const metric = (n, name, color) => line({}, label(String(n), color, true), muted(' ' + name));
+  const metric = (n, name, color) => line({}, label(String(n), color, true), label(' ' + name, colorful ? color : c.muted));
   const showProjects = width >= 61 && (!namesFit || machineWidth <= width - 35);
   const stats = line({ columnGap: width >= 55 ? 3 : 1 },
     !showProjects && width >= 38 && muted('All ·'),
-    metric(totals.open, 'open', c.white),
+    metric(totals.open, 'open', colorful ? c.green : c.white),
     metric(totals.working, width < 50 ? 'active' : 'in progress', c.blue),
     metric(totals.attention, totals.attention === 1 ? 'needs you' : 'need you', c.pink));
   const brand = line({}, label(' /rapid dash ', c.page, true, { backgroundColor: c.accent, italic: true }));
@@ -96,7 +99,7 @@ function Masthead({ peers, totals, width, height }) {
 }
 
 function Sidebar({ state, view, width, height }) {
-  const { c, label, muted, section, projectColor } = useContext(Theme);
+  const { c, label, section, projectColor, colorful, nav } = useContext(Theme);
   const items = [];
   let cursor = 0;
   for (const [i, item] of view.nav.entries()) {
@@ -112,11 +115,11 @@ function Sidebar({ state, view, width, height }) {
     const number = !state.historyReady && i === 7 ? '–' :
       String(item.count) + (!state.historyReady && i === 6 ? '+' : '');
     const key = i < 8 ? i + 1 : i === 8 ? '·' : '●';
-    const color = i > 8 ? projectColor(item.project) : active || focus ? c.accent : c.muted;
+    const color = i > 8 ? projectColor(item.project) : colorful ? nav[i] : active || focus ? c.accent : c.muted;
     items.push(line({ key: i, paddingRight: 1, backgroundColor: focus ? c.selected : active ? c.selected : c.rail },
       label(focus ? '› ' : '  ', c.accent, true), label(key + ' ', color),
-      fluid(label(item.label, focus ? c.white : active ? c.accent : c.ink, active || focus)),
-      label(count(number), active ? c.accent : c.muted)));
+      fluid(label(item.label, focus ? c.white : active ? (colorful ? color : c.accent) : c.ink, active || focus)),
+      label(count(number), colorful && item.count ? color : active ? c.accent : c.muted)));
   }
   // The cleanup shortcut stays visible even when the project list scrolls.
   const storage = state.sidebar && state.nav === 'disk';
@@ -131,29 +134,29 @@ function Sidebar({ state, view, width, height }) {
     borderColor: c.border },
     block({ height: room }, items.slice(start, start + room)),
     line({ paddingRight: 1, backgroundColor: collab ? c.selected : c.band },
-      label(collab ? '› ' : '  ', c.accent), label('i ', c.accent, true),
+      label(collab ? '› ' : '  ', c.accent), label('i ', colorful ? c.aqua : c.accent, true),
       fluid(label('Collab', collab ? c.white : c.ink, collab)),
       rooms.length > 0 && label((attention ? '◆ ' : '') + rooms.length, attention ? c.yellow : c.green)),
     line({ backgroundColor: storage ? c.selected : c.band },
-      label(storage ? '› ' : '  ', c.accent), label('d ', c.accent, true),
+      label(storage ? '› ' : '  ', c.accent), label('d ', colorful ? c.coral : c.accent, true),
       label('Storage & cleanup', storage ? c.white : c.ink, storage)));
 }
 
 function Folder({ row, focus, width }) {
-  const { c, label, muted, projectColor } = useContext(Theme);
+  const { c, label, muted, projectColor, colorful } = useContext(Theme);
   const color = projectColor(row.project);
   const total = row.rows.reduce((n, r) => n + r.total, 0);
   const shipped = row.rows.reduce((n, r) => n + r.shipped, 0);
   return line({ backgroundColor: focus ? c.selected : c.band, paddingRight: 1 },
     label(focus ? '›' : ' ', c.accent), label(row.folded ? '▸ ' : '▾ ', c.muted),
-    label('● ', color), fluid(label(row.project, c.white, true)),
+    label('● ', color), fluid(label(row.project, colorful ? color : c.white, true)),
     muted(row.rows.length + (width >= 55 ? (row.rows.length === 1 ? ' session' : ' sessions') : '')),
     width >= 36 && total > 0 && label('  '),
     width >= 36 && h(Meter, { total, shipped, color, size: width < 50 ? 4 : 7 }));
 }
 
 function SessionRow({ row, focus, width, ageLabel }) {
-  const { c, label, muted, priorityColors } = useContext(Theme);
+  const { c, label, muted, priorityColors, colorful } = useContext(Theme);
   const status = displayStatus(row);
   const compact = width < 45;
   const lead = label(focus ? '›' : ' ', c.accent, true);
@@ -167,7 +170,7 @@ function SessionRow({ row, focus, width, ageLabel }) {
       width >= 36 && h(Status, { status }),
       width >= 36 && muted(compact ? ' ' : '  '),
       fluid(label(row.slug, focus ? c.ink : c.muted)),
-      label(' ' + host, row.stale ? c.yellow : c.muted),
+      label(' ' + host, row.stale ? c.yellow : colorful ? c.aqua : c.muted),
       muted(ageLabel.padStart(compact ? 4 : 6))));
 }
 
@@ -217,7 +220,7 @@ function Empty({ state, peers, filtered }) {
 }
 
 function Browser({ data, width, height, filtered }) {
-  const { c, label, muted } = useContext(Theme);
+  const { c, label, muted, colorful, nav } = useContext(Theme);
   const { view, entries, state, current, peers } = data;
   const gap = height >= 23 ? 1 : 0;
   const body = height - 1 - gap;
@@ -226,7 +229,7 @@ function Browser({ data, width, height, filtered }) {
   useEffect(() => { position.current = top; }, [top]);
   const title = ['Open sessions', 'Needs me', 'Pinned', 'All sessions'][state.view] || views[state.view];
   return block({ width, height },
-    line({ paddingX: 2 }, fluid(label(title, c.white, true), muted('  ' + view.list.length)),
+    line({ paddingX: 2 }, fluid(label(title, colorful ? nav[state.view] : c.white, true), muted('  ' + view.list.length)),
       muted('Sort  '), label(sorts[state.sort], c.ink)),
     gap > 0 && line({}),
     !entries.length && h(Empty, { state, peers, filtered }),
@@ -403,7 +406,7 @@ function Collab({ data, width, height }) {
 }
 
 function Storage({ data, width, height }) {
-  const { c, label, muted } = useContext(Theme);
+  const { c, label, muted, colorful } = useContext(Theme);
   const panel = data.state.disk;
   const peer = data.peers[panel.machine];
   const projects = peer.disk?.projects || [];
@@ -413,7 +416,7 @@ function Storage({ data, width, height }) {
     'Enter previews shipped work idle for 12h+';
   return block({ width, height, paddingX: 2, backgroundColor: c.rail },
     line({}, fluid(label('Storage  /  ' + peer.name, c.white, true)), label(diskLabel(peer), c.accent, true)),
-    line({}, label(help, peer.diskError ? c.yellow : c.muted)),
+    line({}, label(help, peer.diskError ? c.yellow : colorful ? c.violet : '#92969e')),
     ...projects.slice(first, first + count).map((project, i) => {
       const focus = i + first === panel.index;
       return line({ key: project.name, backgroundColor: focus ? c.selected : c.rail },
@@ -456,12 +459,12 @@ function ThemePicker({ state, width, rows }) {
     line({}, muted('─'.repeat(panel-4))),
     themes.slice(top, top+capacity).map(({ id, name, colors }, i) => {
       const focus = top + i === index;
-      const swatches = [colors.page, colors.band, colors.accent, colors.blue, colors.pink];
+      const swatches = [colors.accent, colors.blue, colors.violet, colors.pink, colors.coral, colors.yellow, colors.green];
       return line({ key:id, backgroundColor:focus ? c.selected : c.rail },
         label(focus ? '› ' : '  ', c.accent, true),
         fluid(label(name, focus ? c.accent : c.ink, focus)),
         label(id === state.theme ? '✓ ' : '  ', c.green),
-        ...swatches.map(color => label(panel < 30 ? '█' : '██', color)));
+        ...swatches.map(color => label(panel < 34 ? '█' : '██', color)));
     }));
 }
 
@@ -480,7 +483,7 @@ function MovePrompt({ action, width, height }) {
 }
 
 function Footer({ data, width }) {
-  const { c, label } = useContext(Theme);
+  const { c, label, colorful } = useContext(Theme);
   const { current, state, peers } = data;
   const error = peers.find(s => s.error || s.skipped);
   const props = { paddingX: 1, backgroundColor: c.band };
@@ -540,7 +543,7 @@ function Footer({ data, width }) {
     if (i !== -1) keys.splice(i, 1);
   }
   return line({ ...props, columnGap: gap }, keys.map(([key, name]) =>
-    line({ key }, label(key, c.accent, true), label(' ' + name, c.ink))));
+    line({ key }, label(key, colorful ? ({'↵':c.green, a:c.coral, ':':c.violet, t:c.pink, d:c.yellow, '?':c.aqua, '/':c.blue}[key] || c.accent) : c.accent, true), label(' ' + name, c.ink))));
 }
 
 export function layout(data, columns, rows) {

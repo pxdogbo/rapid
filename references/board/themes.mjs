@@ -1,36 +1,56 @@
 // Accent drives navigation. Success, warning, work and attention have
 // separate roles so a pink or yellow accent never redefines a status.
-const dark = {
-  green:'#68e6a1', yellow:'#f9d879', blue:'#91c4ff', pink:'#ff99bb',
-  muted:'#bcc2cf', ink:'#e5e6e9', white:'#ffffff',
-};
-
-function palette(id, name, page, rail, band, selected, border, accent, overrides = {}) {
-  const c = { ...dark, page, rail, band, selected, border, accent, ...overrides };
-  return { id, name, colors:c };
+// Each family has its own secondary hues, including the project labels,
+// navigation keys, badges, callouts and document headings.
+function palette(id, name, surfaces, text, highlights) {
+  const [page,rail,band,selected,border] = surfaces;
+  const [white,ink,muted] = text;
+  const [accent,blue,violet,pink,coral,yellow,green,aqua] = highlights;
+  return { id, name, colors:{page,rail,band,selected,border,white,ink,muted,
+    accent,blue,violet,pink,coral,yellow,green,aqua} };
 }
 
 export const themes = [
-  palette('rapid', 'Rapid', '#202124', '#26272b', '#303136', '#254237', '#47494f', '#68e6a1',
-    { yellow:'#e2f96b', blue:'#82b9ff', pink:'#ff85b3', muted:'#b0b3bb' }),
-  palette('midnight', 'Midnight', '#101829', '#151f34', '#1d2b45', '#213959', '#405474', '#80baff',
-    { ink:'#dceaff', blue:'#83d9ff', muted:'#a7bbda' }),
-  palette('lavender', 'Lavender', '#211c2c', '#292338', '#352d46', '#423459', '#66547c', '#d2adff',
-    { ink:'#efe7ff', muted:'#c9badd', pink:'#ffa6cc' }),
-  palette('ember', 'Ember', '#231e1c', '#2d2521', '#382e28', '#50301e', '#735444', '#ffad70',
-    { ink:'#f7e9dc', muted:'#d4bdad', yellow:'#ffdf77' }),
-  palette('matcha', 'Matcha', '#1c231c', '#242d24', '#313a2d', '#34452f', '#58694f', '#b9df92',
-    { ink:'#e8f0da', muted:'#bdcdaa', green:'#7ce8af', pink:'#ffa7b5' }),
-  palette('tokyo-night', 'Tokyo Night', '#1a1b26', '#202233', '#282c42', '#373458', '#50577a', '#bb9af7',
-    { ink:'#c0caf5', muted:'#a9b5df', blue:'#89c3ff', green:'#9ece6a', pink:'#ff91b4', yellow:'#ffc47b' }),
-  palette('monochrome', 'Monochrome', '#1b1b1d', '#242426', '#303032', '#414143', '#606064', '#f1f1f2',
-    { ink:'#dedee0', muted:'#bdbdbf', blue:'#d1d1d4', green:'#a6e3bc', yellow:'#f4da91', pink:'#ffadba' }),
-  palette('paper', 'Paper', '#f8f6f0', '#efede6', '#e4e1d8', '#d4dfdc', '#9c9b94', '#263a42',
-    { ink:'#2e353a', white:'#151d21', muted:'#505a60', green:'#11633d', yellow:'#774e00', blue:'#184e88', pink:'#94264b' }),
-  palette('bubblegum', 'Bubblegum', '#291e29', '#332437', '#402c40', '#502e49', '#784760', '#ff9acf',
-    { ink:'#ffe4f2', muted:'#dbb9d1', pink:'#ffaf9e', blue:'#95d8ff' }),
-  palette('ocean', 'Ocean', '#102329', '#142e36', '#1c3942', '#1e424c', '#396672', '#64e3ed',
-    { ink:'#d8f6f8', muted:'#a4cdd2', green:'#82ebb9', blue:'#95c5ff' }),
+  palette('rapid', 'Rapid',
+    ['#202124','#26272b','#303136','#254237','#47494f'],
+    ['#ffffff','#e5e6e9','#b0b3bb'],
+    ['#68e6a1','#82b9ff','#ba9dfc','#ff85b3','#ffa273','#e2f96b','#68e6a1','#64dfed']),
+  palette('midnight', 'Midnight',
+    ['#0f1529','#151e39','#21294c','#263764','#47558a'],
+    ['#fbfbff','#e1e9ff','#aab9dc'],
+    ['#76acff','#72d2ff','#bb9bff','#ff87cc','#ff967d','#ffdc63','#4ce99e','#54f4e3']),
+  palette('lavender', 'Lavender',
+    ['#231c31','#30243e','#3c2b50','#483561','#79599c'],
+    ['#fff8ff','#f0e5ff','#cdbce6'],
+    ['#d3a6ff','#92cbff','#beb4ff','#ff93c2','#ffb18f','#ffe58c','#8ee7aa','#6deade']),
+  palette('ember', 'Ember',
+    ['#251c21','#30212a','#422735','#552a2b','#875052'],
+    ['#fff9ee','#ffe4d1','#dfb9aa'],
+    ['#ff9b48','#70caff','#d898ff','#ff899c','#ffad8b','#ffdc54','#90e77b','#4de3c7']),
+  palette('matcha', 'Matcha',
+    ['#19231f','#213029','#323b2d','#31432d','#667c50'],
+    ['#ffffea','#ecf5d2','#bdcfac'],
+    ['#c5f56a','#8dceff','#d6aafb','#ff91aa','#ffac62','#ffe060','#72eda9','#5ce1d2']),
+  palette('tokyo-night', 'Tokyo Night',
+    ['#191a2b','#20233e','#2a2b49','#363560','#575c9a'],
+    ['#f3edff','#cbd7ff','#abb9e9'],
+    ['#c099ff','#7ebdff','#acacff','#ff80c3','#ff9e64','#ffdc70','#9ece6a','#2af5df']),
+  palette('prism', 'Prism',
+    ['#1b1b20','#242434','#302a48','#303f54','#615780'],
+    ['#ffffff','#f2efff','#c4bed9'],
+    ['#ffda45','#68bcff','#cb98ff','#ff80cc','#ff9071','#fff27b','#5af38f','#33f5ff']),
+  palette('paper', 'Paper',
+    ['#faf7ed','#f0eee3','#e8e4d7','#d7e3ef','#a49a87'],
+    ['#191d30','#31324a','#535b68'],
+    ['#373082','#1356a4','#742cb3','#ac164c','#a03606','#785200','#106139','#03625f']),
+  palette('bubblegum', 'Bubblegum',
+    ['#291c2c','#332139','#432742','#532d4a','#934c79'],
+    ['#fff7fd','#ffe3f2','#e1bcd9'],
+    ['#ff8bdf','#73d6ff','#cda4ff','#ff9aa6','#ffb370','#fff06e','#79edab','#50efdf']),
+  palette('ocean', 'Ocean',
+    ['#0c212d','#112c3c','#173754','#144354','#356b85'],
+    ['#efffff','#d6f7fa','#a8cddf'],
+    ['#48efff','#8cbaff','#beacff','#ff8ebc','#ff9d74','#fce26e','#60efaa','#5bf4ce']),
 ];
 
 function tint(base, color) {
@@ -46,6 +66,9 @@ export function themeTokens(theme) {
     done: c.green, parked: c.yellow, shipped: c.green, dropped: c.muted, empty: c.muted,
     stopped: c.yellow, archived: c.muted,
   };
+  if (theme.id !== 'rapid') Object.assign(statusColors, {
+    queued:c.violet, handoff:c.coral, inbox:c.aqua, parked:c.yellow, stopped:c.coral, archived:c.violet,
+  });
   const badgeColors = Object.fromEntries(Object.entries(statusColors).map(([k,v]) => [k,tint(c.page,v)]));
   if (theme.id === 'rapid') Object.assign(badgeColors, {
     working:'#25374d', queued:'#33353b', 'needs-you':'#4a2b3a', inbox:'#4a2b3a',
@@ -53,13 +76,14 @@ export function themeTokens(theme) {
     handoff:c.band, dropped:c.band, empty:c.band, archived:c.band,
   });
   const projects = theme.id === 'rapid' ? [c.green,'#2b82f6','#ff4281',c.blue,c.pink] :
-    theme.id === 'monochrome' ? [c.white,c.muted,c.ink] : [c.accent,c.blue,c.pink,c.green,c.yellow];
+    [c.coral,c.blue,c.pink,c.green,c.yellow,c.violet,c.aqua];
   function projectColor(project) {
     let hash = 0;
     for (const ch of project) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
     return projects[hash % projects.length];
   }
-  return { c, statusColors, badgeColors, priorityColors:[c.muted,c.pink,c.yellow,c.blue], projectColor };
+  const nav = [c.green,c.pink,c.yellow,c.violet,c.blue,c.coral,c.aqua,c.violet,c.accent];
+  return { c, colorful:theme.id !== 'rapid', nav, statusColors, badgeColors, priorityColors:[c.muted,c.pink,c.yellow,c.blue], projectColor };
 }
 
 export function activeTheme(state) {
