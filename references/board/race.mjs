@@ -66,8 +66,8 @@ function Track({width, height, cars, style, paused, slots}) {
     const x = Math.floor((width-23)/2);
     put(x,first-2,'▶ '+number(running.length)+' ON TRACK',c.green,c.page);
     put(x+14,first-2,'! '+number(pits.filter(car => car.kind[0] === '!').length)+' HELP',c.pink,c.page);
-    put(7,3,'╭'+'─'.repeat(width-16)+'╮',c.border,c.page);
-    put(7,height-4,'╰'+'─'.repeat(width-16)+'╯',c.border,c.page);
+    if (first > 5) put(7,3,'╭'+'─'.repeat(width-16)+'╮',c.border,c.page);
+    if (height > pitRows + 15) put(7,height-4,'╰'+'─'.repeat(width-16)+'╯',c.border,c.page);
   }
   const title = pits.length ? 'PIT LANE' : 'PITS EMPTY';
   put(Math.floor((width-title.length)/2),first,title,c.muted,c.page);
@@ -78,11 +78,11 @@ function Track({width, height, cars, style, paused, slots}) {
     put(x,first+1+Math.floor(i/slots),kind[0]+id+' ',selected ? c.page : color,selected ? color : c.band);
   });
   // A larger side profile makes the selected car readable from across the pane.
-  if (focus && first + pitRows + 5 < height - 4 && width >= 40) {
+  if (focus && roomy) {
     const x = Math.floor(width / 2) - 7;
-    const y = first + pitRows + 3;
+    const y = Math.min(height - 6,first + pitRows + 3);
     const paint = broken ? c.pink : focus.color;
-    if (broken) put(x+11,y-1,'░▒',c.muted,c.page);
+    if (broken) put(x+14,y,'░▒',c.muted,c.page);
     put(x,y,'▄    ▄██▄'+(broken ? '  ╱ !' : '    ▄'),paint,c.page);
     put(x,y+1,'▀███▌'+focus.id+'▐█████▀',paint,c.page);
     put(x,y+2,broken ? '  ◉       ▬' : '  ◉       ◉',c.muted,c.page);
