@@ -47,6 +47,11 @@ Say **“Rapid dash”** in chat, even before you start a session. In Rex,
 the dashboard opens beside your chat in the same tab. Outside Rex it opens
 in a terminal window. You can also run **`rapid dash`** from any folder.
 
+Press **v** in Dash to switch between the list and the racetrack. Working
+sessions with a recorded worktree drive laps. **!** marks a blocker in
+the pits and **◆** marks unread mail. Select a car with **↑ ↓**, press
+**Enter** to read the session, or **b** to pause motion.
+
 Press **t** to preview ten color themes with the arrow keys. **Enter**
 saves the theme on this machine. **Esc** cancels.
 

@@ -95,6 +95,9 @@ export function summary(slug, body, updated, archived = false) {
   const project = repo?.split('/').filter(Boolean).at(-1);
   // A worktree recorded as the repo would otherwise create a project per slug.
   const name = project === slug && repo.includes('/worktrees/') ? repo.split('/').at(-2) : project;
+  // Only expose the last component of a recorded checkout, never its path.
+  const checkout = field(body, 'Worktree')?.replace(/\s+\(.*/, '').replace(/\/+$/, '');
+  const worktree = checkout && /^~?\//.test(checkout) ? cap(checkout.split('/').at(-1), 120) : undefined;
   const room = section(body, 'Collab').match(/^\*\*Room\*\*.*$/m)?.[0];
   const driver = field(body, 'Driver')?.match(/rapid\/([\w-]+)/)?.[1] ||
     room?.match(/(?:driver|lead): rapid\/([\w-]+)/i)?.[1];
@@ -104,7 +107,7 @@ export function summary(slug, body, updated, archived = false) {
     pr: prs?.at(-1)?.number,
   }));
   return {
-    slug, updated, archived, project: name && repo !== 'n/a' ? cap(name, 200) : 'No project',
+    slug, updated, archived, worktree, project: name && repo !== 'n/a' ? cap(name, 200) : 'No project',
     surface: doc.surface, started: doc.started, ended: field(body, 'Ended') && cap(field(body, 'Ended'), 64),
     autoship: doc.autoship, driver,
     handoff: /^pending\b/i.test(field(body, 'Handoff') || ''),

@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.72.0
+version: 1.73.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -757,6 +757,11 @@ in every chat reply during an Invite. Follow the call controls in the guide.
 End a call on the local user's request, including “kick the guest”.
 
 ### Open Rapid Dash from chat
+
+Press **v** in Dash to switch between the list and the racetrack. Working
+sessions with a recorded worktree drive laps. **!** marks a blocker in
+the pits and **◆** marks unread mail. Select a car with **↑ ↓**, press
+**Enter** to read the session, or **b** to pause motion.
 
 Press **t** in Dash to preview color themes with the arrow keys. Enter
 saves on this machine and Esc cancels. If asked to open the picker, use
