@@ -476,3 +476,46 @@ test('inventory counts only linked checkouts with a matching Git registration', 
   }
   assert.deepEqual(inventory(sessions,root,developer).counts,[['shop',1]]);
 });
+
+test('phone tabs switch views, preserve project scope and leave prompts alone', async () => {
+  const { layout } = await import('./view.mjs');
+  const app = createWorkspace(machines,3,{home:'shop',focus:true});
+  const tabs = (width=39) => layout(app.snapshot(),width,24).tabs;
+  assert.deepEqual(tabs().map(([key]) => key),['1','2','5','v','leftArrow']);
+  assert.equal(tabs(69).length,0);
+  for (const columns of [30,39,45,68]) {
+    const lines = stripVTControlCharacters(renderToString(createElement(Dashboard,
+      {data:app.snapshot(),columns,rows:24}),{columns})).split('\n');
+    assert.equal(lines.length,24);
+    assert.match(lines.at(-1),/Open.*Race.*Menu/);
+    assert.ok(lines.every(line => stringWidth(line) <= columns));
+  }
+  app.tap({key:'v'});
+  assert.equal(app.snapshot().state.race,true);
+  app.tap({key:'5'});
+  assert.equal(app.snapshot().state.race,false);
+  assert.equal(app.snapshot().state.view,4);
+  assert.equal(app.snapshot().state.project,'shop');
+  app.tap({key:'leftArrow'});
+  app.tap({nav:1});
+  assert.equal(app.snapshot().state.view,1);
+  app.press('/');
+  assert.equal(tabs().length,0);
+  app.tap({key:'5'});
+  assert.equal(app.snapshot().state.view,1);
+  app.press('escape');
+  app.press('t');
+  assert.equal(tabs().length,0);
+  app.stop();
+});
+
+test('phone pointer reader handles split reports and ignores releases and pasted clicks', async () => {
+  const { pointerReader } = await import('./mobile.mjs');
+  const hits = [];
+  const read = pointerReader((...event) => hits.push(event));
+  read('\x1b[<0;');
+  read('5;24M\x1b[<0;5;24m');
+  read('\x1b[200~\x1b[<0;7;2M');
+  read('\x1b[201~\x1b[<65;9;3M');
+  assert.deepEqual(hits,[[0,4,23],[65,8,2]]);
+});

@@ -1,5 +1,6 @@
-import { createElement, useSyncExternalStore } from 'react';
-import { render, useApp, useInput, usePaste, useWindowSize } from 'ink';
+import { createElement, useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react';
+import { render, useApp, useInput, usePaste, useWindowSize, measureElement } from 'ink';
+import { pointerReader } from './mobile.mjs';
 import { Dashboard, layout } from './view.mjs';
 
 const specialKeys = ['upArrow', 'downArrow', 'leftArrow', 'rightArrow', 'return', 'escape',
@@ -10,6 +11,7 @@ function App({ workspace }) {
   const data = useSyncExternalStore(workspace.subscribe, workspace.snapshot);
   const { columns, rows } = useWindowSize();
   const sizes = layout(data, columns, rows);
+  const targets = useRef(new Map());
   useInput((text, key) => {
     if (key.eventType === 'release') return;
     if (key.ctrl && text === 'd') return exit();
@@ -22,7 +24,37 @@ function App({ workspace }) {
   usePaste(text => {
     if (data.state.searching || data.state.palette) workspace.press('paste', text);
   });
-  return createElement(Dashboard, { data, columns, rows, sizes });
+  const touch = sizes.tabs.length > 0 && process.env.RAPID_NO_MOUSE !== '1';
+  const handlePointer = useEffectEvent((button,x,y) => {
+    if (data !== workspace.snapshot()) return;
+    if (button === 64 || button === 65) {
+      workspace.press(button === 64 ? 'upArrow' : 'downArrow','',sizes.maxScroll);
+      return;
+    }
+    for (const [action,node] of targets.current) {
+      const rect = measureElement(node);
+      if (x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height) {
+        workspace.tap(action,sizes.maxScroll);
+        return;
+      }
+    }
+  });
+  // Ink's readable listener owns stdin. Observe the chunks it reads without
+  // consuming them, and preserve partial reports across background refreshes.
+  useEffect(() => {
+    if (!touch) return;
+    const input = pointerReader(handlePointer);
+    const reset = () => process.stdout.write('\x1b[?1006l\x1b[?1000l');
+    process.stdin.on('data',input);
+    process.once('exit',reset);
+    process.stdout.write('\x1b[?1000h\x1b[?1006h');
+    return () => {
+      process.stdin.off('data',input);
+      process.off('exit',reset);
+      reset();
+    };
+  },[touch]);
+  return createElement(Dashboard, { data, columns, rows, sizes, targets });
 }
 
 export async function run(workspace) {

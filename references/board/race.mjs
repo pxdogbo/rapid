@@ -104,7 +104,7 @@ function Track({width, height, cars, style, paused, slots}) {
   }));
 }
 
-export function Race({data, width, height, style}) {
+export function Race({data, width, height, style, rowTarget}) {
   const {entries, current, state} = data;
   const {c, label, muted} = style;
   const side = width >= 78;
@@ -137,7 +137,7 @@ export function Race({data, width, height, style}) {
         h(Track,{width:w,height:trackHeight,cars,style,slots,paused:state.paused || state.themeIndex !== undefined})),
       h(Box,{width:tower,height:towerHeight,flexDirection:'column'},
         cars.map(({row,id,kind,selected,color}) =>
-          line({key:row.id,backgroundColor:selected ? c.selected : c.rail},
+          line({key:row.id,ref:rowTarget?.(row.id),backgroundColor:selected ? c.selected : c.rail},
             label(selected ? '›' : ' ',c.white),label(id+' ',color,true),
             fill(label(row.worktree || row.slug,selected ? c.white : c.ink,selected)),
             row.unread && kind[0] !== '◆' ? label('◆',c.yellow) : null,

@@ -577,9 +577,38 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     publish(false);
   }
 
+  // The pointer can navigate and read. Never forward a tap into a prompt.
+  function tap(action, maxScroll) {
+    if (state.move || state.themeIndex !== undefined || state.palette || state.searching ||
+        state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm) return;
+    if (state.disk || state.collab || state.help) {
+      if (['escape','upArrow','downArrow','tab'].includes(action.key)) press(action.key,'',maxScroll);
+      return;
+    }
+    if (action.delta && !state.sidebar && !state.expanded) {
+      state.index = Math.max(0,state.index + action.delta);
+      return publish(false);
+    }
+    if (action.entry !== undefined) {
+      if (state.sidebar || state.expanded) return;
+      const i = frame.entries.findIndex(item => item.id === action.entry);
+      if (i < 0) return;
+      state.index = i;
+      publish(false);
+      return press('return');
+    }
+    if (action.nav !== undefined) {
+      if (!state.sidebar || state.expanded) return;
+      state.nav = action.nav;
+      return press('return');
+    }
+    if (state.race && !state.expanded && !state.sidebar && ['1','2','5'].includes(action.key)) state.race = false;
+    return press(action.key,'',maxScroll);
+  }
+
   publish();
   return {
-    start, stop, reload, press, navigate,
+    start, stop, reload, press, tap, navigate,
     snapshot: () => frame,
     subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify); },
   };

@@ -5,6 +5,7 @@ import wrap from 'wrap-ansi';
 import { overview, pages, sectionLines } from './session-view.mjs';
 import { queue, sorts, states, views } from './model.mjs';
 import { age, clean, displayStatus, machineStatus, plain } from './format.mjs';
+import { mobileTabs } from './mobile.mjs';
 import { Race } from './race.mjs';
 import { priorities } from './workspace.mjs';
 
@@ -76,7 +77,29 @@ function Machine({ peer }) {
     label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : colorful ? c.violet : '#92969e'));
 }
 
-function Masthead({ peers, totals, width, height }) {
+function hit(targets,action) {
+  if (!targets) return undefined;
+  return node => {
+    if (node) targets.current.set(action,node);
+    else targets.current.delete(action);
+  };
+}
+
+function TabBar({tabs,width,targets}) {
+  const {c,label} = useContext(Theme);
+  return h(Box,{height:3,flexShrink:0,backgroundColor:c.rail},
+    tabs.map(([key,hint,title,color,selected],i) => {
+      const size = Math.floor((i+1)*width/tabs.length)-Math.floor(i*width/tabs.length);
+      const ink = c[color];
+      return block({key,width:size,height:3,alignItems:'center',ref:hit(targets,{key}),
+        backgroundColor:selected ? c.selected : c.rail},
+        label(selected ? '━'.repeat(size-2) : '─'.repeat(size),selected ? ink : c.border),
+        label(hint,ink,true),
+        label(title,selected ? c.white : c.ink,!!selected));
+    }));
+}
+
+function Masthead({ peers, totals, width, height, targets, paging, message, step }) {
   const { c, label, muted, colorful } = useContext(Theme);
   const machineWidth = peers.reduce((n, s) => n + stringWidth(s.name) + stringWidth(diskLabel(s, true)) + 4, 0);
   const roomy = width >= 100 && height >= 3 && machineWidth <= width - 78;
@@ -87,6 +110,17 @@ function Masthead({ peers, totals, width, height }) {
 
   const metric = (n, name, color) => line({}, label(String(n), color, true), label(' ' + name, colorful ? color : c.muted));
   const showProjects = width >= 61 && (!namesFit || machineWidth <= width - 35);
+  if (message) return block({height,backgroundColor:c.rail,paddingX:1},
+    line({},label(' /rapid dash ',c.page,true,{backgroundColor:c.accent,italic:true})),
+    line({},label(message,c.yellow)));
+  if (paging) {
+    return block({height,backgroundColor:c.rail,paddingX:1},
+      line({},label(' /rapid dash ',c.page,true,{backgroundColor:c.accent,italic:true}),
+        fluid(),label(online+'/'+peers.length+' online',online === peers.length ? c.green : c.yellow)),
+      line({},fluid(label(totals.projects+(totals.projects === 1 ? ' project' : ' projects'),c.muted)),
+        line({ref:hit(targets,{delta:-step})},label('  ↑ Prev ',c.aqua,true)),
+        line({ref:hit(targets,{delta:step})},label(' Next ↓ ',c.aqua,true))));
+  }
   const stats = line({ columnGap: width >= 55 ? 3 : 1 },
     !showProjects && width >= 38 && muted('All ·'),
     metric(totals.open, 'open', colorful ? c.green : c.white),
@@ -99,7 +133,7 @@ function Masthead({ peers, totals, width, height }) {
     !roomy && height > 1 && stats);
 }
 
-function Sidebar({ state, view, width, height }) {
+function Sidebar({ state, view, width, height, targets }) {
   const { c, label, section, projectColor, colorful, nav } = useContext(Theme);
   const items = [];
   let cursor = 0;
@@ -125,7 +159,7 @@ function Sidebar({ state, view, width, height }) {
     const key = i < 8 ? i + 1 : i === 8 ? '·' : '●';
     const color = i > 8 ? projectColor(item.project) : colorful ? nav[i] : active || focus ? c.accent : c.muted;
     const trees = view.pending ? '–' : (view.stale ? '~' : '') + String(item.trees);
-    items.push(line({ key: i, paddingRight: 1, backgroundColor: focus ? c.selected : active ? c.selected : c.rail },
+    items.push(line({ key: i, ref:hit(targets,{nav:i}), paddingRight: 1, backgroundColor: focus ? c.selected : active ? c.selected : c.rail },
       label(focus ? '› ' : '  ', c.accent, true), label(key + ' ', color),
       fluid(label(item.label, focus ? c.white : active ? (colorful ? color : c.accent) : c.ink, active || focus)),
       i < 8 ? label(count(number), colorful && item.count ? color : active ? c.accent : c.muted) :
@@ -144,11 +178,11 @@ function Sidebar({ state, view, width, height }) {
     borderStyle: 'single', borderTop: false, borderLeft: false, borderBottom: false, borderRight: true,
     borderColor: c.border },
     block({ height: room }, items.slice(start, start + room)),
-    line({ paddingRight: 1, backgroundColor: collab ? c.selected : c.band },
+    line({ref:hit(targets,{nav:'collab'}), paddingRight: 1, backgroundColor: collab ? c.selected : c.band },
       label(collab ? '› ' : '  ', c.accent), label('i ', colorful ? c.aqua : c.accent, true),
       fluid(label('Collab', collab ? c.white : c.ink, collab)),
       rooms.length > 0 && label((attention ? '◆ ' : '') + rooms.length, attention ? c.yellow : c.green)),
-    line({ backgroundColor: storage ? c.selected : c.band },
+    line({ref:hit(targets,{nav:'disk'}), backgroundColor: storage ? c.selected : c.band },
       label(storage ? '› ' : '  ', c.accent), label('d ', colorful ? c.coral : c.accent, true),
       label('Storage & cleanup', storage ? c.white : c.ink, storage)));
 }
@@ -230,7 +264,7 @@ function Empty({ state, peers, filtered }) {
   return block({ paddingX: 2, paddingTop: 1 }, label(title, c.accent, true), h(Text, { color: c.muted }, hint));
 }
 
-function Browser({ data, width, height, filtered }) {
+function Browser({ data, width, height, filtered, targets }) {
   const { c, label, muted, colorful, nav } = useContext(Theme);
   const { view, entries, state, current, peers } = data;
   const gap = height >= 23 ? 1 : 0;
@@ -241,13 +275,13 @@ function Browser({ data, width, height, filtered }) {
   const title = ['Open sessions', 'Needs me', 'Pinned', 'All sessions'][state.view] || views[state.view];
   return block({ width, height },
     line({ paddingX: 2 }, fluid(label(title, colorful ? nav[state.view] : c.white, true), muted('  ' + view.list.length)),
-      muted('Sort  '), label(sorts[state.sort], c.ink)),
+      line({ref:hit(targets,{key:'s'})}, width >= 40 && muted('Sort  '), label(sorts[state.sort], c.ink))),
     gap > 0 && line({}),
     !entries.length && h(Empty, { state, peers, filtered }),
     items.map(({ row, y, size }, i) => {
       const prev = items[i - 1];
       const marginTop = y - (prev ? prev.y + prev.size : top);
-      return block({ key: row.id, marginTop, height: size, flexShrink: 0 },
+      return block({ key: row.id, ref:hit(targets,{entry:row.id}), marginTop, height: size, flexShrink: 0 },
         h(row.folder ? ProjectFolder : Session, { row, width, ageLabel: row.folder ? '' : age(row.updated), focus: !state.sidebar && current?.id === row.id }));
     }));
 }
@@ -294,6 +328,7 @@ export function documentLines(data, width, limit = Infinity) {
     add('');
     add('Keyboard', c.accent, true);
     for (const [key, description] of [
+      ['Phone', 'Tap tabs and sessions where supported. Use the displayed keys anywhere.'],
       ['v', 'Racetrack / list · b pauses motion · Enter opens session'],
       ['t', 'Preview color themes · Enter saves · Esc cancels'],
       [':  Ctrl+K', 'Find an action or jump to a project'],
@@ -563,20 +598,24 @@ function Footer({ data, width }) {
 export function layout(data, columns, rows) {
   const width = Math.max(1, columns);
   const { state, current } = data;
-  const header = rows < 15 ? 1 : rows < 22 || width < 50 ? 2 : width >= 100 ? 3 : 4;
+  const tabs = width >= 30 && width < 69 && rows >= 14 ? mobileTabs(state,data.view,width) : [];
+  const paging = tabs.length > 0 && !state.sidebar && !state.expanded && !state.disk && !state.collab && !state.help;
+  const header = tabs.length ? 2 : rows < 15 ? 1 : rows < 22 || width < 50 ? 2 : width >= 100 ? 3 : 4;
   const filter = [state.project, state.host, states[state.filter]?.[0], state.query && '/' + state.query].filter(Boolean).join('  ·  ');
   const bar = !state.collab && !state.disk && !state.palette && !state.expanded && !state.help && !!(filter || state.searching);
   const reading = !state.move && state.expanded && state.document && !state.help;
-  const height = rows - header - 1 - (reading ? 2 : 0) - Number(bar) - (rows >= 30 ? 2 : 0);
+  const gap = rows >= 30 && !tabs.length;
+  const height = rows - header - (tabs.length ? 3 : 1) - (reading ? 2 : 0) - Number(bar) - (gap ? 2 : 0);
   const drawer = state.sidebar && (state.race || width < 69 || height < 10);
   const left = drawer ? width : width < 69 ? 0 : width >= 80 ? 32 : 26;
   const right = !state.race && !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
   const lines = state.disk || state.expanded || state.help ? documentLines(data, width) : right ? documentLines(data, right, height) : [];
-  return { width, height, header, filter, bar, drawer, left, right, lines, maxScroll: Math.max(0, lines.length - height) };
+  return { width, height, header, filter, bar, drawer, left, right, lines, tabs, gap, paging, maxScroll: Math.max(0, lines.length - height) };
 }
 
-export function Dashboard({ data, columns, rows, sizes = layout(data, columns, rows) }) {
-  const { width, height, header, filter, bar, drawer, left, right, lines } = sizes;
+export function Dashboard({ data, columns, rows, targets, sizes = layout(data, columns, rows) }) {
+  const { width, height, header, filter, bar, drawer, left, right, lines, tabs, gap, paging } = sizes;
+  if (!tabs.length) targets = undefined;
   const { view, peers, state } = data;
   const style = styles.get(activeTheme(state));
   const { c, label, muted } = style;
@@ -587,18 +626,21 @@ export function Dashboard({ data, columns, rows, sizes = layout(data, columns, r
     h(Document, { lines, scroll: state.scroll, width, height }) : h(Storage, { data, width, height })) :
     state.palette ? h(Palette, { data, width, height }) :
     state.help || state.expanded ? h(Document, { lines, scroll: state.scroll, width, height }) :
-    state.race && !drawer ? h(Race, { data, width, height, style }) :
+    state.race && !drawer ? h(Race, { data, width, height, style, rowTarget:id => hit(targets,{entry:id}) }) :
     h(Box, { width, height, flexShrink: 0 },
-      left > 0 && h(Sidebar, { state, view, width: left, height }),
-      !drawer && h(Browser, { data, width: width - left - right, height, filtered: bar }),
+      left > 0 && h(Sidebar, { state, view, width: left, height, targets }),
+      !drawer && h(Browser, { data, width: width - left - right, height, filtered: bar, targets }),
       right > 0 && h(Document, { lines, scroll: 0, width: right, height }));
   return h(Theme.Provider, {value:style}, block({ width, height: rows, backgroundColor: c.page },
-    h(Masthead, { peers, totals: view.totals, width, height: header }),
+    h(Masthead, { peers, totals: view.totals, width, height: header, targets, paging,
+      step:Math.max(1,Math.floor((height-2)/(state.race ? 2 : 3))),
+      message:tabs.length && (state.notice || state.confirmation) }),
     bar && line({ paddingX: 1, backgroundColor: c.selected },
       fluid(label(state.searching ? '/ ' + state.query + '▏' : filter, c.accent, true,
-        { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching && muted(state.project ? ' g All projects' : ' Esc clear')),
-    rows >= 30 && line({}),
+        { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching &&
+        line({ref:hit(targets,{key:state.project ? 'g' : 'escape'})},muted(state.project ? ' g All projects' : ' Esc clear'))),
+    gap && line({}),
     !state.move && state.expanded && state.document && !state.help && h(SessionHeader, {data, width}),
-    body, rows >= 30 && line({}), h(Footer, { data, width }),
+    body, gap && line({}), tabs.length ? h(TabBar,{tabs,width,targets}) : h(Footer, { data, width }),
     state.themeIndex !== undefined && h(ThemePicker, {state, width, rows})));
 }
