@@ -353,3 +353,52 @@ test('archive and restore preserve notes, reject stale revisions and refuse coll
   moveDocument(dir,archived);
   assert.equal(fs.readFileSync(path,'utf8'),doc);
 });
+
+test('theme preview is reversible, scoped to the viewer and persisted only on Enter', async t => {
+  const { activeTheme, themes } = await import('./themes.mjs');
+  const fs = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'dash-themes-'));
+  const previous = process.env.RAPID_HOME;
+  process.env.RAPID_HOME = dir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.RAPID_HOME;
+    else process.env.RAPID_HOME = previous;
+    fs.rmSync(dir, {recursive:true, force:true});
+  });
+  const app = createWorkspace(machines);
+  const selected = app.snapshot().current.id;
+  const theme = () => activeTheme(app.snapshot().state).id;
+  assert.equal(theme(), 'rapid');
+  app.press('t');
+  app.press('upArrow');
+  assert.equal(theme(), 'ocean');
+  assert.equal(app.navigate({home:'other',focus:true}),false);
+  app.press('escape');
+  assert.equal(theme(), 'rapid');
+  assert.equal(fs.existsSync(join(dir,'board-theme.json')),false);
+  app.press('T');
+  for (const palette of themes) {
+    assert.equal(theme(), palette.id);
+    for (const [columns,rows] of [[35,12],[80,40]]) {
+      const text = stripVTControlCharacters(renderToString(createElement(Dashboard,
+        {data:app.snapshot(), columns, rows}), {columns}));
+      assert.ok(text.includes('Color theme'));
+      assert.ok(text.includes(palette.name));
+      assert.equal(text.split('\n').length, rows);
+    }
+    app.press('downArrow');
+  }
+  app.press('rightArrow');
+  app.press('return');
+  assert.equal(app.snapshot().current.id, selected);
+  assert.equal(createWorkspace([]).snapshot().state.theme,'midnight');
+  app.press('/');
+  app.press('t','t');
+  assert.equal(app.snapshot().state.query,'t');
+  assert.equal(app.snapshot().state.themeIndex,undefined);
+  fs.writeFileSync(join(dir,'board-theme.json'),'["unknown"]');
+  assert.equal(createWorkspace([]).snapshot().state.theme,'rapid');
+  app.stop();
+});
