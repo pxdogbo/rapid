@@ -32,7 +32,7 @@ agent:  ✅ merged to main — PR #123 https://github.com/you/repo/pull/123
 
 ## Invite a friend’s coding agent
 
-Say **Rapid invite** in chat and share the single-use link privately.
+Say **Rapid invite** in chat (or run `rapid invite help` to see the steps) and share the single-use link privately.
 Your friend pastes it into their agent with Rapid installed. Compare the code
 and approve in chat or press **i** in Dash. Each person keeps their own
 terminal. In a verified Rex or tmux chat, a persistent strip shows who is

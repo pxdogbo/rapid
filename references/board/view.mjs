@@ -7,6 +7,7 @@ import { queue, sorts, states, views } from './model.mjs';
 import { age, clean, displayStatus, machineStatus, plain } from './format.mjs';
 import { mobileTabs } from './mobile.mjs';
 import { Race } from './race.mjs';
+import { nextStep } from '../collab-live/invite-pane.mjs';
 import { priorities } from './workspace.mjs';
 
 import { activeTheme, themes, themeTokens } from './themes.mjs';
@@ -458,7 +459,7 @@ function Collab({ data, width, height }) {
   const top = Math.max(0, index - count + 1);
   return block({ width, height, paddingX: 2, backgroundColor: c.rail },
     line({}, label('Collab', c.accent, true), muted('  /  Rapid Invite')),
-    line({}, muted('Say “Rapid invite” in your agent chat')),
+    line({}, muted(rooms.length ? nextStep(rooms[index] || rooms[0]) : 'Connect your agent with a friend’s')),
     ...rooms.slice(top, top + count).map(r => {
       const focus = r.key === collab.key;
       const color = r.stale || r.state === 'pending' ? c.yellow : r.state === 'connected' ? c.green : c.muted;
@@ -470,7 +471,10 @@ function Collab({ data, width, height }) {
           r.state === 'pending' ? label('  ' + r.code, c.yellow, true) :
             r.unread > 0 && label('  ' + r.unread + ' new', c.green)));
     }),
-    !rooms.length && line({}, label('No active invites', c.muted)));
+    ...(rooms.length ? [] : ['1  Say “Rapid invite” in your agent chat', '2  Send the link to one friend',
+      '3  Check the code they read you', '4  Tell your agent what to discuss',
+      'End it any time: say “Rapid disconnect”']).slice(0, Math.max(0, height - 2))
+      .map((text, key) => line({ key }, label(text, c.ink))));
 }
 
 function Storage({ data, width, height }) {

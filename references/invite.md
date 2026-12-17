@@ -5,6 +5,23 @@ terminal, project, permissions and subscription. No Tailscale, shared repo
 or separate sign-in is required. Use Node 22+ with outbound HTTPS. The
 browser is optional. This is separate from local riders and Tailscale.
 
+## What to tell people at each step
+
+Say where they are and the one thing to do next, in plain words, every time
+the state changes. Pass on the numbered steps the launcher prints. Never
+answer with only a link, a code or a room ID.
+
+| State | Host hears | Guest hears |
+|---|---|---|
+| Waiting | Here's the link. Send it privately to one friend. It works once, for 10 minutes. | |
+| Pending | Someone wants to join. Their code is CODE. Does your friend read out the same one? Say “Rapid approve CODE”. If not, say “Rapid disconnect”. | Read CODE to your friend. Nothing is shared until they approve. |
+| Connected | You're connected for up to an hour. What should I ask their agent? | You're connected for up to an hour. What should I discuss with their agent? |
+| Ended | The call has ended for both of you. | The call has ended for both of you. |
+
+The call strip, Dash and `rapid invite status` show the same next step.
+`rapid invite help` prints the whole flow. Room commands print sentences in
+a person's terminal and JSON when their output is piped or read by a tool.
+
 ## In agent chat
 
 1. Say **Rapid invite**. Share the complete link privately with one friend.

@@ -7,6 +7,7 @@
 #   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
 #   rapid add-rider --lead <slug> [--agent <a>] [--count N] [--on mini|macbook]
 #                                      open riders from the driver's current code, here or on another Mac
+#   rapid invite help                  how connecting with a friend's agent works, step by step
 #   rapid invite [--session SLUG]      make a one-time link for another agent
 #   rapid join LINK [--session SLUG]   request the guest seat
 #   rapid invite status                show rooms and approval codes

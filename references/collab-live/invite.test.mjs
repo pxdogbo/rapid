@@ -67,3 +67,16 @@ test('each seat sees the other role and its own end control at narrow widths', (
     assert.ok(barLayout(row,40,true).first.includes('Y End'));
   }
 });
+
+import { nextStep } from './invite-pane.mjs';
+test('the strip always shows the whole next step, even when narrow', () => {
+  const base = { expires:Date.now()/1000+600, key:'deadbeef', code:'1234abcd', unread:0 };
+  for (const [role,state] of [['host','waiting'],['host','pending'],['guest','pending'],['host','connected'],['guest','connected']]) {
+    const row = { ...base, role, state };
+    for (const width of [50,80,140]) {
+      const { second } = barLayout(row,width);
+      assert.ok(second.includes(nextStep(row)), role + ' ' + state + ' ' + width);
+    }
+  }
+  assert.ok(barLayout({ ...base, role:'host', state:'pending' },140).second.includes('Rapid disconnect ends it'));
+});
