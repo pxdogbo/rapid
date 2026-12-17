@@ -52,7 +52,9 @@ a session in terminals that forward mouse events, or use the displayed
 keys. **← Menu** opens project navigation and the other views.
 
 The Dash sidebar shows **Open** sessions and live linked Git worktrees
-(**Trees**) per project across all machines. These totals stay the same
+(**Trees**) per project across all machines. **Pkgs** shows the age of
+the latest committed package record. Highlight a project in the sidebar
+for the exact local date and time. These totals stay the same
 when you change tabs or filters. Press **r** to refresh.
 
 Press **v** in Dash to switch between the list and the racetrack. Working

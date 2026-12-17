@@ -135,33 +135,40 @@ function writePreference(name, values) {
 
 // Keep inventory independent of slow disk usage scans and tab navigation.
 const inventoryReader = readFileSync(new URL('./worktrees.mjs', import.meta.url), 'utf8') +
-  '\n' + reader +
-  "\nconsole.log(JSON.stringify(inventory(sessionsDir(), expand(readConfig().worktreesRoot || '~/worktrees'))));";
-export function scanWorktrees(source, signal) {
+  '\n' + reader + '\n' +
+  readFileSync(new URL('./packages.mjs', import.meta.url), 'utf8');
+export function scanWorktrees(source, signal, includePackages = true) {
   return new Promise(resolve => {
     const child = execFile(source.local ? process.execPath : 'ssh',
       source.local ? ['--input-type=module','-'] : sshArgs(source.name),
       {timeout:15000, signal}, (error,stdout) => {
         try {
           if (error) throw error;
-          const {projects,counts} = JSON.parse(stdout.trim().split('\n').at(-1));
+          const {projects,counts,packages} = JSON.parse(stdout.trim().split('\n').at(-1));
           if (!Array.isArray(projects) || !projects.every(name => typeof name === 'string') ||
               !Array.isArray(counts) || !counts.every(pair => Array.isArray(pair) &&
                 typeof pair[0] === 'string' && Number.isSafeInteger(pair[1]) && pair[1] >= 0)) throw new Error();
+          if (includePackages && (!Array.isArray(packages) || !packages.every(pair => Array.isArray(pair) &&
+              typeof pair[0] === 'string' && Number.isSafeInteger(pair[1]) && pair[1] > 0 && pair[1] <= 8640000000000000))) throw new Error();
           // Retain the tab cache when a periodic scan finds no changes.
           const previous = source.inventory;
-          if (!previous || previous.projects.length !== projects.length ||
+          const changed = includePackages && (!previous?.packages || previous.packages.size !== packages.length ||
+            packages.some(([name,time]) => previous.packages.get(name) !== time));
+          if (changed || !previous || previous.projects.length !== projects.length ||
               projects.some((name,i) => previous.projects[i] !== name) ||
               previous.counts.size !== counts.length ||
               counts.some(([name,n]) => previous.counts.get(name) !== n)) {
-            source.inventory = {projects, counts:new Map(counts)};
+            source.inventory = {projects, counts:new Map(counts),
+              packages:includePackages ? new Map(packages) : previous?.packages};
           }
           source.inventoryError = false;
         } catch { source.inventoryError = true; }
         resolve();
       });
     child.stdin.on('error', () => {});
-    child.stdin.end(inventoryReader);
+    const lookup = includePackages ? 'packageTime' : 'undefined';
+    child.stdin.end(inventoryReader +
+      "\nconsole.log(JSON.stringify(inventory(sessionsDir(), expand(readConfig().worktreesRoot || '~/worktrees'), undefined, " + lookup + ")));");
   });
 }
 

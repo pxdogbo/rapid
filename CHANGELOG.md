@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.76.0 — 2026-12-17
+
+- Show the latest committed package change beside each Dash project. Highlight a project for its date and time.
+
 ## 1.75.0 — 2026-12-16
 
 - Add bottom tabs and session reader controls in narrow terminals. Tap tabs, projects and sessions in supported terminals or use their keyboard shortcuts.

@@ -216,11 +216,11 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     if (targets.some(s => s.busy && !s.updated)) publish();
     await pending;
   }
-  function countWorktrees() {
+  function countWorktrees(includePackages = true) {
     for (const machine of machines) {
       if (machine.counting) continue;
       machine.counting = true;
-      void scanWorktrees(machine, controller.signal).finally(() => {
+      void scanWorktrees(machine, controller.signal, includePackages || !machine.inventory?.packages).finally(() => {
         machine.counting = false;
         publish();
       });
@@ -321,7 +321,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     }, 350);
     timer = setInterval(() => {
       reload(++tick % 5 === 0, tick % 20 === 0);
-      if (tick % 10 === 0) countWorktrees();
+      if (tick % 10 === 0) countWorktrees(tick % 100 === 0);
       if (tick % 100 === 0) measureDisk();
     }, 3000);
   }

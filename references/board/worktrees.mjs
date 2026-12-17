@@ -1,5 +1,5 @@
-// Run in a separate process on the owning machine. Only names and counts
-// cross SSH. Never invoke Git, run hooks, prune metadata or follow a branch.
+// Run in a separate process on the owning machine. Only project names, counts and package timestamps
+// cross SSH. Never run hooks, prune metadata or switch branches.
 import { closeSync, lstatSync, openSync, readSync, readdirSync as directoryEntries, realpathSync } from 'node:fs';
 import { homedir as userHome } from 'node:os';
 import { basename, dirname, join as pathJoin, resolve, isAbsolute } from 'node:path';
@@ -25,7 +25,7 @@ function header(path) {
   }, '');
 }
 
-export function inventory(sessions, root, developer = pathJoin(userHome(),'Developer')) {
+export function inventory(sessions, root, developer = pathJoin(userHome(),'Developer'), readPackages) {
   if (!isAbsolute(root) || resolve(root) === '/' || resolve(root) === userHome()) throw new Error('Invalid worktree root');
   root = resolve(root);
   const projects = new Set();
@@ -81,5 +81,16 @@ export function inventory(sessions, root, developer = pathJoin(userHome(),'Devel
       if (target.startsWith(root+'/')) projects.add(name);
     }
   }
-  return {projects:[...projects], counts:[...checkouts]};
+  const result = {projects:[...projects], counts:[...checkouts]};
+  if (readPackages) {
+    const deadline = Date.now() + 4500;
+    const times = new Map();
+    for (const [git,name] of repos) {
+      if (!projects.has(name) || basename(git) !== '.git') continue;
+      const updated = readPackages(git,deadline);
+      if (updated > (times.get(name) || 0)) times.set(name,updated);
+    }
+    result.packages = [...times];
+  }
+  return result;
 }

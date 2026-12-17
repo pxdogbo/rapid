@@ -102,11 +102,17 @@ export function visible(rows, state, machines = []) {
   totals.projects = projects.size;
   if (state.project && !projects.has(state.project)) projects.set(state.project, 0);
   const folders = [...projects].sort(([a], [b]) => a.localeCompare(b));
-  const projectRows = folders.map(([project,count]) => ({label:project, project, count, trees:trees(project)}));
+  const packageTimes = new Map();
+  for (const host of machines) {
+    for (const [name,time] of host.inventory?.packages || []) {
+      if (time > (packageTimes.get(name) || 0)) packageTimes.set(name,time);
+    }
+  }
+  const projectRows = folders.map(([project,count]) => ({label:project, project, count, trees:trees(project), packageTime:packageTimes.get(project)}));
   const nav = [...views.map((label, view) => ({ label, view, count: counts[view] })),
     { label: 'All projects', project: '', count: totals.open, trees:projectRows.reduce((n,item) => n + item.trees,0) },
     ...projectRows];
-  return { list, counts, totals, folders, nav, pending, stale };
+  return { list, counts, totals, folders, nav, pending, stale, packageTimes };
 }
 
 // Keep the flat list intact for CLI consumers. Only the interactive view
