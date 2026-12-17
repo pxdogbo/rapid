@@ -107,7 +107,14 @@ function Sidebar({ state, view, width, height }) {
     if (i === 0 || i === 4 || i === 8) {
       if (i && height >= view.nav.length + 5) items.push(line({ key: 'gap' + i }));
       if (i && height >= 36) items.push(line({ key: 'space' + i }));
-      items.push(section(i === 0 ? (state.project || state.query || state.host || state.filter ? 'Filtered sessions' : 'Workspace') : i === 4 ? 'Status' : 'Projects', 'section' + i));
+      if (i === 8) {
+        items.push(line({key:'section8',paddingLeft:2,paddingRight:1},
+          fluid(label('Projects', colorful ? c.violet : c.muted, true)),
+          label('Open',c.green,true),label(' Trees',c.aqua,true)));
+      } else {
+        const filtered = state.project || state.query || state.host || state.filter;
+        items.push(section(i === 4 ? 'Status' : filtered ? 'Filtered sessions' : 'Workspace','section'+i));
+      }
       if (height >= 30) items.push(line({ key: 'after' + i }));
     }
     const focus = state.sidebar && state.nav === i;
@@ -117,10 +124,13 @@ function Sidebar({ state, view, width, height }) {
       String(item.count) + (!state.historyReady && i === 6 ? '+' : '');
     const key = i < 8 ? i + 1 : i === 8 ? '·' : '●';
     const color = i > 8 ? projectColor(item.project) : colorful ? nav[i] : active || focus ? c.accent : c.muted;
+    const trees = view.pending ? '–' : (view.stale ? '~' : '') + String(item.trees);
     items.push(line({ key: i, paddingRight: 1, backgroundColor: focus ? c.selected : active ? c.selected : c.rail },
       label(focus ? '› ' : '  ', c.accent, true), label(key + ' ', color),
       fluid(label(item.label, focus ? c.white : active ? (colorful ? color : c.accent) : c.ink, active || focus)),
-      label(count(number), colorful && item.count ? color : active ? c.accent : c.muted)));
+      i < 8 ? label(count(number), colorful && item.count ? color : active ? c.accent : c.muted) :
+        label(number.padStart(4),item.count ? c.green : c.muted,active),
+      i >= 8 && label(trees.padStart(6),view.stale ? c.yellow : item.trees ? c.aqua : c.muted,active)));
   }
   // The cleanup shortcut stays visible even when the project list scrolls.
   const storage = state.sidebar && state.nav === 'disk';
@@ -295,7 +305,8 @@ export function documentLines(data, width, limit = Infinity) {
       ['1 2 3 4', 'Open / Needs me / Pinned / All'],
       ['5 6 7 8', 'In progress / Stopped / History / Archived'],
       ['Tab', 'Next view'],
-      ['Header', 'All projects and machines. Sidebar counts follow filters.'],
+      ['Projects', 'Open sessions and linked worktrees across machines. Filters affect only tabs and the list.'],
+      ['Trees', 'Excludes main checkouts and stale registrations. – unavailable · ~ last known · r refresh'],
       ['g', 'Switch between this project and all projects'],
       ['z', 'Fold or expand all projects'],
       ['/', 'Search notes, projects, machines and PRs'],
@@ -558,7 +569,7 @@ export function layout(data, columns, rows) {
   const reading = !state.move && state.expanded && state.document && !state.help;
   const height = rows - header - 1 - (reading ? 2 : 0) - Number(bar) - (rows >= 30 ? 2 : 0);
   const drawer = state.sidebar && (state.race || width < 69 || height < 10);
-  const left = drawer ? width : width < 69 ? 0 : width >= 100 ? 26 : 22;
+  const left = drawer ? width : width < 69 ? 0 : width >= 80 ? 32 : 26;
   const right = !state.race && !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
   const lines = state.disk || state.expanded || state.help ? documentLines(data, width) : right ? documentLines(data, right, height) : [];
   return { width, height, header, filter, bar, drawer, left, right, lines, maxScroll: Math.max(0, lines.length - height) };

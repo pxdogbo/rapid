@@ -133,6 +133,38 @@ function writePreference(name, values) {
   renameSync(tmp, file);
 }
 
+// Keep inventory independent of slow disk usage scans and tab navigation.
+const inventoryReader = readFileSync(new URL('./worktrees.mjs', import.meta.url), 'utf8') +
+  '\n' + reader +
+  "\nconsole.log(JSON.stringify(inventory(sessionsDir(), expand(readConfig().worktreesRoot || '~/worktrees'))));";
+export function scanWorktrees(source, signal) {
+  return new Promise(resolve => {
+    const child = execFile(source.local ? process.execPath : 'ssh',
+      source.local ? ['--input-type=module','-'] : sshArgs(source.name),
+      {timeout:15000, signal}, (error,stdout) => {
+        try {
+          if (error) throw error;
+          const {projects,counts} = JSON.parse(stdout.trim().split('\n').at(-1));
+          if (!Array.isArray(projects) || !projects.every(name => typeof name === 'string') ||
+              !Array.isArray(counts) || !counts.every(pair => Array.isArray(pair) &&
+                typeof pair[0] === 'string' && Number.isSafeInteger(pair[1]) && pair[1] >= 0)) throw new Error();
+          // Retain the tab cache when a periodic scan finds no changes.
+          const previous = source.inventory;
+          if (!previous || previous.projects.length !== projects.length ||
+              projects.some((name,i) => previous.projects[i] !== name) ||
+              previous.counts.size !== counts.length ||
+              counts.some(([name,n]) => previous.counts.get(name) !== n)) {
+            source.inventory = {projects, counts:new Map(counts)};
+          }
+          source.inventoryError = false;
+        } catch { source.inventoryError = true; }
+        resolve();
+      });
+    child.stdin.on('error', () => {});
+    child.stdin.end(inventoryReader);
+  });
+}
+
 // Disk scans are slower than note reads. Give them a separate process and
 // cadence so a large node_modules never stalls a frame or SSH snapshot.
 const diskReader = readFileSync(new URL('./disk.mjs', import.meta.url), 'utf8');

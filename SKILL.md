@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.73.0
+version: 1.74.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -757,6 +757,10 @@ in every chat reply during an Invite. Follow the call controls in the guide.
 End a call on the local user's request, including “kick the guest”.
 
 ### Open Rapid Dash from chat
+
+The Dash sidebar shows **Open** sessions and live linked Git worktrees
+(**Trees**) per project across all machines. These totals stay the same
+when you change tabs or filters. Press **r** to refresh.
 
 Press **v** in Dash to switch between the list and the racetrack. Working
 sessions with a recorded worktree drive laps. **!** marks a blocker in

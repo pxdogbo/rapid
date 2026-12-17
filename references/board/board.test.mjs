@@ -435,3 +435,44 @@ test('racetrack uses note signals, keeps selection, and never sends checkout pat
   assert.equal(new Set(path.map(([x,y]) => x+','+y)).size,path.length);
   assert.ok(path.every(([x,y]) => x >= 0 && x+4 <= 40 && y >= 0 && y < 12));
 });
+
+test('project totals are independent of session tabs, history and filters', () => {
+  const hosts = [3, 1].map(n => ({inventory:{projects:['shop'],counts:new Map([['shop',n]])}}));
+  const work = [...rows, {...rows[0], project:'other', open:false, completed:true},
+    {...rows[0], archived:true, open:false}];
+  for (let view = 0; view < 8; view++) {
+    const data = visible(work,{...state,view,query:'no match',host:'desk',project:'other'},hosts);
+    assert.deepEqual(data.list,[]);
+    assert.deepEqual(data.nav.slice(8).map(p => [p.project,p.count,p.trees]),
+      [['',2,4],['other',0,0],['shop',2,4]]);
+  }
+  assert.equal(visible(work,state,[{}]).pending,true);
+  hosts[0].inventoryError = true;
+  assert.equal(visible(work,state,hosts).stale,true);
+});
+
+test('inventory counts only linked checkouts with a matching Git registration', async t => {
+  const { inventory } = await import('./worktrees.mjs');
+  const fs = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = fs.mkdtempSync(join(tmpdir(),'rapid-inventory-'));
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  const root = join(dir,'trees');
+  const developer = join(dir,'Developer');
+  const git = join(developer,'shop','.git');
+  const sessions = join(dir,'sessions');
+  fs.mkdirSync(sessions);
+  fs.writeFileSync(join(sessions,'shop.md'),'**Repo:** '+join(developer,'shop'));
+  for (const id of ['live','missing','reused']) {
+    const registration = join(git,'worktrees',id);
+    const tree = join(root,'shop',id);
+    fs.mkdirSync(registration,{recursive:true});
+    fs.writeFileSync(join(registration,'gitdir'),join(tree,'.git'));
+    fs.writeFileSync(join(registration,'commondir'),'../..');
+    if (id === 'missing') continue;
+    fs.mkdirSync(tree,{recursive:true});
+    fs.writeFileSync(join(tree,'.git'),'gitdir: '+(id === 'live' ? registration : join(dir,'other')));
+  }
+  assert.deepEqual(inventory(sessions,root,developer).counts,[['shop',1]]);
+});

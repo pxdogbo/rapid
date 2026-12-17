@@ -52,18 +52,29 @@ function memberships(r) {
     r.working, r.stopped, r.archived || r.completed, r.archived];
 }
 
-export function visible(rows, state) {
+export function visible(rows, state, machines = []) {
   const terms = state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const counts = views.map(() => 0);
-  // The masthead describes the workspace. Only the sidebar and list
+  // The masthead describes the workspace. Only the tab counts and list
   // follow the current search, machine, project and note filters.
   const totals = { open: 0, working: 0, attention: 0, projects: 0 };
-  const allProjects = new Set();
+  // The project columns are workspace-wide, even when the session list
+  // is showing one machine, a search, or an archive-only tab.
   const projects = new Map();
+  const pending = machines.some(host => !host.inventory);
+  const stale = machines.some(host => host.inventoryError || host.error);
+  const trees = name => machines.reduce((n,host) => n + (host.inventory?.counts.get(name) || 0),0);
+  // Keep archived-only projects out of navigation once their last checkout
+  // is gone. Their documents remain available through History and Archived.
+  for (const host of machines) {
+    for (const name of host.inventory?.projects || []) {
+      if (trees(name)) projects.set(name,0);
+    }
+  }
   const list = [];
   for (const r of rows) {
     if (!r.archived) {
-      allProjects.add(r.project);
+      projects.set(r.project, (projects.get(r.project) || 0) + Number(r.open));
       if (r.open) totals.open++;
       if (r.working) totals.working++;
       if (r.attention) totals.attention++;
@@ -78,10 +89,7 @@ export function visible(rows, state) {
     const inView = memberships(r);
     const scoped = !state.project || state.project === r.project;
     if (scoped) inView.forEach((yes, i) => { if (yes) counts[i]++; });
-    if (inView[state.view]) {
-      projects.set(r.project, (projects.get(r.project) || 0) + 1);
-      if (scoped) list.push(r);
-    }
+    if (inView[state.view] && scoped) list.push(r);
   }
   const recent = (a, b) => b.updated - a.updated || a.id.localeCompare(b.id);
   list.sort((a, b) => {
@@ -91,13 +99,14 @@ export function visible(rows, state) {
       Number(b.status === 'working') - Number(a.status === 'working') ||
       a.rank - b.rank || recent(a, b);
   });
+  totals.projects = projects.size;
   if (state.project && !projects.has(state.project)) projects.set(state.project, 0);
   const folders = [...projects].sort(([a], [b]) => a.localeCompare(b));
+  const projectRows = folders.map(([project,count]) => ({label:project, project, count, trees:trees(project)}));
   const nav = [...views.map((label, view) => ({ label, view, count: counts[view] })),
-    { label: 'All projects', project: '', count: folders.reduce((n, [, size]) => n + size, 0) },
-    ...folders.map(([project, count]) => ({ label: project, project, count }))];
-  totals.projects = allProjects.size;
-  return { list, counts, totals, folders, nav };
+    { label: 'All projects', project: '', count: totals.open, trees:projectRows.reduce((n,item) => n + item.trees,0) },
+    ...projectRows];
+  return { list, counts, totals, folders, nav, pending, stale };
 }
 
 // Keep the flat list intact for CLI consumers. Only the interactive view
