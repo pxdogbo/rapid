@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.72.0 — 2026-12-16
+
+- Press **t** in Dash to preview ten color themes. Enter saves your choice on this machine. Esc restores the previous colors.
+
 ## 1.71.1 — 2026-12-16
 
 - Guide agents to write clear progress updates, questions and outcomes for people checking sessions in Rapid Dash.

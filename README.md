@@ -47,6 +47,9 @@ Say **“Rapid dash”** in chat, even before you start a session. In Rex,
 the dashboard opens beside your chat in the same tab. Outside Rex it opens
 in a terminal window. You can also run **`rapid dash`** from any folder.
 
+Press **t** to preview ten color themes with the arrow keys. **Enter**
+saves the theme on this machine. **Esc** cancels.
+
 Dash groups open sessions from all your machines into project folders.
 Press **←** to browse the sidebar, **Enter** to fold a project or read
 a session, **/** to search and **Space** to pin. Use **2** for Needs me,

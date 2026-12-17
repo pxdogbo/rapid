@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.71.1
+version: 1.72.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -757,6 +757,11 @@ in every chat reply during an Invite. Follow the call controls in the guide.
 End a call on the local user's request, including “kick the guest”.
 
 ### Open Rapid Dash from chat
+
+Press **t** in Dash to preview color themes with the arrow keys. Enter
+saves on this machine and Esc cancels. If asked to open the picker, use
+the current verified Dash pane when available so filters stay in place.
+Only send t to an idle Dash view, outside text entry or confirmations.
 
 With the optional Rex binding installed, Control + Option + Left toggles
 the dashboard in the current tab. The chat command always opens or reuses

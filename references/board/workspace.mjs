@@ -2,7 +2,8 @@
 // the interactive app subscribes to changes or starts a refresh timer.
 import { rooms, act } from '../collab-live/invite.mjs';
 import { pages, sessionPages } from './session-view.mjs';
-import { moveSession, openDocument, cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
+import { themes, activeTheme } from './themes.mjs';
+import { readTheme, saveTheme, moveSession, openDocument, cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
 
@@ -24,6 +25,7 @@ function actions(state, view, row) {
     add('p', state.project ? 'Show all projects' : 'Focus ' + row.project);
   }
   if (state.home || state.project || row) add('g', state.project ? 'All projects · open sessions' : 'Project overview · ' + (state.home || row.project));
+  add('t', 'Theme · preview colors');
   add('/', 'Search sessions');
   add('s', 'Sort by ' + cycle(sorts, sorts[state.sort]));
   add('m', 'Cycle machines');
@@ -41,7 +43,9 @@ function actions(state, view, row) {
 }
 
 export function createWorkspace(machines, initialView = 0, scope = {}) {
+  const savedTheme = readTheme();
   const state = {
+    theme: themes.find(t => t.id === savedTheme)?.id ?? themes[0].id,
     view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
     filter: '', query: '', home: scope.home || '', project: scope.focus ? scope.home : '', host: '', nav: 0, sidebar: false, notice: '', confirmation: '',
     command: '', cursor: 0, palette: false, expanded: false, searching: false, help: false,
@@ -323,7 +327,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
 
   function navigate({ home, focus }) {
     if (state.move || state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm ||
-        state.searching || state.palette) return false;
+        state.searching || state.palette || state.themeIndex !== undefined) return false;
     closeDocument();
     const project = focus ? home : '';
     Object.assign(state, { home, help: false, expanded: false, disk: null, collab: null,
@@ -391,6 +395,31 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       } else edit('query', key, text);
       state.index = -1;
       return publish(false);
+    }
+    if (state.themeIndex !== undefined) {
+      if (key === 'escape' || key === 'q' || key === 't' || key === 'T') {
+        delete state.themeIndex;
+      } else if (key === 'return') {
+        const theme = activeTheme(state);
+        try {
+          saveTheme(theme.id);
+          state.theme = theme.id;
+          delete state.themeIndex;
+          state.confirmation = 'Theme saved · ' + theme.name;
+        } catch { state.notice = 'Save failed · Enter retry · Esc cancel'; }
+      } else if (key === 'home') state.themeIndex = 0;
+      else if (key === 'end') state.themeIndex = themes.length - 1;
+      else {
+        const next = ['downArrow','rightArrow','j','tab'].includes(key);
+        if (!next && !['upArrow','leftArrow','k'].includes(key)) return;
+        state.themeIndex = (state.themeIndex + (next ? 1 : -1) + themes.length) % themes.length;
+      }
+      return publish();
+    }
+    if ((key === 't' || key === 'T') && !state.disk?.confirm && !state.collab?.confirm &&
+        !state.disk?.pending && !state.collab?.busy) {
+      state.themeIndex = themes.indexOf(activeTheme(state));
+      return publish();
     }
     if (key === 'q') return 'quit';
     if (key === 'a' && !state.help && !state.disk && !state.collab && !state.sidebar) {

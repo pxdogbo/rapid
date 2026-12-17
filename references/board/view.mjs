@@ -1,4 +1,4 @@
-import { createElement as h, memo, useEffect, useRef } from 'react';
+import { createContext, useContext, createElement as h, memo, useEffect, useRef } from 'react';
 import { Box, Text, useAnimation } from 'ink';
 import stringWidth from 'string-width';
 import wrap from 'wrap-ansi';
@@ -7,48 +7,33 @@ import { queue, sorts, states, views } from './model.mjs';
 import { age, clean, displayStatus, machineStatus, plain } from './format.mjs';
 import { priorities } from './workspace.mjs';
 
-// Rapid's landing page palette on a dark canvas. Lighter blue and pink
-// text retain contrast on the tinted status backgrounds.
-const c = {
-  page: '#202124', rail: '#26272b', band: '#303136', selected: '#254237',
-  border: '#47494f', muted: '#b0b3bb', ink: '#e5e6e9', white: '#ffffff',
-  green: '#68e6a1', yellow: '#e2f96b', blue: '#82b9ff', pink: '#ff85b3',
-  brandBlue: '#2b82f6', brandPink: '#ff4281',
-};
-const projectColors = [c.green, c.brandBlue, c.brandPink, c.blue, c.pink];
-const priorityColors = [c.muted, c.pink, c.yellow, c.blue];
-const statusColors = {
-  'needs-you': c.pink, inbox: c.pink, handoff: c.blue, working: c.blue, queued: c.muted,
-  done: c.green, parked: c.yellow, shipped: c.green, dropped: c.muted, empty: c.muted,
-  stopped: c.yellow, archived: c.muted,
-};
-function tint(project) {
-  let hash = 0;
-  for (const ch of project) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
-  return projectColors[hash % projectColors.length];
-}
+import { activeTheme, themes, themeTokens } from './themes.mjs';
 
-// Single-line flex cells let Yoga give the title all room left after badges.
-// Clean every remote string before measuring or handing it to the terminal.
-function label(value, color = c.ink, bold = false, extra = {}) {
-  return h(Text, { color, bold, wrap: 'truncate-end', ...extra }, clean(value));
-}
+// Each tree owns its theme. Context also refreshes memoized session rows.
+const styles = new Map(themes.map(theme => {
+  const tokens = themeTokens(theme);
+  const { c } = tokens;
+  const label = (value, color = c.ink, bold = false, extra = {}) =>
+    h(Text, { color, bold, wrap: 'truncate-end', ...extra }, clean(value));
+  const muted = value => label(value, c.muted);
+  const section = (value, key) => {
+    const color = {section0:c.aqua, section4:c.coral, section8:c.violet}[key];
+    return line({ key, paddingLeft: 2 }, label(value, tokens.colorful ? color : c.muted, true));
+  };
+  return [theme, { ...tokens, label, muted, section }];
+}));
+const Theme = createContext(styles.get(themes[0]));
+
 function fluid(...children) {
   return h(Box, { flexGrow: 1, flexBasis: 0, minWidth: 0, height: 1, overflow: 'hidden' }, ...children);
 }
 function line(props, ...children) {
   return h(Box, { height: 1, flexShrink: 0, overflow: 'hidden', ...props }, ...children);
 }
-const section = (value, key) => line({ key, paddingLeft: 2 }, label(value, c.muted, true));
 const block = (props, ...children) => h(Box, { flexDirection: 'column', overflow: 'hidden', ...props }, ...children);
-const muted = value => label(value, c.muted);
 const count = n => String(n).padStart(2);
-const badgeColors = {
-  working: '#25374d', queued: '#33353b', 'needs-you': '#4a2b3a', inbox: '#4a2b3a',
-  done: '#203f31', shipped: '#203f31', stopped: '#443728', parked: '#443728',
-};
-
 function Meter({ shipped, total, color, size = 7 }) {
+  const { c, label, muted } = useContext(Theme);
   if (!total) return null;
   const fill = Math.round(size * shipped / total);
   return line({}, label('━'.repeat(fill), color), label('─'.repeat(size - fill), c.border),
@@ -56,6 +41,7 @@ function Meter({ shipped, total, color, size = 7 }) {
 }
 
 function Status({ status, short = false }) {
+  const { c, label, statusColors, badgeColors } = useContext(Theme);
   const [name, icon] = states[status];
   return label(short ? icon : ' ' + name + ' ', statusColors[status], true,
     short ? {} : { backgroundColor: badgeColors[status] || c.band });
@@ -80,15 +66,17 @@ function diskLabel(peer, compact = false) {
 }
 
 function Machine({ peer }) {
+  const { c, label, muted, colorful } = useContext(Theme);
   const { frame } = useAnimation({ isActive: !!peer.busy, interval: 115 });
   const warning = peer.error || peer.skipped;
   const symbol = warning ? '!' : peer.busy ? '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[frame % 10] : peer.updated ? '●' : '○';
   return line({ marginLeft: 1 }, label(symbol + ' ', warning ? c.yellow : peer.updated ? c.green : c.muted),
-    label(peer.name, warning ? c.yellow : c.ink),
-    label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : '#92969e'));
+    label(peer.name, warning ? c.yellow : colorful ? c.aqua : c.ink),
+    label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : colorful ? c.violet : '#92969e'));
 }
 
 function Masthead({ peers, totals, width, height }) {
+  const { c, label, muted, colorful } = useContext(Theme);
   const machineWidth = peers.reduce((n, s) => n + stringWidth(s.name) + stringWidth(diskLabel(s, true)) + 4, 0);
   const roomy = width >= 100 && height >= 3 && machineWidth <= width - 78;
   const namesFit = machineWidth <= width - 18;
@@ -96,14 +84,14 @@ function Masthead({ peers, totals, width, height }) {
   const machines = namesFit ? peers.map(peer => h(Machine, { peer, key: peer.name })) :
     label(online + '/' + peers.length + ' online', online === peers.length ? c.green : c.yellow);
 
-  const metric = (n, name, color) => line({}, label(String(n), color, true), muted(' ' + name));
+  const metric = (n, name, color) => line({}, label(String(n), color, true), label(' ' + name, colorful ? color : c.muted));
   const showProjects = width >= 61 && (!namesFit || machineWidth <= width - 35);
   const stats = line({ columnGap: width >= 55 ? 3 : 1 },
     !showProjects && width >= 38 && muted('All ·'),
-    metric(totals.open, 'open', c.white),
+    metric(totals.open, 'open', colorful ? c.green : c.white),
     metric(totals.working, width < 50 ? 'active' : 'in progress', c.blue),
     metric(totals.attention, totals.attention === 1 ? 'needs you' : 'need you', c.pink));
-  const brand = line({}, label(' /rapid dash ', c.page, true, { backgroundColor: c.green, italic: true }));
+  const brand = line({}, label(' /rapid dash ', c.page, true, { backgroundColor: c.accent, italic: true }));
   return block({ height, justifyContent: 'center', backgroundColor: c.rail, flexShrink: 0, paddingX: width >= 45 ? 2 : 1 },
     line({}, brand, fluid(showProjects && muted('   All projects · ' + totals.projects)),
       roomy && stats, roomy && label('    '), machines),
@@ -111,6 +99,7 @@ function Masthead({ peers, totals, width, height }) {
 }
 
 function Sidebar({ state, view, width, height }) {
+  const { c, label, section, projectColor, colorful, nav } = useContext(Theme);
   const items = [];
   let cursor = 0;
   for (const [i, item] of view.nav.entries()) {
@@ -126,11 +115,11 @@ function Sidebar({ state, view, width, height }) {
     const number = !state.historyReady && i === 7 ? '–' :
       String(item.count) + (!state.historyReady && i === 6 ? '+' : '');
     const key = i < 8 ? i + 1 : i === 8 ? '·' : '●';
-    const color = i > 8 ? tint(item.project) : active || focus ? c.green : c.muted;
+    const color = i > 8 ? projectColor(item.project) : colorful ? nav[i] : active || focus ? c.accent : c.muted;
     items.push(line({ key: i, paddingRight: 1, backgroundColor: focus ? c.selected : active ? c.selected : c.rail },
-      label(focus ? '› ' : '  ', c.green, true), label(key + ' ', color),
-      fluid(label(item.label, focus ? c.white : active ? c.green : c.ink, active || focus)),
-      label(count(number), active ? c.green : c.muted)));
+      label(focus ? '› ' : '  ', c.accent, true), label(key + ' ', color),
+      fluid(label(item.label, focus ? c.white : active ? (colorful ? color : c.accent) : c.ink, active || focus)),
+      label(count(number), colorful && item.count ? color : active ? c.accent : c.muted)));
   }
   // The cleanup shortcut stays visible even when the project list scrolls.
   const storage = state.sidebar && state.nav === 'disk';
@@ -145,30 +134,32 @@ function Sidebar({ state, view, width, height }) {
     borderColor: c.border },
     block({ height: room }, items.slice(start, start + room)),
     line({ paddingRight: 1, backgroundColor: collab ? c.selected : c.band },
-      label(collab ? '› ' : '  ', c.green), label('i ', c.green, true),
+      label(collab ? '› ' : '  ', c.accent), label('i ', colorful ? c.aqua : c.accent, true),
       fluid(label('Collab', collab ? c.white : c.ink, collab)),
       rooms.length > 0 && label((attention ? '◆ ' : '') + rooms.length, attention ? c.yellow : c.green)),
     line({ backgroundColor: storage ? c.selected : c.band },
-      label(storage ? '› ' : '  ', c.green), label('d ', c.green, true),
+      label(storage ? '› ' : '  ', c.accent), label('d ', colorful ? c.coral : c.accent, true),
       label('Storage & cleanup', storage ? c.white : c.ink, storage)));
 }
 
 function Folder({ row, focus, width }) {
-  const color = tint(row.project);
+  const { c, label, muted, projectColor, colorful } = useContext(Theme);
+  const color = projectColor(row.project);
   const total = row.rows.reduce((n, r) => n + r.total, 0);
   const shipped = row.rows.reduce((n, r) => n + r.shipped, 0);
   return line({ backgroundColor: focus ? c.selected : c.band, paddingRight: 1 },
-    label(focus ? '›' : ' ', c.green), label(row.folded ? '▸ ' : '▾ ', c.muted),
-    label('● ', color), fluid(label(row.project, c.white, true)),
+    label(focus ? '›' : ' ', c.accent), label(row.folded ? '▸ ' : '▾ ', c.muted),
+    label('● ', color), fluid(label(row.project, colorful ? color : c.white, true)),
     muted(row.rows.length + (width >= 55 ? (row.rows.length === 1 ? ' session' : ' sessions') : '')),
     width >= 36 && total > 0 && label('  '),
     width >= 36 && h(Meter, { total, shipped, color, size: width < 50 ? 4 : 7 }));
 }
 
 function SessionRow({ row, focus, width, ageLabel }) {
+  const { c, label, muted, priorityColors, colorful } = useContext(Theme);
   const status = displayStatus(row);
   const compact = width < 45;
-  const lead = label(focus ? '›' : ' ', c.green, true);
+  const lead = label(focus ? '›' : ' ', c.accent, true);
   const marker = row.pinned ? compact ? '★' : '★  ' : compact ? ' ' : '   ';
   const priority = row.priority ? label(' P' + row.priority, priorityColors[row.priority], true) : null;
   const host = (row.stale ? '!' : '') + row.host;
@@ -179,7 +170,7 @@ function SessionRow({ row, focus, width, ageLabel }) {
       width >= 36 && h(Status, { status }),
       width >= 36 && muted(compact ? ' ' : '  '),
       fluid(label(row.slug, focus ? c.ink : c.muted)),
-      label(' ' + host, row.stale ? c.yellow : c.muted),
+      label(' ' + host, row.stale ? c.yellow : colorful ? c.aqua : c.muted),
       muted(ageLabel.padStart(compact ? 4 : 6))));
 }
 
@@ -210,6 +201,7 @@ export function viewport(entries, index, height, previous = 0) {
 }
 
 function Empty({ state, peers, filtered }) {
+  const { c, label, muted } = useContext(Theme);
   const [title, hint] = peers.some(s => s.busy && !s.updated) ? ['Reading sessions…', ''] :
     peers.some(s => s.error || s.skipped) ? ['Some sessions are unavailable', 'Press r to retry or ? for connection details.'] :
     state.project && state.view === 3 && !state.query && !state.filter && !state.host ?
@@ -224,10 +216,11 @@ function Empty({ state, peers, filtered }) {
       ['No history yet', 'Finished and archived sessions appear here.'],
       ['No archived sessions', 'Archived sessions from your machines appear here.'],
     ][state.view];
-  return block({ paddingX: 2, paddingTop: 1 }, label(title, c.green, true), h(Text, { color: c.muted }, hint));
+  return block({ paddingX: 2, paddingTop: 1 }, label(title, c.accent, true), h(Text, { color: c.muted }, hint));
 }
 
 function Browser({ data, width, height, filtered }) {
+  const { c, label, muted, colorful, nav } = useContext(Theme);
   const { view, entries, state, current, peers } = data;
   const gap = height >= 23 ? 1 : 0;
   const body = height - 1 - gap;
@@ -236,7 +229,7 @@ function Browser({ data, width, height, filtered }) {
   useEffect(() => { position.current = top; }, [top]);
   const title = ['Open sessions', 'Needs me', 'Pinned', 'All sessions'][state.view] || views[state.view];
   return block({ width, height },
-    line({ paddingX: 2 }, fluid(label(title, c.white, true), muted('  ' + view.list.length)),
+    line({ paddingX: 2 }, fluid(label(title, colorful ? nav[state.view] : c.white, true), muted('  ' + view.list.length)),
       muted('Sort  '), label(sorts[state.sort], c.ink)),
     gap > 0 && line({}),
     !entries.length && h(Empty, { state, peers, filtered }),
@@ -259,6 +252,7 @@ const dateLabel = value => {
 const wrappedPages = new WeakMap();
 export function documentLines(data, width, limit = Infinity) {
   const { current: row, state, peers } = data;
+  const { c, statusColors, priorityColors } = styles.get(activeTheme(state));
   const lines = [];
   const add = (value, color = c.ink, bold = false) => {
     const parts = wrap(clean(value), Math.max(1, width - 4), { hard: true }).split('\n');
@@ -284,11 +278,12 @@ export function documentLines(data, width, limit = Infinity) {
     return lines;
   }
   if (state.help) {
-    add('Machines', c.green, true);
+    add('Machines', c.accent, true);
     for (const s of peers) add(machineStatus(s), s.error || s.skipped ? c.yellow : c.green);
     add('');
-    add('Keyboard', c.green, true);
+    add('Keyboard', c.accent, true);
     for (const [key, description] of [
+      ['t', 'Preview color themes · Enter saves · Esc cancels'],
       [':  Ctrl+K', 'Find an action or jump to a project'],
       ['↑ ↓  j k', 'Move or scroll'],
       ['←  h', 'Browse views and projects'],
@@ -315,7 +310,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['?  q', 'Keyboard guide / quit'],
     ]) add(key.padEnd(13) + description);
     add('');
-    add('Reading Dash', c.green, true);
+    add('Reading Dash', c.accent, true);
     add('Progress counts notes on PRs, excluding dropped notes. Age is the last edit.');
     add('In progress means a note is marked working. Stopped includes parked and empty queues. Local stops leave agents running.');
     add('History includes finished queues and archived sessions. Local archives load in the background. Remote archives load on demand.');
@@ -330,10 +325,10 @@ export function documentLines(data, width, limit = Infinity) {
     } else {
       const page = state.page || 0;
       const cached = wrappedPages.get(content);
-      if (cached?.width === width && cached.page === page && cached.row === row) return cached.lines;
+      if (cached?.width === width && cached.page === page && cached.row === row && cached.c === c) return cached.lines;
       if (page === 0) overview(content, row, add, c);
       else sectionLines(content, page, add, c);
-      wrappedPages.set(content, {width, page, row, lines});
+      wrappedPages.set(content, {width, page, row, lines, c});
       return lines;
     }
   }
@@ -344,7 +339,7 @@ export function documentLines(data, width, limit = Infinity) {
   add(states[status][0] + '    ' + row.progress + ' on PRs', statusColors[status], true);
   if (row.priority) add('P' + row.priority + ' · ' + priorities[row.priority] + ' priority', priorityColors[row.priority]);
   if (row.stale) add('Offline · last known notes', c.yellow);
-  if (row.driver) add(row.driver === row.slug ? 'Driver' : 'Rider for ' + row.driver, c.green);
+  if (row.driver) add(row.driver === row.slug ? 'Driver' : 'Rider for ' + row.driver, c.accent);
   if (row.surface) add(row.surface);
   if (row.unread) add(row.unread + ' unread in inbox', c.yellow);
   if (row.handoff) add('Handoff waiting for pickup', c.yellow);
@@ -355,7 +350,7 @@ export function documentLines(data, width, limit = Infinity) {
   add('Notes', c.white, true);
   add('');
   if (!row.notes.length) add('No notes yet', c.muted);
-  if (!state.expanded) add('Enter  ·  Session document and inbox', c.green);
+  if (!state.expanded) add('Enter  ·  Session document and inbox', c.accent);
   for (const note of queue(row)) {
     if (lines.length > limit) break;
     const [name] = states[note.status];
@@ -368,6 +363,7 @@ export function documentLines(data, width, limit = Infinity) {
 }
 
 function SessionHeader({ data, width }) {
+  const { c, label, muted } = useContext(Theme);
   const { current, state } = data;
   const page = state.page || 0;
   const status = state.document.error ? 'Read failed · r retry' : state.document.loading ? 'Loading…' :
@@ -375,30 +371,32 @@ function SessionHeader({ data, width }) {
   return block({height:2, paddingX:1, backgroundColor:c.band},
     line({}, fluid(label('rapid/' + current.slug, c.white, true)), label(status, state.document.error ? c.yellow : c.muted)),
     width >= 62 ? line({columnGap:1}, pages.map((name,i) =>
-      line({key:name}, label((i+1) + ' ' + name, page === i ? c.green : c.muted, page === i)))) :
-      line({}, fluid(label((page+1) + '/6  ' + pages[page], c.green, true)), muted('Tab next')));
+      line({key:name}, label((i+1) + ' ' + name, page === i ? c.accent : c.muted, page === i)))) :
+      line({}, fluid(label((page+1) + '/6  ' + pages[page], c.accent, true)), muted('Tab next')));
 }
 
 function Document({ lines, scroll, width, height }) {
+  const { c, label } = useContext(Theme);
   const start = Math.min(scroll, Math.max(0, lines.length - height));
   return block({ width, height, flexShrink: 0, backgroundColor: c.rail, paddingX: 2 },
     lines.slice(start, start + height).map(({ value, color, bold }, key) => line({ key }, label(value, color, bold))));
 }
 
 function Collab({ data, width, height }) {
+  const { c, label, muted } = useContext(Theme);
   const { rooms, collab } = data.state;
   const index = rooms.findIndex(r => r.key === collab.key);
   const count = Math.max(1, Math.floor((height - 2) / 2));
   const top = Math.max(0, index - count + 1);
   return block({ width, height, paddingX: 2, backgroundColor: c.rail },
-    line({}, label('Collab', c.green, true), muted('  /  Rapid Invite')),
+    line({}, label('Collab', c.accent, true), muted('  /  Rapid Invite')),
     line({}, muted('Say “Rapid invite” in your agent chat')),
     ...rooms.slice(top, top + count).map(r => {
       const focus = r.key === collab.key;
       const color = r.stale || r.state === 'pending' ? c.yellow : r.state === 'connected' ? c.green : c.muted;
       const minutes = Math.ceil((r.expires * 1000 - Date.now()) / 60000);
       return block({ key: r.key, height: 2, backgroundColor: focus ? c.selected : c.rail },
-        line({}, label(focus ? '› ' : '  ', c.green), fluid(label(r.session || 'Terminal', c.white, focus)),
+        line({}, label(focus ? '› ' : '  ', c.accent), fluid(label(r.session || 'Terminal', c.white, focus)),
           label((r.leaving ? 'ending' : r.stale ? 'offline' : r.state) + '  ' + minutes + 'm', color)),
         line({}, muted('  ' + r.key + ' · external ' + (r.role === 'host' ? 'guest' : 'host')),
           r.state === 'pending' ? label('  ' + r.code, c.yellow, true) :
@@ -408,6 +406,7 @@ function Collab({ data, width, height }) {
 }
 
 function Storage({ data, width, height }) {
+  const { c, label, muted, colorful } = useContext(Theme);
   const panel = data.state.disk;
   const peer = data.peers[panel.machine];
   const projects = peer.disk?.projects || [];
@@ -416,19 +415,20 @@ function Storage({ data, width, height }) {
   const help = peer.diskError ? 'Scan failed · r to retry' : !peer.local ? 'Open Dash on this Mac to clean up.' :
     'Enter previews shipped work idle for 12h+';
   return block({ width, height, paddingX: 2, backgroundColor: c.rail },
-    line({}, fluid(label('Storage  /  ' + peer.name, c.white, true)), label(diskLabel(peer), c.green, true)),
-    line({}, label(help, peer.diskError ? c.yellow : c.muted)),
+    line({}, fluid(label('Storage  /  ' + peer.name, c.white, true)), label(diskLabel(peer), c.accent, true)),
+    line({}, label(help, peer.diskError ? c.yellow : colorful ? c.violet : '#92969e')),
     ...projects.slice(first, first + count).map((project, i) => {
       const focus = i + first === panel.index;
       return line({ key: project.name, backgroundColor: focus ? c.selected : c.rail },
-        label(focus ? '› ' : '  ', c.green), fluid(label(project.name, focus ? c.white : c.ink, focus)),
-        label(diskSize(project.kb), focus ? c.green : c.muted));
+        label(focus ? '› ' : '  ', c.accent), fluid(label(project.name, focus ? c.white : c.ink, focus)),
+        label(diskSize(project.kb), focus ? c.accent : c.muted));
     }),
     !projects.length && line({}, muted(peer.scanning ? 'Measuring…' : peer.diskError ? 'Unavailable' : 'No projects')),
     height >= 5 && line({ marginTop: 1 }, label('burn in chat resets the project, including unshipped work.', c.yellow)));
 }
 
 function Palette({ data, width, height }) {
+  const { c, label, muted } = useContext(Theme);
   const { commands, state, current } = data;
   const capacity = Math.max(1, Math.min(10, height - 5));
   const top = Math.max(0, Math.min(state.cursor - Math.floor(capacity / 2), commands.length - capacity));
@@ -436,34 +436,61 @@ function Palette({ data, width, height }) {
   return block({ width, height, alignItems: 'center', justifyContent: 'center' },
     block({ width: Math.min(64, width - 2), borderStyle: 'round', borderColor: c.border, backgroundColor: c.rail },
       line({ paddingX: 1 }, fluid(label('Actions', c.white, true)), muted(context || 'Rapid Dash')),
-      line({ paddingX: 1 }, label('› ', c.green, true),
+      line({ paddingX: 1 }, label('› ', c.accent, true),
         fluid(label(state.command + '▏', c.white, false, { wrap: 'truncate-start' }))),
       height > 6 && line({}),
       !commands.length && line({ paddingX: 1 }, muted('No matching actions')),
       commands.slice(top, top + capacity).map((cmd, i) => {
         const focus = top + i === state.cursor;
         return line({ key: cmd.project ? 'project:' + cmd.project : 'key:' + cmd.key, backgroundColor: focus ? c.selected : c.rail, paddingRight: 1 },
-          label(focus ? '› ' : '  ', c.green), fluid(label(cmd.label, focus ? c.white : c.ink, focus)), label(cmd.shortcut, c.green));
+          label(focus ? '› ' : '  ', c.accent), fluid(label(cmd.label, focus ? c.white : c.ink, focus)), label(cmd.shortcut, c.accent));
       })));
 }
 
+function ThemePicker({ state, width, rows }) {
+  const { c, label, muted } = useContext(Theme);
+  const index = state.themeIndex;
+  const capacity = Math.min(themes.length, Math.max(1, rows - 7));
+  const top = Math.min(themes.length - capacity, Math.max(0, index - Math.floor(capacity / 2)));
+  const panel = Math.min(37, width - 2);
+  return block({ position:'absolute', right:1, bottom:2, width:panel, height:capacity+4,
+    borderStyle:'round', borderColor:c.accent, backgroundColor:c.rail, paddingX:1 },
+    line({}, fluid(label('Color theme', c.white, true)), muted((index+1) + ' / ' + themes.length)),
+    line({}, muted('─'.repeat(panel-4))),
+    themes.slice(top, top+capacity).map(({ id, name, colors }, i) => {
+      const focus = top + i === index;
+      const swatches = [colors.accent, colors.blue, colors.violet, colors.pink, colors.coral, colors.yellow, colors.green];
+      return line({ key:id, backgroundColor:focus ? c.selected : c.rail },
+        label(focus ? '› ' : '  ', c.accent, true),
+        fluid(label(name, focus ? c.accent : c.ink, focus)),
+        label(id === state.theme ? '✓ ' : '  ', c.green),
+        ...swatches.map(color => label(panel < 34 ? '█' : '██', color)));
+    }));
+}
+
 function MovePrompt({ action, width, height }) {
+  const { c, label } = useContext(Theme);
   const { row, busy } = action;
   const title = row.archived ? 'Restore session' : 'Archive session';
   const target = [row.host, row.project, row.slug].map(clean).join(' / ');
   return block({width, height, paddingX:2, paddingTop:height >= 9 ? 1 : 0, backgroundColor:c.rail},
     label(title, c.white, true),
-    h(Text, {color:c.green, bold:true, wrap:'wrap'}, target),
+    h(Text, {color:c.accent, bold:true, wrap:'wrap'}, target),
     height >= 6 && line({}),
     h(Text,{color:c.ink},row.archived ? 'Move the document back to All sessions.' : 'Move the document to Archived. Restore it with A in view 8.'),
     h(Text,{color:c.yellow}, 'Agents keep running. Files and branches stay in place.'),
-    busy && label('Updating…', c.green));
+    busy && label('Updating…', c.accent));
 }
 
 function Footer({ data, width }) {
+  const { c, label, colorful } = useContext(Theme);
   const { current, state, peers } = data;
   const error = peers.find(s => s.error || s.skipped);
   const props = { paddingX: 1, backgroundColor: c.band };
+  if (state.themeIndex !== undefined) {
+    const hint = width < 46 ? '↑↓  ↵ save  Esc cancel' : '↑↓ preview   Enter save   Esc cancel';
+    return line(props, label(state.notice || hint, state.notice ? c.yellow : c.accent, true));
+  }
   if (state.move) return line(props, label(state.move.busy ? 'Updating session…' : 'y confirm   Esc cancel', c.yellow, true));
   if (state.collab) {
     const { busy, confirm, key } = state.collab;
@@ -486,7 +513,7 @@ function Footer({ data, width }) {
     const move = current?.archived ? 'restore' : 'archive';
     const hint = width >= 66 ? 'Tab next  i Inbox  6 Full doc  a ' + move + '  r refresh  Esc back' :
       width >= 42 ? 'Tab next  i Inbox  a ' + move + '  Esc back' : 'i Inbox  6 Doc  Esc back';
-    return line(props, label(hint, c.green));
+    return line(props, label(hint, c.accent));
   }
   if (state.confirmation) return line(props, label(state.confirmation, c.green));
   if (error && !state.help && !state.palette && !state.searching) {
@@ -497,7 +524,7 @@ function Footer({ data, width }) {
     state.searching ? [['↵', 'apply'], ['Esc', 'back'], ['^U', 'clear']] :
     state.help || state.expanded ? [['↑↓', 'scroll'], ['Esc', 'back'], ['q', 'quit']] :
     state.sidebar ? [['↑↓', 'move'], ['↵', 'choose'], ['Esc', 'back']] :
-    [['←', compact ? 'menu' : 'sidebar'], [':', compact ? 'act' : 'actions'], ['/', 'find'], ['?', 'keys'], ['q', 'quit']];
+    [['←', compact ? 'menu' : 'sidebar'], [':', compact ? 'act' : 'actions'], ['/', 'find'], ['t', 'theme'], ['?', 'keys'], ['q', 'quit']];
   if (!compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) {
     if (current) keys.splice(1, 0, ['↵', current.folder ? current.folded ? 'expand' : 'fold' : 'session']);
     if (current && !current.folder) keys.splice(2, 0, ['a', current.archived ? 'restore' : 'archive']);
@@ -510,13 +537,13 @@ function Footer({ data, width }) {
     keys.splice(1, 0, ['g', 'project']);
   const gap = compact ? 1 : width >= 112 ? 3 : 2;
   const length = () => keys.reduce((n, [k, name]) => n + stringWidth(k + ' ' + name) + gap, -gap);
-  for (const optional of ['x', 'u', 'Space', 'z', '/', 'd', '↵', 'a']) {
+  for (const optional of ['x', 'u', 'Space', 'z', '/', 'd', '↵', 'a', 't']) {
     if (length() <= width - 2) break;
     const i = keys.findIndex(([k]) => k === optional);
     if (i !== -1) keys.splice(i, 1);
   }
   return line({ ...props, columnGap: gap }, keys.map(([key, name]) =>
-    line({ key }, label(key, c.green, true), label(' ' + name, c.ink))));
+    line({ key }, label(key, colorful ? ({'↵':c.green, a:c.coral, ':':c.violet, t:c.pink, d:c.yellow, '?':c.aqua, '/':c.blue}[key] || c.accent) : c.accent, true), label(' ' + name, c.ink))));
 }
 
 export function layout(data, columns, rows) {
@@ -537,6 +564,8 @@ export function layout(data, columns, rows) {
 export function Dashboard({ data, columns, rows, sizes = layout(data, columns, rows) }) {
   const { width, height, header, filter, bar, drawer, left, right, lines } = sizes;
   const { view, peers, state } = data;
+  const style = styles.get(activeTheme(state));
+  const { c, label, muted } = style;
   if (width < 30 || rows < 9) return line({}, label('Rapid Dash · enlarge or q'));
   const body = state.move ? h(MovePrompt, {action:state.move, width, height}) :
     state.collab ? h(Collab, { data, width, height }) :
@@ -548,12 +577,13 @@ export function Dashboard({ data, columns, rows, sizes = layout(data, columns, r
       left > 0 && h(Sidebar, { state, view, width: left, height }),
       !drawer && h(Browser, { data, width: width - left - right, height, filtered: bar }),
       right > 0 && h(Document, { lines, scroll: 0, width: right, height }));
-  return block({ width, height: rows, backgroundColor: c.page },
+  return h(Theme.Provider, {value:style}, block({ width, height: rows, backgroundColor: c.page },
     h(Masthead, { peers, totals: view.totals, width, height: header }),
     bar && line({ paddingX: 1, backgroundColor: c.selected },
-      fluid(label(state.searching ? '/ ' + state.query + '▏' : filter, c.green, true,
+      fluid(label(state.searching ? '/ ' + state.query + '▏' : filter, c.accent, true,
         { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching && muted(state.project ? ' g All projects' : ' Esc clear')),
     rows >= 30 && line({}),
     !state.move && state.expanded && state.document && !state.help && h(SessionHeader, {data, width}),
-    body, rows >= 30 && line({}), h(Footer, { data, width }));
+    body, rows >= 30 && line({}), h(Footer, { data, width }),
+    state.themeIndex !== undefined && h(ThemePicker, {state, width, rows})));
 }

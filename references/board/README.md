@@ -26,6 +26,22 @@ Press **Esc** to close the palette. **/** searches the session contents.
 When the terminal is wide enough, a panel previews the selected queue.
 Press **Enter** on any session for a full-width, scrollable version.
 
+## Color themes
+
+Press **t** or choose **Theme** from the action palette. Use the arrow keys
+to preview a palette on the current screen. The check marks the saved theme.
+Press **Enter** to save or **Esc** to return to the saved colors. Search and
+command entry accept the letter t as text. Finish any confirmation first.
+
+Choose Rapid (default), Midnight, Lavender, Ember, Matcha, Tokyo Night,
+Prism, Paper (light), Bubblegum or Ocean. Status labels stay readable
+alongside the color cues. Colors look best in a true-color terminal.
+
+Each computer remembers its own selection in `~/.rapid/board-theme.json`.
+Missing or unknown preferences fall back to Rapid. The theme applies to the
+Dash interface, including its session reader, without changing your terminal
+profile or other apps.
+
 ## Collab
 
 Say **Rapid invite** in your agent chat. Press **i** in Dash to see this
@@ -157,6 +173,7 @@ counts finished queues so far and **–** means the archive count is unknown.
 | z | Fold or expand all projects in the current view |
 | Home / End | Jump to the first or last item |
 | Tab | Next view |
+| t | Preview color themes with the arrows, Enter to save, Esc to cancel |
 | a | Archive or restore the selected session on its own machine after confirmation |
 | x | Set aside an open session locally or clear that mark |
 | / | Search project, machine, session, note titles, questions and PR numbers |
