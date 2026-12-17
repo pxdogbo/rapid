@@ -34,6 +34,7 @@ function line(props, ...children) {
 }
 const block = (props, ...children) => h(Box, { flexDirection: 'column', overflow: 'hidden', ...props }, ...children);
 const count = n => String(n).padStart(2);
+const digits = n => String(n).padStart(2,'0');
 function Meter({ shipped, total, color, size = 7 }) {
   const { c, label, muted } = useContext(Theme);
   if (!total) return null;
@@ -133,6 +134,13 @@ function Masthead({ peers, totals, width, height, targets, paging, message, step
     !roomy && height > 1 && stats);
 }
 
+export function packageAge(time, view, now = Date.now()) {
+  if (!time) return view.pending && !view.stale ? '…' : '–';
+  const days = Math.floor((now-time)/86400000);
+  const elapsed = days >= 365 ? Math.floor(days/365)+'y' : age(time,now);
+  return (view.stale || view.pending ? '~' : '') + elapsed;
+}
+
 function Sidebar({ state, view, width, height, targets }) {
   const { c, label, section, projectColor, colorful, nav } = useContext(Theme);
   const items = [];
@@ -144,7 +152,7 @@ function Sidebar({ state, view, width, height, targets }) {
       if (i === 8) {
         items.push(line({key:'section8',paddingLeft:2,paddingRight:1},
           fluid(label('Projects', colorful ? c.violet : c.muted, true)),
-          label('Open',c.green,true),label(' Trees',c.aqua,true)));
+          label('Open',c.green,true),label(' Trees',c.aqua,true),label('  Pkgs',c.violet,true)));
       } else {
         const filtered = state.project || state.query || state.host || state.filter;
         items.push(section(i === 4 ? 'Status' : filtered ? 'Filtered sessions' : 'Workspace','section'+i));
@@ -160,24 +168,34 @@ function Sidebar({ state, view, width, height, targets }) {
     const color = i > 8 ? projectColor(item.project) : colorful ? nav[i] : active || focus ? c.accent : c.muted;
     const trees = view.pending ? '–' : (view.stale ? '~' : '') + String(item.trees);
     items.push(line({ key: i, ref:hit(targets,{nav:i}), paddingRight: 1, backgroundColor: focus ? c.selected : active ? c.selected : c.rail },
-      label(focus ? '› ' : '  ', c.accent, true), label(key + ' ', color),
+      i >= 8 && width < 38 ? label(focus ? '› ' : key+' ',color,true) :
+        line({},label(focus ? '› ' : '  ', c.accent, true), label(key + ' ', color)),
       fluid(label(item.label, focus ? c.white : active ? (colorful ? color : c.accent) : c.ink, active || focus)),
       i < 8 ? label(count(number), colorful && item.count ? color : active ? c.accent : c.muted) :
         label(number.padStart(4),item.count ? c.green : c.muted,active),
-      i >= 8 && label(trees.padStart(6),view.stale ? c.yellow : item.trees ? c.aqua : c.muted,active)));
+      i >= 8 && label(trees.padStart(6),view.stale ? c.yellow : item.trees ? c.aqua : c.muted,active),
+      i >= 8 && label(i === 8 ? '      ' : packageAge(item.packageTime,view).padStart(6),
+        item.packageTime ? c.violet : c.muted,active)));
   }
   // The cleanup shortcut stays visible even when the project list scrolls.
   const storage = state.sidebar && state.nav === 'disk';
   const collab = state.sidebar && state.nav === 'collab';
   const rooms = state.rooms || [];
   const attention = rooms.some(r => r.unread || (r.role === 'host' && r.state === 'pending'));
-  const room = height - 2;
+  const updated = state.sidebar && view.nav[state.nav]?.packageTime;
+  const stamp = updated && height >= 8 ? new Date(updated) : null;
+  const room = height - 2 - Number(!!stamp);
   const start = storage || collab ? Math.max(0, items.length - room) :
     Math.max(0, Math.min(cursor - Math.floor(room / 2), items.length - room));
   return block({ width, height, backgroundColor: c.rail, flexShrink: 0,
     borderStyle: 'single', borderTop: false, borderLeft: false, borderBottom: false, borderRight: true,
     borderColor: c.border },
     block({ height: room }, items.slice(start, start + room)),
+    stamp && line({paddingLeft:1,backgroundColor:c.band},
+      label('Pkgs ',c.violet,true),
+      label(stamp.getFullYear()+'-'+digits(stamp.getMonth()+1)+'-'+digits(stamp.getDate())+' '+
+        digits(stamp.getHours())+':'+digits(stamp.getMinutes()),c.ink),
+      (view.stale || view.pending) && label(' ~',c.yellow)),
     line({ref:hit(targets,{nav:'collab'}), paddingRight: 1, backgroundColor: collab ? c.selected : c.band },
       label(collab ? '› ' : '  ', c.accent), label('i ', colorful ? c.aqua : c.accent, true),
       fluid(label('Collab', collab ? c.white : c.ink, collab)),
@@ -187,7 +205,7 @@ function Sidebar({ state, view, width, height, targets }) {
       label('Storage & cleanup', storage ? c.white : c.ink, storage)));
 }
 
-function Folder({ row, focus, width }) {
+function Folder({ row, focus, width, ageLabel }) {
   const { c, label, muted, projectColor, colorful } = useContext(Theme);
   const color = projectColor(row.project);
   const total = row.rows.reduce((n, r) => n + r.total, 0);
@@ -195,9 +213,10 @@ function Folder({ row, focus, width }) {
   return line({ backgroundColor: focus ? c.selected : c.band, paddingRight: 1 },
     label(focus ? '›' : ' ', c.accent), label(row.folded ? '▸ ' : '▾ ', c.muted),
     label('● ', color), fluid(label(row.project, colorful ? color : c.white, true)),
-    muted(row.rows.length + (width >= 55 ? (row.rows.length === 1 ? ' session' : ' sessions') : '')),
-    width >= 36 && total > 0 && label('  '),
-    width >= 36 && h(Meter, { total, shipped, color, size: width < 50 ? 4 : 7 }));
+    label(' pkg '+ageLabel+'  ',c.violet),
+    muted(row.rows.length + (width >= 60 ? (row.rows.length === 1 ? ' session' : ' sessions') : '')),
+    width >= 46 && total > 0 && label('  '),
+    width >= 46 && h(Meter, { total, shipped, color, size: width < 56 ? 4 : 7 }));
 }
 
 function SessionRow({ row, focus, width, ageLabel }) {
@@ -282,7 +301,7 @@ function Browser({ data, width, height, filtered, targets }) {
       const prev = items[i - 1];
       const marginTop = y - (prev ? prev.y + prev.size : top);
       return block({ key: row.id, ref:hit(targets,{entry:row.id}), marginTop, height: size, flexShrink: 0 },
-        h(row.folder ? ProjectFolder : Session, { row, width, ageLabel: row.folder ? '' : age(row.updated), focus: !state.sidebar && current?.id === row.id }));
+        h(row.folder ? ProjectFolder : Session, { row, width, ageLabel: row.folder ? packageAge(view.packageTimes?.get(row.project),view) : age(row.updated), focus: !state.sidebar && current?.id === row.id }));
     }));
 }
 
@@ -341,6 +360,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['5 6 7 8', 'In progress / Stopped / History / Archived'],
       ['Tab', 'Next view'],
       ['Projects', 'Open sessions and linked worktrees across machines. Filters affect only tabs and the list.'],
+      ['Pkgs', 'Age of latest committed package record. Highlight a project to see local date and time.'],
       ['Trees', 'Excludes main checkouts and stale registrations. – unavailable · ~ last known · r refresh'],
       ['g', 'Switch between this project and all projects'],
       ['z', 'Fold or expand all projects'],
@@ -607,7 +627,7 @@ export function layout(data, columns, rows) {
   const gap = rows >= 30 && !tabs.length;
   const height = rows - header - (tabs.length ? 3 : 1) - (reading ? 2 : 0) - Number(bar) - (gap ? 2 : 0);
   const drawer = state.sidebar && (state.race || width < 69 || height < 10);
-  const left = drawer ? width : width < 69 ? 0 : width >= 80 ? 32 : 26;
+  const left = drawer ? width : width < 69 ? 0 : width >= 90 ? 38 : width >= 80 ? 36 : 31;
   const right = !state.race && !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
   const lines = state.disk || state.expanded || state.help ? documentLines(data, width) : right ? documentLines(data, right, height) : [];
   return { width, height, header, filter, bar, drawer, left, right, lines, tabs, gap, paging, maxScroll: Math.max(0, lines.length - height) };

@@ -519,3 +519,29 @@ test('phone pointer reader handles split reports and ignores releases and pasted
   read('\x1b[201~\x1b[<65;9;3M');
   assert.deepEqual(hits,[[0,4,23],[65,8,2]]);
 });
+
+test('package dates prefer lockfiles, support nested apps and ignore vendored records', async () => {
+  const { packagePaths } = await import('./packages.mjs');
+  const swift = 'App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved';
+  const paths = ['package.json','app/package.json','pnpm-lock.yaml','node_modules/demo/package-lock.json',
+    swift,'Vendor/demo/Package.swift','server/requirements.txt','lib/Cargo.toml','README.md'];
+  assert.deepEqual(packagePaths(paths).sort(),[swift,'pnpm-lock.yaml','server/requirements.txt','lib/Cargo.toml'].sort());
+  assert.deepEqual(packagePaths(['web/package.json']),['web/package.json']);
+  assert.deepEqual(packagePaths(['README.md']),[]);
+});
+
+test('project package age uses the newest known machine and keeps unknown dates distinct', async () => {
+  const { packageAge } = await import('./view.mjs');
+  const now = Date.UTC(2026,11,17);
+  const day = 86400000;
+  const hosts = [12,3].map(n => ({inventory:{projects:['shop'],counts:new Map(),
+    packages:new Map([['shop',now-n*day]])}}));
+  const view = visible(rows,{...state,query:'nothing here'},hosts);
+  const project = view.nav.find(item => item.project === 'shop');
+  assert.equal(packageAge(project.packageTime,view,now),'3d');
+  assert.equal(packageAge(project.packageTime,{stale:true},now),'~3d');
+  assert.equal(packageAge(undefined,{pending:true}),'…');
+  assert.equal(packageAge(undefined,{pending:true,stale:true}),'–');
+  const output = screen({...state,sidebar:true,nav:9},machines,view,39,24).map(stripVTControlCharacters).join('\n');
+  assert.match(output,/Pkgs 2026-12-\d\d \d\d:\d\d/);
+});

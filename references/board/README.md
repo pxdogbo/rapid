@@ -151,6 +151,18 @@ machines. The main checkout, missing directories and registrations pointing
 at other checkouts are excluded. Projects with only archived documents and
 no worktrees remain accessible through History and Archived.
 
+**Pkgs** shows how long ago a tracked package record changed. Highlight
+a project in the sidebar for the date and time in your local time zone.
+Dash takes the most recent commit time across each machine’s primary
+checkout. It checks nested lockfiles, including npm and Swift, and falls
+back to manifests for ecosystems without a lockfile. A manifest edit
+can include metadata changes. Installs and uncommitted changes do not
+count. This is a history indicator, not a check for available upgrades.
+
+Dates refresh on startup, every five minutes and with **r**. An ellipsis
+means loading, a dash means no date was found and a tilde marks a partial
+or cached result. Git history stays on the owning machine.
+
 Dash checks repositories recorded in session headers, the configured
 worktree root and direct checkouts under `~/Developer`. This read-only
 inventory runs in the background every 30 seconds or when you press **r**.
@@ -248,11 +260,11 @@ each host. The board looks on PATH and in the usual Homebrew and user bins.
 
 - Local notes refresh every 3 seconds. SSH refreshes every 15 seconds.
 - Only explicit hosts are contacted. SSH verifies known host keys and
-  runs the read-only session parser, worktree inventory and disk measurement from standard input. No remote
+  runs the read-only session parser, worktree inventory, package history lookup and disk measurement from standard input. No remote
   installation or listening service is needed.
 - The response includes project and session names, note titles, statuses,
   recorded questions and parking reasons, PR numbers, driver, progress
-  metadata and unread counts. Enter reads only the selected session document
+  metadata, package timestamps and unread counts. Enter reads only the selected session document
   (up to 2 MiB) including its inbox over the same SSH connection method.
   The viewer keeps the document in memory and drops it on close. Snapshots
   and list refreshes never include inbox bodies.
