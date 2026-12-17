@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.74.0 — 2026-12-16
+
+- Keep project counts consistent across Dash tabs. **Open** counts open sessions and **Trees** counts live linked Git worktrees across machines, excluding stale registrations.
+
 ## 1.73.0 — 2026-12-16
 
 - Press **v** in Dash for an animated racetrack. Select a car to inspect its session, see blockers in the pit lane and pause motion with **b**.

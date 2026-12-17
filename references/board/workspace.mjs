@@ -3,7 +3,7 @@
 import { rooms, act } from '../collab-live/invite.mjs';
 import { pages, sessionPages } from './session-view.mjs';
 import { themes, activeTheme } from './themes.mjs';
-import { readTheme, saveTheme, moveSession, openDocument, cleanup, scanDisk, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
+import { readTheme, saveTheme, moveSession, openDocument, cleanup, scanDisk, scanWorktrees, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
 
@@ -80,7 +80,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   let inputs = [], rows, filtersKey;
   function activeTab() {
     const next = [marks.pins, marks.stopped, marks.priorities,
-      ...allSources.flatMap(s => [s.rows, s.error])];
+      ...allSources.flatMap(s => [s.rows, s.error, s.inventory, s.inventoryError])];
     if (next.some((value, i) => value !== inputs[i])) {
       rows = allSources.flatMap(source => {
         const cached = derived.get(source);
@@ -101,7 +101,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       tabs.clear();
     }
     if (tabs.get(state.view)?.sort !== state.sort) {
-      const view = visible(rows, state);
+      const view = visible(rows, state, machines);
       const entries = state.race ? view.list : tree(view.list, state.query.trim() ? new Set() : collapsed);
       tabs.set(state.view, { view, entries, sort: state.sort });
     }
@@ -175,7 +175,13 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       state.palette = false;
       state.notice = 'Selection changed · open actions again';
     }
-    if (typeof state.nav === 'number') state.nav = clamp(state.nav, view.nav.length);
+    if (typeof state.nav === 'number') {
+      // A late inventory can insert project names above the highlighted row.
+      const project = state.sidebar && state.nav >= 8 && frame?.view !== view ?
+        frame?.view.nav[state.nav]?.project : undefined;
+      const moved = project === undefined ? -1 : view.nav.findIndex(item => item.project === project);
+      state.nav = moved < 0 ? clamp(state.nav, view.nav.length) : moved;
+    }
     state.historyReady = archives.every(s => s.updated);
     const selected = entries[state.index];
     if (state.expanded && current?.id !== selected?.id) {
@@ -210,6 +216,17 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     if (targets.some(s => s.busy && !s.updated)) publish();
     await pending;
   }
+  function countWorktrees() {
+    for (const machine of machines) {
+      if (machine.counting) continue;
+      machine.counting = true;
+      void scanWorktrees(machine, controller.signal).finally(() => {
+        machine.counting = false;
+        publish();
+      });
+    }
+  }
+
   function measureDisk() {
     for (const machine of machines) {
       if (machine.scanning) continue;
@@ -295,6 +312,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   function start() {
     let tick = 0;
     reload();
+    countWorktrees();
     measureDisk();
     // Warm local history after the initial render. Remote archives stay
     // on demand, and switching tabs never starts a duplicate SSH scan.
@@ -303,6 +321,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     }, 350);
     timer = setInterval(() => {
       reload(++tick % 5 === 0, tick % 20 === 0);
+      if (tick % 10 === 0) countWorktrees();
       if (tick % 100 === 0) measureDisk();
     }, 3000);
   }
@@ -438,7 +457,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
         return publish();
       }
     }
-    if (!state.disk && !state.collab && key === 'r') { measureDisk(); void reload(); return; }
+    if (!state.disk && !state.collab && key === 'r') { countWorktrees(); measureDisk(); void reload(); return; }
     if (!state.disk && !state.collab && key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
     const step = key === 'downArrow' || key === 'j' ? 1 : key === 'upArrow' || key === 'k' ? -1 :
       key === 'pageDown' ? 10 : key === 'pageUp' ? -10 : 0;

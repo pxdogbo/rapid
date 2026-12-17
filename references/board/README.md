@@ -125,10 +125,21 @@ The launcher never types into an existing chat or terminal.
 ## Views
 
 The header always counts sessions across all projects and configured machines.
-Selecting a project, searching or filtering changes the sidebar counts and
+Selecting a project, searching or filtering changes the tab counts and
 session list. Press **g** from a project to see all open sessions.
 
-The sidebar lists projects in the current view across machines. Press
+The **Projects** columns stay the same on every tab. **Open** counts open
+sessions. **Trees** counts live linked Git worktrees on all configured
+machines. The main checkout, missing directories and registrations pointing
+at other checkouts are excluded. Projects with only archived documents and
+no worktrees remain accessible through History and Archived.
+
+Dash checks repositories recorded in session headers, the configured
+worktree root and direct checkouts under `~/Developer`. This read-only
+inventory runs in the background every 30 seconds or when you press **r**.
+A dash means the inventory is incomplete. A tilde marks a cached count.
+
+Press
 **←** to focus it, move with **↑ ↓**, then press **Enter** to choose.
 On a narrow screen **←** opens a full-width menu. Press **Esc** to return.
 The selected project carries across views. **p** toggles project focus.
@@ -220,7 +231,7 @@ each host. The board looks on PATH and in the usual Homebrew and user bins.
 
 - Local notes refresh every 3 seconds. SSH refreshes every 15 seconds.
 - Only explicit hosts are contacted. SSH verifies known host keys and
-  runs the read-only session parser and disk measurement from standard input. No remote
+  runs the read-only session parser, worktree inventory and disk measurement from standard input. No remote
   installation or listening service is needed.
 - The response includes project and session names, note titles, statuses,
   recorded questions and parking reasons, PR numbers, driver, progress

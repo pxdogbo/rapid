@@ -47,6 +47,10 @@ Say **“Rapid dash”** in chat, even before you start a session. In Rex,
 the dashboard opens beside your chat in the same tab. Outside Rex it opens
 in a terminal window. You can also run **`rapid dash`** from any folder.
 
+The Dash sidebar shows **Open** sessions and live linked Git worktrees
+(**Trees**) per project across all machines. These totals stay the same
+when you change tabs or filters. Press **r** to refresh.
+
 Press **v** in Dash to switch between the list and the racetrack. Working
 sessions with a recorded worktree drive laps. **!** marks a blocker in
 the pits and **◆** marks unread mail. Select a car with **↑ ↓**, press
