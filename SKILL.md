@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.76.0
+version: 1.77.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.

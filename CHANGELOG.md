@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.77.0 — 2026-12-17
+
+- Rapid Invite now says what to do next at every step: when you create or join, in the strip below the chat, in Dash and in `rapid invite status`. `rapid invite help` explains the whole flow.
+
 ## 1.76.0 — 2026-12-17
 
 - Show the latest committed package change beside each Dash project. Highlight a project for its date and time.

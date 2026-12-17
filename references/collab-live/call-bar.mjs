@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rapidHome } from '../sessions.mjs';
 import { isRexPane, rex } from './mux.mjs';
+import { nextStep } from './invite-pane.mjs';
 
 export function showBar(pane,key) {
   const cmd = [process.execPath,fileURLToPath(new URL('./invite.mjs',import.meta.url)),'bar',key];
@@ -20,7 +21,7 @@ export function showBar(pane,key) {
 }
 
 export function barLayout(row, width, confirm = false) {
-  const { role, state, stale, expires, key, unread, leaving } = row;
+  const { role, state, stale, expires, key, leaving } = row;
   const host = role === 'host';
   const live = state === 'connected';
   const peer = host ? 'guest' : 'host';
@@ -33,9 +34,13 @@ export function barLayout(row, width, confirm = false) {
   const title = [' ● External ' + peer + '  ·  ' + status,' ● External ' + peer,' External',' EXT'].find(s => s.length <= space) || '';
   const time = Math.max(0, Math.ceil(expires - Date.now()/1000));
   const timer = Math.floor(time/60) + ':' + String(time%60).padStart(2,'0');
-  const subtitle = confirm ? ' End call for both agents?' : leaving ? ' Local delivery off · closing room' :
-    ' ' + key + '  ·  ' + (title.includes(status) ? '' : status + '  ·  ') + timer +
-      (unread ? '  ·  ' + unread + ' queued' : '') + '  ·  Rapid disconnect';
+  // The next step comes first, so a narrow strip only ever drops the details.
+  const step = nextStep(row);
+  let subtitle = ' ' + (confirm ? 'End call for both agents?' : step);
+  for (const part of confirm ? [] : [timer + ' left', key, 'Rapid disconnect ends it']) {
+    if (subtitle.length + part.length + 5 > width) break;
+    subtitle += '  ·  ' + part;
+  }
   const bg = '\x1b[48;2;36;41;49m';
   const color = live && !stale && !leaving ? '112;227;165' : '252;206;101';
   const first = bg + '\x1b[1;38;2;' + color + 'm' + title.padEnd(space) +

@@ -225,6 +225,8 @@ test('compact header and fixed Storage shortcut keep the detailed local total av
   assert.equal(app.snapshot().state.nav, 'collab');
   app.press('return');
   assert.match(draw(45), /Collab/);
+  assert.match(draw(45), /2  Send the link to one friend/);
+  assert.match(draw(45), /say “Rapid disconnect”/);
   app.press('escape');
   app.press('upArrow');
   assert.equal(app.snapshot().state.nav, app.snapshot().view.nav.length - 1);
