@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.71.0
+version: 1.71.1
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -1364,6 +1364,28 @@ Before doing anything else with a new note:
 
 Do NOT acknowledge with multiple sentences or restate context. The whole point
 is fast capture.
+
+### Write for the person checking Rapid Dash
+
+Users can open a session in **Rapid Dash** and read Overview, Notes, Inbox,
+Collab, Pushes and the full Markdown file without seeing this chat. Every
+agent, including riders, should keep its session readable on its own.
+
+- Keep the one-line title specific. Use short, indented bullets for details.
+  Preserve the existing headings, status markers and PR links.
+- Dash highlights `progress:`, `waiting on:` and `outcome:` in Overview.
+  For longer work, update one `progress:` bullet at meaningful milestones.
+  When blocked, give the exact question and choices in `waiting on:`.
+  Replace stale status text when work resumes or finishes.
+- Write an `outcome:` that says what changed for the user and any important
+  limitation. Keep commit IDs and PR links on their own lines.
+- Give Inbox and Collab entries enough context to act on. Leave out secrets,
+  private invite links, raw logs and internal deliberation.
+
+```md
+- [c] [14:10] Keep workspace totals visible while browsing one project
+  - outcome: The header counts all projects. Sidebar counts follow your filters.
+```
 
 ### "A note" includes a lane a lead dispatched to you
 
