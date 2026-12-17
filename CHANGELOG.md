@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.78.0 — 2026-12-17
+
+- Add a project Kanban view to Rapid Dash. Press **b** to group sessions by status on desktop and phones.
+
 ## 1.77.0 — 2026-12-17
 
 - Rapid Invite now says what to do next at every step: when you create or join, in the strip below the chat, in Dash and in `rapid invite status`. `rapid invite help` explains the whole flow.

@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.77.0
+version: 1.78.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -767,6 +767,10 @@ The Dash sidebar shows **Open** sessions and live linked Git worktrees
 the latest committed package record. Highlight a project in the sidebar
 for the exact local date and time. These totals stay the same
 when you change tabs or filters. Press **r** to refresh.
+
+In a project, press **b** to switch between the list and Kanban. Use
+**← →** for columns, **↑ ↓** for cards, **Enter** for the session and
+**0** for the menu. Cards follow the session notes automatically.
 
 Press **v** in Dash to switch between the list and the racetrack. Working
 sessions with a recorded worktree drive laps. **!** marks a blocker in
