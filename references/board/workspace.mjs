@@ -25,12 +25,13 @@ function actions(state, view, row) {
     add('p', state.project ? 'Show all projects' : 'Focus ' + row.project);
   }
   if (state.home || state.project || row) add('g', state.project ? 'All projects · open sessions' : 'Project overview · ' + (state.home || row.project));
+  add('v', state.race ? 'List view' : 'Racetrack · worktrees');
   add('t', 'Theme · preview colors');
   add('/', 'Search sessions');
   add('s', 'Sort by ' + cycle(sorts, sorts[state.sort]));
   add('m', 'Cycle machines');
   add('f', 'Cycle note states');
-  add('z', 'Collapse or expand all projects');
+  if (!state.race) add('z', 'Collapse or expand all projects');
   add('escape', 'Clear filters', 'Esc');
   add('i', 'Collab · invites and connected agents');
   add('d', 'Storage & cleanup · worktree disk usage / burn guide');
@@ -46,7 +47,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   const savedTheme = readTheme();
   const state = {
     theme: themes.find(t => t.id === savedTheme)?.id ?? themes[0].id,
-    view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
+    race: false, paused: false, view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
     filter: '', query: '', home: scope.home || '', project: scope.focus ? scope.home : '', host: '', nav: 0, sidebar: false, notice: '', confirmation: '',
     command: '', cursor: 0, palette: false, expanded: false, searching: false, help: false,
   };
@@ -94,14 +95,14 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       inputs = next;
       tabs.clear();
     }
-    const key = JSON.stringify([state.query, state.project, state.host, state.filter, ...collapsed]);
+    const key = JSON.stringify([state.race, state.query, state.project, state.host, state.filter, ...collapsed]);
     if (key !== filtersKey) {
       filtersKey = key;
       tabs.clear();
     }
     if (tabs.get(state.view)?.sort !== state.sort) {
       const view = visible(rows, state);
-      const entries = tree(view.list, state.query.trim() ? new Set() : collapsed);
+      const entries = state.race ? view.list : tree(view.list, state.query.trim() ? new Set() : collapsed);
       tabs.set(state.view, { view, entries, sort: state.sort });
     }
     return tabs.get(state.view);
@@ -465,6 +466,18 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       else state.scroll = Math.min(maxScroll, Math.max(0, state.scroll + step));
       return publish();
     }
+    if (key === 'v' || (state.race && !state.sidebar && key === 'escape')) {
+      state.sidebar = false;
+      state.race = !state.race;
+      if (current?.folder) current = current.rows[0];
+      if (!state.race && current) collapsed.delete(current.project);
+      return publish();
+    }
+    if (state.race && key === 'b') {
+      state.paused = !state.paused;
+      return publish();
+    }
+    if (state.race && key === 'z') return;
     if (key === 'g') {
       const home = state.home || state.project || current?.project || '';
       if (home) navigate({ home, focus: !state.project });

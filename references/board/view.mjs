@@ -5,6 +5,7 @@ import wrap from 'wrap-ansi';
 import { overview, pages, sectionLines } from './session-view.mjs';
 import { queue, sorts, states, views } from './model.mjs';
 import { age, clean, displayStatus, machineStatus, plain } from './format.mjs';
+import { Race } from './race.mjs';
 import { priorities } from './workspace.mjs';
 
 import { activeTheme, themes, themeTokens } from './themes.mjs';
@@ -283,6 +284,7 @@ export function documentLines(data, width, limit = Infinity) {
     add('');
     add('Keyboard', c.accent, true);
     for (const [key, description] of [
+      ['v', 'Racetrack / list · b pauses motion · Enter opens session'],
       ['t', 'Preview color themes · Enter saves · Esc cancels'],
       [':  Ctrl+K', 'Find an action or jump to a project'],
       ['↑ ↓  j k', 'Move or scroll'],
@@ -524,20 +526,21 @@ function Footer({ data, width }) {
     state.searching ? [['↵', 'apply'], ['Esc', 'back'], ['^U', 'clear']] :
     state.help || state.expanded ? [['↑↓', 'scroll'], ['Esc', 'back'], ['q', 'quit']] :
     state.sidebar ? [['↑↓', 'move'], ['↵', 'choose'], ['Esc', 'back']] :
-    [['←', compact ? 'menu' : 'sidebar'], [':', compact ? 'act' : 'actions'], ['/', 'find'], ['t', 'theme'], ['?', 'keys'], ['q', 'quit']];
-  if (!compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) {
+    state.race ? [['v','list'],['↑↓','car'],['↵','open'],['b',state.paused ? 'resume' : 'pause'],['2','needs me'],['/', 'find'],['t','theme']] :
+    [['v','race'], ['←', compact ? 'menu' : 'sidebar'], [':', compact ? 'act' : 'actions'], ['/', 'find'], ['t', 'theme'], ['?', 'keys'], ['q', 'quit']];
+  if (!state.race && !compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) {
     if (current) keys.splice(1, 0, ['↵', current.folder ? current.folded ? 'expand' : 'fold' : 'session']);
     if (current && !current.folder) keys.splice(2, 0, ['a', current.archived ? 'restore' : 'archive']);
     if (current?.folder) keys.splice(2, 0, ['z', 'fold all']);
     else if (current && !current.archived) keys.splice(4, 0, ['Space', current.pinned ? 'unpin' : 'pin'], ['u', 'priority'],
       ...(current.open || current.marked ? [['x', current.marked ? 'restore' : 'set aside']] : []));
   }
-  if (!compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) keys.splice(-2, 0, ['d', 'disk']);
+  if (!state.race && !compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) keys.splice(-2, 0, ['d', 'disk']);
   if (state.home && !state.project && !state.sidebar && !state.palette && !state.help && !state.expanded && !state.searching && width >= 55)
     keys.splice(1, 0, ['g', 'project']);
   const gap = compact ? 1 : width >= 112 ? 3 : 2;
   const length = () => keys.reduce((n, [k, name]) => n + stringWidth(k + ' ' + name) + gap, -gap);
-  for (const optional of ['x', 'u', 'Space', 'z', '/', 'd', '↵', 'a', 't']) {
+  for (const optional of ['2','x', 'u', 'Space', 'z', '/', 'd', '↵', 'a', 't']) {
     if (length() <= width - 2) break;
     const i = keys.findIndex(([k]) => k === optional);
     if (i !== -1) keys.splice(i, 1);
@@ -554,9 +557,9 @@ export function layout(data, columns, rows) {
   const bar = !state.collab && !state.disk && !state.palette && !state.expanded && !state.help && !!(filter || state.searching);
   const reading = !state.move && state.expanded && state.document && !state.help;
   const height = rows - header - 1 - (reading ? 2 : 0) - Number(bar) - (rows >= 30 ? 2 : 0);
-  const drawer = state.sidebar && (width < 69 || height < 10);
+  const drawer = state.sidebar && (state.race || width < 69 || height < 10);
   const left = drawer ? width : width < 69 ? 0 : width >= 100 ? 26 : 22;
-  const right = !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
+  const right = !state.race && !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
   const lines = state.disk || state.expanded || state.help ? documentLines(data, width) : right ? documentLines(data, right, height) : [];
   return { width, height, header, filter, bar, drawer, left, right, lines, maxScroll: Math.max(0, lines.length - height) };
 }
@@ -573,6 +576,7 @@ export function Dashboard({ data, columns, rows, sizes = layout(data, columns, r
     h(Document, { lines, scroll: state.scroll, width, height }) : h(Storage, { data, width, height })) :
     state.palette ? h(Palette, { data, width, height }) :
     state.help || state.expanded ? h(Document, { lines, scroll: state.scroll, width, height }) :
+    state.race && !drawer ? h(Race, { data, width, height, style }) :
     h(Box, { width, height, flexShrink: 0 },
       left > 0 && h(Sidebar, { state, view, width: left, height }),
       !drawer && h(Browser, { data, width: width - left - right, height, filtered: bar }),

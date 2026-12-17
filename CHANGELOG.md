@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.73.0 — 2026-12-16
+
+- Press **v** in Dash for an animated racetrack. Select a car to inspect its session, see blockers in the pit lane and pause motion with **b**.
+
 ## 1.72.0 — 2026-12-16
 
 - Press **t** in Dash to preview ten color themes. Enter saves your choice on this machine. Esc restores the previous colors.

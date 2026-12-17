@@ -26,6 +26,20 @@ Press **Esc** to close the palette. **/** searches the session contents.
 When the terminal is wide enough, a panel previews the selected queue.
 Press **Enter** on any session for a full-width, scrollable version.
 
+## Racetrack
+
+Press **v** in Dash to switch between the list and the racetrack. Working
+sessions with a recorded worktree drive laps. **!** marks a blocker in
+the pits and **◆** marks unread mail. Select a car with **↑ ↓**, press
+**Enter** to read the session, or **b** to pause motion.
+
+Each number links a car to a session on the visible page. Cars follow
+session notes and the existing dashboard refresh. Speed and position are
+illustrative. No extra Git or SSH checks run during animation. Offline
+machines and sessions without a recorded checkout stay stationary.
+Press **2** for sessions needing attention or **1** for all open sessions.
+Filters and themes still work. Small panes show the roster alone.
+
 ## Color themes
 
 Press **t** or choose **Theme** from the action palette. Use the arrow keys

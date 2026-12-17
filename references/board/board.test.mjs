@@ -402,3 +402,36 @@ test('theme preview is reversible, scoped to the viewer and persisted only on En
   assert.equal(createWorkspace([]).snapshot().state.theme,'rapid');
   app.stop();
 });
+
+test('racetrack uses note signals, keeps selection, and never sends checkout paths', async () => {
+  const { condition, circuit } = await import('./race.mjs');
+  const car = summary('run', '# rapid/run\n**Worktree:** /private/example/run\n## Notes\n- [~] Active', 1);
+  assert.equal(car.worktree,'run');
+  assert.ok(!JSON.stringify(car).includes('/private/'));
+  const help = summary('pit', '# rapid/pit\n**Worktree:** ~/worktrees/repo/pit\n## Notes\n- [!] Decision\n- [~] Active', 2);
+  const app = createWorkspace([{name:'garage',local:true,rows:[car,help]}]);
+  const id = app.snapshot().current.id;
+  app.press('v');
+  const data = app.snapshot();
+  assert.equal(data.current.id,id);
+  assert.deepEqual(data.entries.map(row => condition(row)[0]),['▶','!']);
+  assert.equal(condition({...data.current,stale:true})[0],'?');
+  assert.equal(condition({...data.current,worktree:undefined})[1],'No tree');
+  for (const [columns,rows] of [[30,9],[45,22],[118,46]]) {
+    const text = stripVTControlCharacters(renderToString(createElement(Dashboard,
+      {data,columns,rows}),{columns}));
+    assert.equal(text.split('\n').length,rows);
+    assert.ok(text.includes('! Help'));
+    if (rows > 10) assert.ok(text.includes('PIT LANE'));
+  }
+  app.press('b');
+  assert.ok(app.snapshot().state.paused);
+  app.press('downArrow');
+  app.press('escape');
+  assert.equal(app.snapshot().current.slug,'pit');
+  assert.equal(app.snapshot().state.race,false);
+  app.stop();
+  const path = circuit(40,12);
+  assert.equal(new Set(path.map(([x,y]) => x+','+y)).size,path.length);
+  assert.ok(path.every(([x,y]) => x >= 0 && x+4 <= 40 && y >= 0 && y < 12));
+});
