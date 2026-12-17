@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.71.1 — 2026-12-16
+
+- Guide agents to write clear progress updates, questions and outcomes for people checking sessions in Rapid Dash.
+
 ## 1.71.0 — 2026-12-16
 
 - Archive or restore a session from the list or its document. Dash confirms the session and machine before moving its file.
