@@ -26,6 +26,23 @@ Press **Esc** to close the palette. **/** searches the session contents.
 When the terminal is wide enough, a panel previews the selected queue.
 Press **Enter** on any session for a full-width, scrollable version.
 
+## Phone layout
+
+At 30–68 columns and at least 14 rows, Dash moves navigation to the bottom.
+**1 Open**, **2 For me**, **5 Active**, **v Race** and **← Menu** keep their
+keyboard shortcuts. The number after the dot is the session count. Below 40
+columns, **Me** and **Work** stand for **For me** and **Active**.
+
+Tap a session or car to read it, tap a folder to fold it, or use **Prev**
+and **Next** to move through a long list. In a session, the bar switches to
+**Back**, **Up**, **Down**, **Inbox** and **Next**. Menu includes projects,
+history, archived sessions, storage and collaboration. Confirmation prompts
+still require the keyboard.
+
+Taps require a terminal that sends SGR mouse events. Keys work in every
+terminal. Set `RAPID_NO_MOUSE=1` to keep native terminal selection instead.
+Widening the pane brings back the desktop layout without losing your place.
+
 ## Racetrack
 
 Press **v** in Dash to switch between the list and the racetrack. Working
