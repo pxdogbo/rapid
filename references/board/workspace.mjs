@@ -4,7 +4,7 @@ import { rooms, act } from '../collab-live/invite.mjs';
 import { pages, sessionPages } from './session-view.mjs';
 import { themes, activeTheme } from './themes.mjs';
 import { readTheme, saveTheme, moveSession, openDocument, cleanup, scanDisk, scanWorktrees, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
-import { filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
+import { groupCards, moveCard, filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
 
 const cycle = (values, value) => values[(values.indexOf(value) + 1) % values.length];
@@ -25,14 +25,15 @@ function actions(state, view, row) {
     add('p', state.project ? 'Show all projects' : 'Focus ' + row.project);
   }
   if (state.home || state.project || row) add('g', state.project ? 'All projects · open sessions' : 'Project overview · ' + (state.home || row.project));
+  if (state.project && !state.race) add('b', state.kanban ? 'List view' : 'Kanban · group sessions by status');
   add('v', state.race ? 'List view' : 'Racetrack · worktrees');
   add('t', 'Theme · preview colors');
   add('/', 'Search sessions');
   add('s', 'Sort by ' + cycle(sorts, sorts[state.sort]));
   add('m', 'Cycle machines');
   add('f', 'Cycle note states');
-  if (!state.race) add('z', 'Collapse or expand all projects');
-  add('escape', 'Clear filters', 'Esc');
+  if (!state.race && !state.kanban) add('z', 'Collapse or expand all projects');
+  add('escape', state.kanban || state.race ? 'Return to list' : 'Clear filters', 'Esc');
   add('i', 'Collab · invites and connected agents');
   add('d', 'Storage & cleanup · worktree disk usage / burn guide');
   add('r', 'Refresh machines');
@@ -47,7 +48,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   const savedTheme = readTheme();
   const state = {
     theme: themes.find(t => t.id === savedTheme)?.id ?? themes[0].id,
-    race: false, paused: false, view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
+    kanban:false, race: false, paused: false, view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
     filter: '', query: '', home: scope.home || '', project: scope.focus ? scope.home : '', host: '', nav: 0, sidebar: false, notice: '', confirmation: '',
     command: '', cursor: 0, palette: false, expanded: false, searching: false, help: false,
   };
@@ -95,15 +96,16 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       inputs = next;
       tabs.clear();
     }
-    const key = JSON.stringify([state.race, state.query, state.project, state.host, state.filter, ...collapsed]);
+    const key = JSON.stringify([state.kanban, state.race, state.query, state.project, state.host, state.filter, ...collapsed]);
     if (key !== filtersKey) {
       filtersKey = key;
       tabs.clear();
     }
     if (tabs.get(state.view)?.sort !== state.sort) {
       const view = visible(rows, state, machines);
-      const entries = state.race ? view.list : tree(view.list, state.query.trim() ? new Set() : collapsed);
-      tabs.set(state.view, { view, entries, sort: state.sort });
+      const lanes = state.kanban ? groupCards(view.list) : null;
+      const entries = lanes ? lanes.flatMap(lane => lane.rows) : state.race ? view.list : tree(view.list, state.query.trim() ? new Set() : collapsed);
+      tabs.set(state.view, { view, entries, lanes, sort: state.sort });
     }
     return tabs.get(state.view);
   }
@@ -166,7 +168,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
 
   function publish(keep = true) {
     if (controller.signal.aborted) return;
-    const { view, entries } = activeTab();
+    const { view, entries, lanes } = activeTab();
     const found = keep && current ? entries.findIndex(item => item.id === current.id) : -1;
     const first = state.index === -1 ? entries.findIndex(r => !r.folder) : state.index;
     state.index = clamp(found < 0 ? first : found, entries.length);
@@ -196,7 +198,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     if (state.collab && !state.rooms.some(r => r.key === state.collab.key)) {
       state.collab = { key: state.rooms[0]?.key };
     }
-    frame = { state: { ...state }, peers: connections(), view, entries, current, commands };
+    frame = { state: { ...state }, peers: connections(), view, entries, lanes, current, commands };
     for (const notify of listeners) notify();
   }
 
@@ -336,6 +338,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     state.view = view;
     state.index = -1;
     state.project = project;
+    if (!project) state.kanban = false;
     collapsed.delete(project);
     state.sidebar = false;
     current = undefined;
@@ -485,8 +488,17 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       else state.scroll = Math.min(maxScroll, Math.max(0, state.scroll + step));
       return publish();
     }
+    if ((key === 'b' && state.project && !state.race) ||
+        (state.kanban && !state.sidebar && key === 'escape')) {
+      state.sidebar = false;
+      state.kanban = !state.kanban;
+      if (current?.folder) current = current.rows[0];
+      if (!state.kanban && current) collapsed.delete(current.project);
+      return publish();
+    }
     if (key === 'v' || (state.race && !state.sidebar && key === 'escape')) {
       state.sidebar = false;
+      state.kanban = false;
       state.race = !state.race;
       if (current?.folder) current = current.rows[0];
       if (!state.race && current) collapsed.delete(current.project);
@@ -496,7 +508,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       state.paused = !state.paused;
       return publish();
     }
-    if (state.race && key === 'z') return;
+    if ((state.race || state.kanban) && key === 'z') return;
     if (key === 'g') {
       const home = state.home || state.project || current?.project || '';
       if (home) navigate({ home, focus: !state.project });
@@ -529,7 +541,12 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       }
       if ([' ', 'x', 'u', 'z', 'p'].includes(key)) return;
     }
-    if (left) {
+    if (state.kanban && (left || step || key === 'rightArrow' || key === 'l')) {
+      const row = moveCard(frame.lanes,current,step ? 0 : left ? -1 : 1,step);
+      state.index = frame.entries.indexOf(row);
+      return publish(false);
+    }
+    if (left || (state.kanban && key === '0')) {
       state.sidebar = true;
       state.nav = state.view;
       return publish();
@@ -586,6 +603,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       return;
     }
     if (action.delta && !state.sidebar && !state.expanded) {
+      if (state.kanban) return press(action.delta < 0 ? 'upArrow' : 'downArrow');
       state.index = Math.max(0,state.index + action.delta);
       return publish(false);
     }

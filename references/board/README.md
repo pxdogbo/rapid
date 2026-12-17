@@ -43,6 +43,25 @@ Taps require a terminal that sends SGR mouse events. Keys work in every
 terminal. Set `RAPID_NO_MOUSE=1` to keep native terminal selection instead.
 Widening the pane brings back the desktop layout without losing your place.
 
+## Project Kanban
+
+Select a project in the sidebar or press **p** on a session. Press **b**
+or choose **Kanban** in Actions. The board keeps your current tab, sort,
+machine and search. **4** shows all current sessions. History and Archived
+remain available with **7** and **8**.
+
+Each card represents one session. Columns group queued work, active work,
+requests for attention, work ready to ship, finished sessions and stopped
+sessions. A blocker, unread message or handoff takes precedence over active
+work. Cards move automatically as sessions change. Navigating the board
+leaves the underlying notes alone.
+
+Use **← →** to cycle through populated columns and **↑ ↓** to select a
+card. **Enter** opens the session. **Esc** returns to the board, then to
+the list. **0** opens the sidebar. On a phone, tap **Kanban** beside the
+project name, use the bottom arrows for columns and tap a card to read it.
+**v** switches to the racetrack, where **b** pauses motion.
+
 ## Racetrack
 
 Press **v** in Dash to switch between the list and the racetrack. Working

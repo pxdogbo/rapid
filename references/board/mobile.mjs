@@ -27,6 +27,8 @@ export function mobileTabs(state, view, width) {
   if (state.disk) return [back,up,down,['tab','Tab','Mac','aqua']];
   if (state.expanded) return [back,up,down,['i','i','Inbox','pink'],['tab','Tab','Next','aqua']];
   if (state.sidebar) return [back,up,down,['return','↵','Choose','green']];
+  if (state.kanban) return [ ['b','b','List','accent'],['leftArrow','←','Prev','violet'],
+    ['rightArrow','→','Next','blue'],['v','v','Race','yellow'],['0','0','Menu','aqua'] ];
   return [
     ['1','1','Open','green',0],
     ['2','2',width < 40 ? 'Me' : 'For me','pink',1],

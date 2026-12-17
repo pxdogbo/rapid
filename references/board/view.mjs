@@ -6,6 +6,7 @@ import { overview, pages, sectionLines } from './session-view.mjs';
 import { queue, sorts, states, views } from './model.mjs';
 import { age, clean, displayStatus, machineStatus, plain } from './format.mjs';
 import { mobileTabs } from './mobile.mjs';
+import { Kanban } from './kanban.mjs';
 import { Race } from './race.mjs';
 import { nextStep } from '../collab-live/invite-pane.mjs';
 import { priorities } from './workspace.mjs';
@@ -349,6 +350,7 @@ export function documentLines(data, width, limit = Infinity) {
     add('Keyboard', c.accent, true);
     for (const [key, description] of [
       ['Phone', 'Tap tabs and sessions where supported. Use the displayed keys anywhere.'],
+      ['b', 'Project Kanban / list · ← → column · ↑ ↓ card · 0 menu'],
       ['v', 'Racetrack / list · b pauses motion · Enter opens session'],
       ['t', 'Preview color themes · Enter saves · Esc cancels'],
       [':  Ctrl+K', 'Find an action or jump to a project'],
@@ -588,6 +590,11 @@ function Footer({ data, width }) {
     return line(props, label(hint, c.accent));
   }
   if (state.confirmation) return line(props, label(state.confirmation, c.green));
+  if (state.kanban && !state.sidebar && !state.palette && !state.searching && !state.help) {
+    return line(props,label(width < 62 ? 'b list  ←→  ↑↓  ↵ open' :
+      'b list   ←→ column   ↑↓ card   ↵ open   0 menu   / find',c.accent,true),
+      error && label('   ! '+error.name,c.yellow));
+  }
   if (error && !state.help && !state.palette && !state.searching) {
     return line(props, fluid(label(machineStatus(error), c.yellow)), label(' r retry', c.white));
   }
@@ -630,9 +637,9 @@ export function layout(data, columns, rows) {
   const reading = !state.move && state.expanded && state.document && !state.help;
   const gap = rows >= 30 && !tabs.length;
   const height = rows - header - (tabs.length ? 3 : 1) - (reading ? 2 : 0) - Number(bar) - (gap ? 2 : 0);
-  const drawer = state.sidebar && (state.race || width < 69 || height < 10);
+  const drawer = state.sidebar && (state.kanban || state.race || width < 69 || height < 10);
   const left = drawer ? width : width < 69 ? 0 : width >= 90 ? 38 : width >= 80 ? 36 : 31;
-  const right = !state.race && !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
+  const right = !state.kanban && !state.race && !drawer && width >= 126 && current && !current.folder ? Math.min(56, Math.floor(width * .32)) : 0;
   const lines = state.disk || state.expanded || state.help ? documentLines(data, width) : right ? documentLines(data, right, height) : [];
   return { width, height, header, filter, bar, drawer, left, right, lines, tabs, gap, paging, maxScroll: Math.max(0, lines.length - height) };
 }
@@ -650,6 +657,7 @@ export function Dashboard({ data, columns, rows, targets, sizes = layout(data, c
     h(Document, { lines, scroll: state.scroll, width, height }) : h(Storage, { data, width, height })) :
     state.palette ? h(Palette, { data, width, height }) :
     state.help || state.expanded ? h(Document, { lines, scroll: state.scroll, width, height }) :
+    state.kanban && !drawer ? h(Kanban, {data,width,height,style,target:id => hit(targets,{entry:id})}) :
     state.race && !drawer ? h(Race, { data, width, height, style, rowTarget:id => hit(targets,{entry:id}) }) :
     h(Box, { width, height, flexShrink: 0 },
       left > 0 && h(Sidebar, { state, view, width: left, height, targets }),
@@ -662,7 +670,9 @@ export function Dashboard({ data, columns, rows, targets, sizes = layout(data, c
     bar && line({ paddingX: 1, backgroundColor: c.selected },
       fluid(label(state.searching ? '/ ' + state.query + '▏' : filter, c.accent, true,
         { wrap: state.searching ? 'truncate-start' : 'truncate-end' })), !state.searching &&
-        line({ref:hit(targets,{key:state.project ? 'g' : 'escape'})},muted(state.project ? ' g All projects' : ' Esc clear'))),
+        state.project && !state.race && line({ref:hit(targets,{key:'b'})},label(state.kanban ? ' b List ' : ' b Kanban ',c.accent,true)),
+      !state.searching && line({ref:hit(targets,{key:state.project ? 'g' : 'escape'})},
+        muted(state.project ? (width < 50 ? ' g All' : ' g All projects') : ' Esc clear'))),
     gap && line({}),
     !state.move && state.expanded && state.document && !state.help && h(SessionHeader, {data, width}),
     body, gap && line({}), tabs.length ? h(TabBar,{tabs,width,targets}) : h(Footer, { data, width }),

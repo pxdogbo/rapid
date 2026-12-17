@@ -547,3 +547,59 @@ test('project package age uses the newest known machine and keeps unknown dates 
   const output = screen({...state,sidebar:true,nav:9},machines,view,39,24).map(stripVTControlCharacters).join('\n');
   assert.match(output,/Pkgs 2026-12-\d\d \d\d:\d\d/);
 });
+
+test('project Kanban keeps the same session through layout and status changes', () => {
+  const make = (slug,status,project='shop') => ({...row,slug,project,unread:0,
+    notes:[{status,text:'Update checkout',reason:status === 'needs-you' ? 'waiting on: Pick a date' : undefined}]});
+  const host = {name:'desk',local:true,rows:[make('wait','queued'),make('run','working'),
+    make('help','needs-you'),make('ready','done'),make('sent','shipped'),make('other','working','elsewhere')]};
+  const app = createWorkspace([host],3,{home:'shop',focus:true});
+  const selected = app.snapshot().current.id;
+  app.press('b');
+  assert.equal(app.snapshot().current.id,selected);
+  assert.deepEqual(app.snapshot().lanes.map(l => l.title),['Queued','Working','Needs me','To ship','Finished']);
+  app.press('rightArrow');
+  assert.equal(app.snapshot().current.slug,'help');
+  for (const [columns,rows] of [[30,9],[39,24],[80,25],[144,40]]) {
+    const text = stripVTControlCharacters(renderToString(createElement(Dashboard,
+      {data:app.snapshot(),columns,rows}),{columns}));
+    assert.match(text,/Kanban/);
+    assert.match(text,/Pick a date/);
+    assert.equal(text.split('\n').length,rows);
+    assert.ok(text.split('\n').every(line => stringWidth(line)<=columns));
+  }
+  host.rows = host.rows.map(r => r.slug === 'help' ? make('help','working') : r);
+  app.press('s');
+  assert.equal(app.snapshot().current.slug,'help');
+  assert.equal(app.snapshot().current.status,'working');
+  app.press('b');
+  assert.equal(app.snapshot().current.slug,'help');
+  app.press('b');
+  app.press('0');
+  assert.equal(app.snapshot().state.sidebar,true);
+  app.press('escape');
+  app.press('g');
+  assert.equal(app.snapshot().state.kanban,false);
+  app.stop();
+});
+
+test('Kanban respects search text, empty views, race mode and session shortcuts', () => {
+  const app = createWorkspace([{...machines[0],local:true}],3,{home:'shop',focus:true});
+  app.tap({key:'b'});
+  app.press('/');
+  app.press('b','b');
+  assert.equal(app.snapshot().state.kanban,true);
+  app.press('escape');
+  app.press('3');
+  app.press('rightArrow');
+  app.press('4');
+  app.tap({entry:app.snapshot().current.id});
+  assert.equal(app.snapshot().state.expanded,true);
+  app.press('escape');
+  assert.equal(app.snapshot().state.kanban,true);
+  app.press('v');
+  app.press('b');
+  assert.equal(app.snapshot().state.kanban,false);
+  assert.equal(app.snapshot().state.paused,true);
+  app.stop();
+});

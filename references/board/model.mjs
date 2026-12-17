@@ -134,3 +134,32 @@ export function queue(row) {
   return [...row.notes].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) ||
     (a.status === 'shipped' ? b.n - a.n : a.n - b.n));
 }
+
+export const boardColumns = [
+  ['Queued','violet','○'], ['Working','blue','◐'], ['Needs me','pink','!'],
+  ['To ship','yellow','◒'], ['Finished','green','✓'], ['Stopped','muted','Ⅱ'],
+];
+
+function stage(row) {
+  if (row.archived || row.completed) return 4;
+  if (row.stopped) return 5;
+  if (row.attention || row.handoff) return 2;
+  if (row.working) return 1;
+  return row.status === 'done' ? 3 : 0;
+}
+
+// Keep the existing sort within each column. The selection still uses the
+// workspace's stable machine/session ID, even when a refresh moves a card.
+export function groupCards(list) {
+  const lanes = boardColumns.map(([title,tone,icon]) => ({title,tone,icon,rows:[]}));
+  for (const row of list) lanes[stage(row)].rows.push(row);
+  return lanes.filter(lane => lane.rows.length);
+}
+
+export function moveCard(lanes, current, horizontal, vertical) {
+  const column = lanes.findIndex(lane => lane.rows.includes(current));
+  if (column < 0) return current;
+  const next = lanes[(column+horizontal+lanes.length)%lanes.length];
+  const index = lanes[column].rows.indexOf(current) + vertical;
+  return next.rows[Math.max(0,Math.min(index,next.rows.length-1))];
+}
