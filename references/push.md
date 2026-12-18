@@ -272,10 +272,10 @@ Behavior:
       --stamp`. It checks git and GitHub and writes the result into **every**
       session doc of this repo, riders' included: `(open)` → `(merged <date>)`,
       a `[c]` note whose commits reached `main` → `[x]` with its PR, and the
-      `**Shipped:**` header (`yes` / `no — <what isn't on main>`). In Claude
-      Code a hook already runs it after every `gh pr create`, `gh pr merge`
-      and `git push` (and keeps looking while a PR is still open); Codex and
-      OpenCode have no hooks, so run it yourself. Running it twice is harmless.
+      `**Shipped:**` header (`yes` / `no — <what isn't on main>`). Where the
+      harness runs rapid's hooks, one already runs it after every `gh pr
+      create`, `gh pr merge` and `git push` (and keeps looking while a PR is
+      still open); otherwise run it yourself. Running it twice is harmless.
 16. **Bring `main` forward — both checkouts.** A merged batch that nobody pulled
     means the next note branches off stale code and re-ships what just landed:
     ```

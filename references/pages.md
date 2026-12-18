@@ -11,11 +11,12 @@ to come back to work you left.
 
 ## How it works
 
-- `references/hooks/session-page.mjs` runs as a `PostToolUse` hook on
-  `Write|Edit|MultiEdit|Bash`. If any doc in `sessions/` changed since its last
+- `references/hooks/session-page.mjs` runs as a hook after file edits and
+  shell commands (in Claude Code: `PostToolUse` on `Write|Edit|MultiEdit|Bash`). If any doc in `sessions/` changed since its last
   upload, it starts a detached `--sync` and returns at once, so no tool call
-  waits on the network. Collab panes are Claude Code too, so tmux sessions are
-  covered by the same hook.
+  waits on the network. Collab panes run the same hooks, so tmux and Rex
+  sessions are covered too. In a harness without hooks the page updates the
+  next time any hooked chat runs.
 - It parses each doc (header fields, `## Notes` statuses and sub-bullets, PR
   URLs, `## Pushes`) and sends it to sesh's `rapid-session` template; the
   board goes to `rapid-board`.

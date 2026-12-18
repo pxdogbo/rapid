@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.80.0
+version: 1.80.1
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -427,9 +427,9 @@ laptop?".
    it, paste it) while a route you're connected to is still untested.
 
 - **Enforced on every reply.** The `refusal-check` hook runs before each
-  reply. In Claude Code a fast model judges every reply: is it a refusal,
-  was the checklist really done, does it list what was tried? In Codex a
-  quicker word check does the same. If any answer is no, the reply comes
+  reply. Where the harness can run a model as a hook, a fast model judges
+  every reply: is it a refusal, was the checklist really done, does it list
+  what was tried? Elsewhere a quicker word check does the same. If any answer is no, the reply comes
   back to you with the checklist, once per turn. Do the checklist then;
   don't just add a list.
 - **Proper routes only, not hacks.** An alternative is another real way to
@@ -453,9 +453,9 @@ Sub-agents run out of sight, can't be talked to or stopped, and come back
 with a confident summary the user never watched being made. So in **every**
 rapid session (solo, driver or rider):
 
-- **Never start a sub-agent or helper agent.** That means Claude Code's
-  Agent tool (any type: Explore, Plan, general-purpose, fork, …),
-  workflows, Codex's agents, a background `claude -p` / `codex exec` run,
+- **Never start a sub-agent or helper agent.** That means your harness's
+  sub-agent or task tool (Claude Code's Agent tool of any type, Codex's
+  agents, …), workflows, a background headless run (`claude -p`, `codex exec`),
   or anything else that hands part of the job to another model you don't
   show the user. Lookups and reviews too: read, search and check things
   yourself.
@@ -470,7 +470,8 @@ rapid session (solo, driver or rider):
 
 ## 🔴 Stuck on a command only the user could run — a rider runs it
 
-Agents keep stopping to ask the user to type `! <command>`, then sit idle
+Agents keep stopping to ask the user to type a shell line into the chat
+(`! <command>` in Claude Code and Codex), then sit idle
 until they come back. In a live collab the agents do it for each other:
 the driver types the `!` line into a rider's chat, where it runs as the
 user's own command and the output lands in that chat.
@@ -1172,7 +1173,7 @@ one.
    - Doc-only: `Started rapid/<slug> (doc-only — not in a git repo). Drop notes anytime.`
 
    **Session page.** Right after writing the doc, run
-   `node ~/.claude/skills/rapid/references/hooks/session-page.mjs --url <slug>`.
+   `node <skill-dir>/references/hooks/session-page.mjs --url <slug>`.
    It prints the session's live page link instantly (no network: the id is
    picked locally and the upload runs in the background), or nothing when
    session pages aren't set up. If it printed a link, add it as a second line:
@@ -1181,7 +1182,7 @@ one.
    included). See `references/pages.md`.
 
    **Register the window.** If this chat runs in tmux or Rex (`$TMUX_PANE` or `$REX_BLOCK` is set),
-   run `node ~/.claude/skills/rapid/references/collab-live/relay.mjs bind <slug>`
+   run `node <skill-dir>/references/collab-live/relay.mjs bind <slug>`
    right after binding the session — instant, local, prints one line. That is
    what lets peers message this chat directly (live collab) wherever it sits,
    including at the repo root where its directory can't name it. Do it on
@@ -1255,7 +1256,7 @@ only the ones that still have a session doc.
   hook prints its one-line result next to your next merge or worktree
   command: pass that line on to the user once, in plain words.
 - **On demand.** `wash`, the menu's Cleanup option and `burn` run it:
-  `node ~/.claude/skills/rapid/references/hooks/reap.mjs --apply --idle-hours 1`
+  `node <skill-dir>/references/hooks/reap.mjs --apply --idle-hours 1`
   from anywhere inside the repo. Without `--apply` it prints the plan and
   changes nothing; `--json` gives the result as data.
 
@@ -1321,8 +1322,9 @@ Every run adds one line to `~/.rapid/reap.log`.
 
 ### Ship state — the doc says what reached `main`
 
-After every `gh pr create`, `gh pr merge` and `git push` (a Claude Code hook)
-and at the start of every reap sweep, `node <skill-dir>/references/hooks/reap.mjs
+After every `gh pr create`, `gh pr merge` and `git push` (by hook, where the
+harness runs rapid's hooks; otherwise run it yourself after a merge) and at
+the start of every reap sweep, `node <skill-dir>/references/hooks/reap.mjs
 --stamp` checks git and GitHub and writes the answer into **every** live
 session doc of the repo, riders' docs included:
 
@@ -1771,7 +1773,7 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
   your own chat, invisible to the peer — the opposite of what was asked.
 - **Reach a peer yourself — never ask the user to relay to a chat that's open
   in tmux.** If `collab_send` reports a doc-only fallback, look before asking:
-  `node ~/.claude/skills/rapid/references/collab-live/relay.mjs find <slug>`,
+  `node <skill-dir>/references/collab-live/relay.mjs find <slug>`,
   then `tmux list-panes -a -F '#{pane_id} #{pane_current_path} #{pane_current_command}'`
   and `tmux capture-pane -p -t <pane> | tail -30` on the likely panes (same
   repo) to spot the chat (it says its slug, or its recent work matches the
@@ -1879,7 +1881,7 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
 
 User: `/rapid menu`
 
-Claude (this chat had no session):
+Agent (this chat had no session):
 1. Config exists (not a first run). Does a CHEAP local scan of `sessions/` for
    this repo — no network.
 2. Renders the menu (logo header with the live version) and stops:
@@ -1910,14 +1912,14 @@ Claude (this chat had no session):
 
 User: `1`
 
-Claude: starts a New session (Step 2a/2b) and replies `Started rapid/turbo-kart
+Agent: starts a New session (Step 2a/2b) and replies `Started rapid/turbo-kart
 at <worktree>. Drop notes anytime.`
 
 ## Example — `/rapid <note>` (skip the menu, capture now)
 
 User: `/rapid the avatar in the sidebar feels too small`
 
-Claude (this chat had no session — a note is attached, so skip the menu):
+Agent (this chat had no session — a note is attached, so skip the menu):
 1. Config exists (not a first run).
 2. Generates slug `turbo-kart`, no collision in `sessions/` or `archive/`.
 3. Creates the worktree + branch (Step 2b).
@@ -1928,14 +1930,14 @@ Claude (this chat had no session — a note is attached, so skip the menu):
 
 User (3 minutes later, same chat): `also the title bar text wraps weird at 1280px`
 
-Claude (drive-by note, this chat owns `turbo-kart`):
+Agent (drive-by note, this chat owns `turbo-kart`):
 1. Appends note 2 to `turbo-kart.md` as `[ ]`.
 2. Replies: `Noted (queued as note 2). Finishing avatar size first.`
 3. Continues.
 
 User (later, in **a different chat**): `/rapid the export button is dead`
 
-Claude in that other chat:
+The agent in that other chat:
 1. Step 2a scans `sessions/` for empty docs. `turbo-kart.md` has live
    notes, so it's NOT reusable; no other empty docs exist.
 2. Falls through to 2b: generates slug `nitro-scooter`, creates its own
@@ -1952,7 +1954,7 @@ Both sessions run concurrently, each chat operating on its own slug.
 User (in the same chat as `turbo-kart`, after `push` + merge):
 `wash`
 
-Claude:
+Agent:
 1. Reads `turbo-kart.md`. All notes are `[x]` shipped, no parked, no
    uncommitted, no in-progress. No risk → skip confirmation.
 2. Empties the `## Notes` block, leaves the `## Pushes` history intact.
@@ -1961,7 +1963,7 @@ Claude:
 
 User (next message): `the empty state copy on the dashboard reads weird`
 
-Claude:
+Agent:
 1. This chat still owns `turbo-kart`. Appends as note 1 of the new batch.
 2. Replies: `Noted (in progress now): empty-state copy on the dashboard
    — looking now.`
@@ -1969,5 +1971,5 @@ Claude:
 
 User later: `link 3`
 
-Claude: prints the 3 most recent PR URLs from `## Pushes` (the pre-wash
+Agent: prints the 3 most recent PR URLs from `## Pushes` (the pre-wash
 batch is still there).

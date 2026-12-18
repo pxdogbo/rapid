@@ -48,7 +48,7 @@ from about 60 GB to 7 GB in two weeks, with no single large file to blame.
 | Web build output (`.next`) left in finished worktrees | up to 1 GB each | The worktree stayed, so its build output stayed |
 
 The sweep removes only what can be rebuilt. **Steps 2, 3, 4 and 6 are done
-by the reap script** (`node ~/.claude/skills/rapid/references/hooks/reap.mjs
+by the reap script** (`node <skill-dir>/references/hooks/reap.mjs
 --apply --idle-hours 1`, which also reports the GB it freed), so run the
 script and then do step 5 by hand. The steps are listed in full so you know
 what it did, for the current repo only:
@@ -165,7 +165,7 @@ Behavior:
    worktree is ready for the next note.
 5. **Reap the repo's finished sessions and build leftovers.** Run the reap
    script (SKILL.md "The reap sweep") from inside the repo:
-   `node ~/.claude/skills/rapid/references/hooks/reap.mjs --apply --idle-hours 1`.
+   `node <skill-dir>/references/hooks/reap.mjs --apply --idle-hours 1`.
    It removes every worktree whose work is all on `main`, archives its doc,
    strips build leftovers from idle worktrees it keeps, and skips anything
    uncommitted, unshipped, parked, blocked, in use or used in the last hour.
@@ -326,7 +326,7 @@ Behavior:
 1. **Resolve the current repo** (`git rev-parse --show-toplevel`). Not in a
    repo → reply `tidy needs a git repo — cd into one first.` and stop.
 2. **Run the reap script** (SKILL.md "The reap sweep"):
-   `node ~/.claude/skills/rapid/references/hooks/reap.mjs --apply --idle-hours 1`.
+   `node <skill-dir>/references/hooks/reap.mjs --apply --idle-hours 1`.
    It fetches first, decides what has shipped, and removes only that. Then
    finish the disk sweep (the recorded `build dir:` folders), fast-forward a
    clean local `main`, and let the once-daily version check ride along

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.80.1 — 2026-12-18
+
+- **Harness-neutral wording.** Steps now say `<skill-dir>` instead of `~/.claude/skills/rapid`, and say "where the harness runs rapid's hooks" instead of naming one tool. Example chats show "Agent:", not "Claude:". Claude Code setup (its settings file and `claude mcp add`) stays, labeled as Claude Code's, next to a note on wiring the same hooks and relay into any other harness.
+
 ## 1.80.0 — 2026-12-18
 
 - **Tickets: a list of changes for later, per project.** Say `ticket <what you want>` in any chat in a project, with or without a session. It goes on the project's list (`~/.rapid/tickets/<project>.md`) as P1, P2 or P3, without becoming a note or being started. "Tickets", "top 2 tickets" and "fix T3" show and pick them up. A note that came from a ticket closes it with the PR link when it ships. Drop the note and the ticket goes back on the list.
