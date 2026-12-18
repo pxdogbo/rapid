@@ -14,7 +14,7 @@
 //     fast model, a couple of seconds). It reads the user's message, the
 //     turn's tool calls and the reply, and sends a refusal back unless the
 //     checklist was really done and the reply lists what was tried.
-//     JUDGE_PROMPT below is its text; `--install` writes it into
+//     JUDGE_PROMPT below is its text; hooks/install.mjs writes it into
 //     ~/.claude/settings.json.
 //   - Codex (no prompt hooks): this script as a command Stop hook. It spots
 //     refusal wording in the reply, then looks for the tried-list in the
@@ -22,7 +22,7 @@
 //     check) among the turn's commands. Missing either → sent back once.
 //
 // Either way a reply is sent back at most once per turn (stop_hook_active),
-// so there is no loop. `--install` sets up both; safe to re-run.
+// so there is no loop. hooks/install.mjs sets up both; safe to re-run.
 // Fails open: any error lets the reply through.
 
 import { readFileSync, writeFileSync, existsSync, appendFileSync, mkdirSync } from 'node:fs';
@@ -173,47 +173,17 @@ async function check() {
 }
 
 // ── Install ──────────────────────────────────────────────────────────────
+// `--install` is kept for old instructions; install.mjs installs every rapid
+// hook (this one included) in every harness on the machine.
 
-function readJson(path) {
-  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
-}
-
-function writeJson(path, obj) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(obj, null, 2) + '\n');
-}
-
-// Drop any earlier copy of this hook from a Stop list, then add the new one.
-function putStop(cfg, hook, isOurs) {
-  cfg.hooks ??= {};
-  const stop = (cfg.hooks.Stop ?? []).map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => !isOurs(h)) }))
-    .filter((g) => g.hooks.length);
-  stop.push({ hooks: [hook] });
-  cfg.hooks.Stop = stop;
-}
-
-function install() {
-  const script = '~/.claude/skills/rapid/references/hooks/refusal-check.mjs';
-  const claude = join(homedir(), '.claude', 'settings.json');
-  const c = readJson(claude);
-  putStop(c, { type: 'prompt', prompt: JUDGE_PROMPT, timeout: 30 },
-    (h) => h.type === 'prompt' && String(h.prompt || '').startsWith(MARK));
-  writeJson(claude, c);
-  console.log(`Claude Code: model judge added to ${claude}`);
-  const codexDir = join(homedir(), '.codex');
-  if (existsSync(codexDir)) {
-    const codex = join(codexDir, 'hooks.json');
-    const x = readJson(codex);
-    putStop(x, { type: 'command', command: `${process.execPath} ${script}` },
-      (h) => String(h.command || '').includes('refusal-check.mjs'));
-    writeJson(codex, x);
-    console.log(`Codex: check added to ${codex} (Codex asks you to trust new hooks the next time it starts)`);
-  }
+async function install() {
+  const { run } = await import('./install.mjs');
+  for (const line of run({ mode: 'install' })) console.log(line);
 }
 
 if (/refusal-check\.mjs$/.test(process.argv[1] || '')) {
   if (process.argv.includes('--install')) {
-    try { install(); } catch (e) { console.error(`refusal-check install failed: ${e.message}`); process.exit(1); }
+    install().catch((e) => { console.error(`refusal-check install failed: ${e.message}`); process.exit(1); });
   } else if (process.argv.includes('--print-prompt')) {
     process.stdout.write(JUDGE_PROMPT + '\n');
   } else {

@@ -15,7 +15,9 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { readPayload } from './_shared.mjs';
+import { stale } from './install.mjs';
 
 const SKILL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SKILL_MD = join(SKILL_DIR, 'SKILL.md');
@@ -71,7 +73,17 @@ function lastSkillLoad(path) {
   return last;
 }
 
+// An update changed the hook list or the refusal judge: refresh the hooks in
+// every harness in the background, so the prompt never waits on it.
+function refreshHooks() {
+  try {
+    if (!stale()) return;
+    spawn(process.execPath, [join(SKILL_DIR, 'references', 'hooks', 'install.mjs'), '--ensure'], { detached: true, stdio: 'ignore' }).unref();
+  } catch {}
+}
+
 async function main() {
+  refreshHooks();
   const payload = await readPayload();
   const transcript = payload?.transcript_path;
   if (!transcript) return;
