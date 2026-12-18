@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.80.1
+version: 1.80.2
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -463,7 +463,11 @@ rapid session (solo, driver or rider):
   tmux or Rex panes that the user can see and talk to. In a live collab, hand
   the work to a free rider or add one yourself (`rider 1`). Outside a collab,
   do the work yourself. See "Big notes" under Step 5.
-- **The one exception: the user says "sub agent"** ("subagent",
+- **Reading the web is allowed.** A helper that only fetches or browses a
+  page (Claude Code's `web-fetch` agent, for example) is fine: it does no
+  work the user needs to watch. Coding, reviews, plans and research that
+  shapes the work still follow the rules above.
+- **The other exception: the user says "sub agent"** ("subagent",
   "sub-agent") for this task. That covers what they asked for, not the rest
   of the session. Voice typing turns "rider" into "writer"; "use a writer"
   means a rider, never a sub-agent.
