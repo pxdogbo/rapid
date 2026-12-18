@@ -34,6 +34,7 @@ function actions(state, view, row) {
   add('f', 'Cycle note states');
   if (!state.race && !state.kanban) add('z', 'Collapse or expand all projects');
   add('escape', state.kanban || state.race ? 'Return to list' : 'Clear filters', 'Esc');
+  add('o', 'Tickets · changes saved for later');
   add('i', 'Collab · invites and connected agents');
   add('d', 'Storage & cleanup · worktree disk usage / burn guide');
   add('r', 'Refresh machines');
@@ -42,6 +43,25 @@ function actions(state, view, row) {
   for (const [project] of view.folders) commands.push({ project, label: 'Project · ' + project, shortcut: '→' });
   const terms = state.command.toLowerCase().trim().split(/\s+/);
   return commands.filter(c => terms.every(t => c.label.toLowerCase().includes(t)));
+}
+
+// Open and in-progress tickets from every machine, highest priority first.
+// Tickets change only from a chat ("ticket …"); the board just shows them.
+export function ticketView(machines, project = '') {
+  const list = [];
+  const counts = new Map();
+  for (const m of machines) {
+    for (const p of m.tickets?.projects || []) {
+      for (const t of p.tickets) {
+        if (t.status !== 'open' && t.status !== 'working') continue;
+        if (t.status === 'open') counts.set(p.project, (counts.get(p.project) || 0) + 1);
+        if (!project || p.project === project) list.push({ ...t, project: p.project, host: m.name, stale: !!m.error });
+      }
+    }
+  }
+  list.sort((a, b) => (a.status === 'working') - (b.status === 'working') || a.priority - b.priority ||
+    a.project.localeCompare(b.project) || a.n - b.n);
+  return { list, counts };
 }
 
 export function createWorkspace(machines, initialView = 0, scope = {}) {
@@ -72,7 +92,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     });
   }
 
-  let current, frame, timer, warmup;
+  let current, frame, timer, warmup, ticketMemo;
   const allSources = [...machines, ...archives];
   // Hold at most one set of eight tabs. Changing the filters or source
   // rows invalidates it. Cursor movement never reprocesses note text.
@@ -195,10 +215,15 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     const commands = state.palette ? actions(state, view, current) : [];
     state.cursor = Math.max(0, clamp(state.cursor, commands.length));
     state.rooms ??= rooms();
+    const ticketInputs = [state.project, ...machines.map(m => m.tickets)];
+    if (!ticketMemo || ticketInputs.some((v, i) => v !== ticketMemo.inputs[i])) {
+      ticketMemo = { inputs: ticketInputs, value: ticketView(machines, state.project) };
+    }
+    if (state.tickets) state.tickets.index = Math.max(0, clamp(state.tickets.index, ticketMemo.value.list.length));
     if (state.collab && !state.rooms.some(r => r.key === state.collab.key)) {
       state.collab = { key: state.rooms[0]?.key };
     }
-    frame = { state: { ...state }, peers: connections(), view, entries, lanes, current, commands };
+    frame = { state: { ...state }, peers: connections(), view, entries, lanes, current, commands, tickets: ticketMemo.value };
     for (const notify of listeners) notify();
   }
 
@@ -353,7 +378,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
         state.searching || state.palette || state.themeIndex !== undefined) return false;
     closeDocument();
     const project = focus ? home : '';
-    Object.assign(state, { home, help: false, expanded: false, disk: null, collab: null,
+    Object.assign(state, { home, help: false, expanded: false, disk: null, collab: null, tickets: null,
       host: '', query: '', filter: '', notice: '', confirmation: '', sort: 0 });
     collapsed.clear();
     choose(project ? 3 : 0, project);
@@ -445,7 +470,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       return publish();
     }
     if (key === 'q') return 'quit';
-    if (key === 'a' && !state.help && !state.disk && !state.collab && !state.sidebar) {
+    if (key === 'a' && !state.help && !state.disk && !state.collab && !state.tickets && !state.sidebar) {
       if (!current || current.folder) state.notice = 'Select a session first.';
       else if (current.stale) state.notice = 'Machine offline. Refresh first.';
       else if (/^armed\b/.test(current.autoship || '')) state.notice = 'Hold autoship first.';
@@ -461,10 +486,26 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       }
     }
     if (!state.disk && !state.collab && key === 'r') { countWorktrees(); measureDisk(); void reload(); return; }
-    if (!state.disk && !state.collab && key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
+    if (!state.disk && !state.collab && !state.tickets && key === '?') { state.help = !state.help; state.scroll = 0; return publish(); }
     const step = key === 'downArrow' || key === 'j' ? 1 : key === 'upArrow' || key === 'k' ? -1 :
       key === 'pageDown' ? 10 : key === 'pageUp' ? -10 : 0;
     if (state.collab) return collabKey(key, step);
+    if (state.tickets) {
+      if (key === 'escape' || key === 'leftArrow' || key === 'h' || key === 'o') state.tickets = null;
+      else if (key === 'home' || key === 'end') state.tickets.index = key === 'home' ? 0 : frame.tickets.list.length - 1;
+      else if (step) state.tickets.index = Math.max(0, state.tickets.index + step);
+      else if (key === 'p') {
+        const project = state.project ? '' : frame.tickets.list[state.tickets.index]?.project || '';
+        state.tickets.index = 0;
+        return choose(state.view, project);
+      }
+      return publish();
+    }
+    if (key === 'o' && !state.disk && !state.help && !state.expanded) {
+      state.tickets = { index: 0 };
+      state.sidebar = false;
+      return publish();
+    }
     if (key === 'i' && !state.disk && !state.help && !state.expanded) {
       state.rooms = rooms();
       state.collab = { key: state.rooms[0]?.key };
@@ -598,7 +639,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
   function tap(action, maxScroll) {
     if (state.move || state.themeIndex !== undefined || state.palette || state.searching ||
         state.disk?.pending || state.disk?.confirm || state.collab?.busy || state.collab?.confirm) return;
-    if (state.disk || state.collab || state.help) {
+    if (state.disk || state.collab || state.tickets || state.help) {
       if (['escape','upArrow','downArrow','tab'].includes(action.key)) press(action.key,'',maxScroll);
       return;
     }

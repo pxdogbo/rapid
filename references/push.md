@@ -322,6 +322,11 @@ Behavior:
     `carpool` — the verdict line is the proof you re-read the doc and aren't
     leaving deferred work unflagged. Then clear the doc header to
     `**Autoship:** on (<window>)`: the batch is gone, so nothing is pending.
+    **Queue clear → suggest tickets.** When the verdict is `✅ queue clear`,
+    run `node <skill-dir>/references/tickets.mjs list --top 3` in the repo.
+    If tickets are open, add the `📋 Next from tickets` block after the
+    verdict and recommend one if it is clearly first. Don't start a ticket
+    unasked (`references/tickets.md` → "When a session's queue clears").
 
 **Per-note branches stay local** — don't push them as standalone branches
 unless the user explicitly asks (`push <branch-name>` or "push them

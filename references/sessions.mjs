@@ -202,3 +202,38 @@ export async function readSessionDocument(slug, archive = false, dir = sessionsD
     return body;
   } finally { await file.close(); }
 }
+
+// ── Tickets: per-project "later" lists in ~/.rapid/tickets/<project>.md ─────
+// Read-only here (the board streams this file over SSH); tickets.mjs writes.
+// - [ ] T3 P1 Text _(added 2026-12-18 · rapid/slug)_ → rapid/other (working)
+const TICKET_STATUS = { ' ': 'open', '~': 'working', x: 'done', '-': 'dropped' };
+export function ticketsDir() {
+  return join(rapidHome(), 'tickets');
+}
+export function parseTicket(line) {
+  const m = line.match(/^- \[([ ~x-])\] T(\d+)(?: P([123]))?\s+(.*)$/);
+  if (!m) return null;
+  let rest = m[4];
+  let link;
+  const arrow = rest.indexOf(' → ');
+  if (arrow >= 0) { link = rest.slice(arrow + 3).trim(); rest = rest.slice(0, arrow); }
+  const meta = rest.match(/\s*_\(added ([^)·]+?)(?: · ([^)]+))?\)_\s*$/);
+  if (meta) rest = rest.slice(0, meta.index);
+  return {
+    id: 'T' + m[2], n: Number(m[2]), status: TICKET_STATUS[m[1]], priority: Number(m[3] || 2),
+    text: cap(rest.trim() || '(untitled)', 2000), added: meta?.[1].trim(), from: meta?.[2]?.trim(), link,
+  };
+}
+export function ticketSnapshot(dir = ticketsDir()) {
+  const projects = [];
+  let names = [];
+  try { names = readdirSync(dir).filter((f) => f.endsWith('.md')).sort(); } catch { return { projects }; }
+  for (const name of names) {
+    try {
+      const body = readFileSync(join(dir, name), 'utf8');
+      const tickets = body.split('\n').map(parseTicket).filter(Boolean);
+      projects.push({ project: name.slice(0, -3), tickets });
+    } catch {}
+  }
+  return { projects };
+}

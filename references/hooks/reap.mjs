@@ -58,6 +58,7 @@ import {
   mkdirSync, renameSync, rmSync, appendFileSync, realpathSync, utimesSync,
 } from 'node:fs';
 import { join, basename, dirname, resolve } from 'node:path';
+import { syncTickets } from '../tickets.mjs';
 import { homedir } from 'node:os';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -441,6 +442,8 @@ function stampDocs(root, ctx) {
     doc.body = next;
     changed.push({ slug: doc.slug, verdict: state.verdict, flipped: state.flips?.length || 0 });
   }
+  // A note that came from a ticket closes that ticket when it ships.
+  try { syncTickets(basename(root)); } catch {}
   return changed;
 }
 

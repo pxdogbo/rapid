@@ -603,3 +603,33 @@ test('Kanban respects search text, empty views, race mode and session shortcuts'
   assert.equal(app.snapshot().state.paused,true);
   app.stop();
 });
+
+test('tickets panel lists open tickets by priority and stays within the screen', async () => {
+  const { parseTicket } = await import('../sessions.mjs');
+  const lines = ['- [ ] T1 P2 Remember the last dice set _(added 2026-12-18 · rapid/kayak)_',
+    '- [ ] T2 P1 Haptics feel weak on roll _(added 2026-12-18)_',
+    '- [~] T3 P1 Darker theme _(added 2026-12-18)_ → rapid/tram',
+    '- [x] T4 P1 Done already _(added 2026-12-18)_ → PR #9 https://github.com/x/y/pull/9'];
+  const tickets = { projects: [{ project: 'shop', tickets: lines.map(parseTicket) },
+    { project: 'other', tickets: [parseTicket('- [ ] T1 P3 Elsewhere')] }] };
+  const host = { name: 'desk', local: true, rows: [{ ...row, project: 'shop' }], tickets };
+  const app = createWorkspace([host], 3, { home: 'shop', focus: true });
+  assert.equal(app.snapshot().tickets.counts.get('shop'), 2);
+  app.press('o');
+  const { list } = app.snapshot().tickets;
+  assert.deepEqual(list.map(t => t.id), ['T2', 'T1', 'T3']);
+  for (const [columns, rows] of [[30, 9], [44, 20], [100, 30]]) {
+    const text = stripVTControlCharacters(renderToString(createElement(Dashboard,
+      { data: app.snapshot(), columns, rows }), { columns }));
+    assert.match(text, /Tickets/);
+    assert.equal(text.split('\n').length, rows);
+    assert.ok(text.split('\n').every(line => stringWidth(line) <= columns));
+  }
+  app.press('downArrow');
+  assert.equal(app.snapshot().state.tickets.index, 1);
+  app.press('p');
+  assert.deepEqual(app.snapshot().tickets.list.map(t => t.project).sort(), ['other', 'shop', 'shop', 'shop']);
+  app.press('escape');
+  assert.equal(app.snapshot().state.tickets, null);
+  app.stop();
+});
