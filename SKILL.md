@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.78.0
+version: 1.79.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -1312,6 +1312,27 @@ Every run adds one line to `~/.rapid/reap.log`.
    `references/setup.md`) and append the one-line "new version available"
    ping if one is due.
 
+### Ship state — the doc says what reached `main`
+
+After every `gh pr create`, `gh pr merge` and `git push` (a Claude Code hook)
+and at the start of every reap sweep, `node <skill-dir>/references/hooks/reap.mjs
+--stamp` checks git and GitHub and writes the answer into **every** live
+session doc of the repo, riders' docs included:
+
+- `## Pushes` and `**Pushed:**`: `(open)` → `(merged <date>)` once GitHub says so;
+- a `[c]` note whose `commit:` (or `branch:`) is on `main`, directly or through
+  its own or its driver's batch PR → `[x]` + `→ PR #<n> <url> (merged)`;
+- a `[c]` note with no commit of its own (a test run, a check, a report) in a
+  session where nothing is left to ship → `[x]` + `→ nothing left to ship`;
+- the `**Shipped:**` header: `yes`, `no — <what isn't on main>`, or
+  `unknown — <why>`.
+
+It never flips a note it can't prove and never touches `[ ]`, `[~]`, `[!]`
+or `[p]`. Dash shows the header on each session. **To learn whether a
+session shipped, read `**Shipped:**`** — don't open PRs to find out. Codex
+and OpenCode have no hooks: run the command yourself after a merge
+(push.md step 15).
+
 ### Session doc template
 
 ```markdown
@@ -1324,6 +1345,7 @@ Every run adds one line to `~/.rapid/reap.log`.
 **Branch:** <rapid/<slug>, or "n/a">
 **Pushed:** no
 <!-- "no" until a push/carpool opens a PR, then the PR ref(s), e.g. "PR #123 https://…/pull/123" (comma-separate if a session opens more than one over its life). The at-a-glance "did this session reach a PR" flag. Cleanup/scan rule: a session still marked "no" has LOCAL-ONLY work that never became a PR, so never auto-delete it; a session with PR ref(s) is deletable only after each PR is confirmed merged. -->
+**Shipped:** <written by the ship-state script, never by hand: "yes — all committed work is on main" | "no — not on main: <uncommitted files; branches; notes>" | "unknown — <why>", plus "· still open: notes <n>" and "(checked <time>)">
 **Autoship:** on (2m)
 <!-- Autoship state for this session: "on (<window>)" idle and enabled | "armed <ISO datetime> — notes <n>, <n> (<window>)" while a quiet window is counting down (the ISO stamp is what the autoship-arm Stop hook reads) | "held" after the user said `hold` | "off" after `autoship off`. Default on (2m) unless config says otherwise. See references/autoship.md. -->
 **Rules:** <omit when the repo has no project rules; else the rule files loaded, e.g. "<repo>/.rapid/rules.md, ~/.rapid/projects/<repo-name>.md". Re-read them after a compaction. See references/rules.md>

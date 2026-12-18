@@ -110,6 +110,9 @@ export function summary(slug, body, updated, archived = false) {
     slug, updated, archived, worktree, project: name && repo !== 'n/a' ? cap(name, 200) : 'No project',
     surface: doc.surface, started: doc.started, ended: field(body, 'Ended') && cap(field(body, 'Ended'), 64),
     autoship: doc.autoship, driver,
+    // `yes` / `no` / `unknown`: the ship-state pass (hooks/reap.mjs --stamp)
+    // writes it after every PR, so Dash never has to ask GitHub.
+    onMain: field(body, 'Shipped')?.match(/^(yes|no|unknown)\b/)?.[1],
     handoff: /^pending\b/i.test(field(body, 'Handoff') || ''),
     unread: section(body, 'Inbox').match(/^- \[ \]/gm)?.length || 0,
     notes,

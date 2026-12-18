@@ -129,7 +129,9 @@ function buildReport(slug, pr, notes, cwd) {
       return { n, branch, ahead: commitsAhead(cwd, branch, base) };
     })
     .filter((r) => r.ahead > 0);
-  const noUrl = notes.filter((n) => n.box === 'x' && !hasPrRef(n));
+  // `→ nothing left to ship` / `→ on main` are written by the ship-state pass
+  // (hooks/reap.mjs --stamp) after checking git, so they count as a record.
+  const noUrl = notes.filter((n) => n.box === 'x' && !hasPrRef(n) && !/→ (nothing left to ship|on main)/.test([n.text, ...n.sub].join('\n')));
   const open = notes.filter((n) => ' ~!p'.includes(n.box));
   const done = notes.filter((n) => n.box === 'x').length;
   const total = notes.filter((n) => n.box !== '-').length;
