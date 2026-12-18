@@ -235,7 +235,9 @@ Steps:
    still works unchanged.
 2. **Register the relay as a user-scoped MCP server** so every chat — including
    each per-session worktree — gets the `collab_send` / `collab_run` /
-   `collab_register` tools:
+   `collab_register` tools. It is a standard stdio MCP server: register
+   `node <skill-dir>/references/collab-live/relay.mjs` the way your harness adds
+   MCP servers. In Claude Code:
    ```sh
    claude mcp add rapid-collab -s user -- \
      node ~/.claude/skills/rapid/references/collab-live/relay.mjs
@@ -304,7 +306,8 @@ requests through collab, never ending a turn with work the user thinks is live
 sitting on a local branch, registering a chat's tmux window for live collab,
 keeping long-running chats on the current skill, clearing worktrees whose work
 has shipped, and no refusal before every connected route was tried. These thirteen
-`PostToolUse` / `PreToolUse` / `Stop` / `UserPromptSubmit` hooks make
+hooks (before and after a tool call, at the end of a reply, and on each user
+message) make
 those rules **deterministic** instead of remembered. All are Node 18+, zero
 dependencies, resolve the session by cwd via the `**Worktree:**` header (like
 the collab relay), read the same `sessionsRoot`/`RAPID_HOME` config, and **fail
@@ -342,7 +345,13 @@ work is committed-but-unshipped AND nothing is armed, held or disabled — in a
 normal session that is once per batch, and it is answered by arming a timer, not
 by pestering the user.)
 
-**Install** (one time) — merge into `~/.claude/settings.json` (use the real
+The scripts are plain Node and read the hook payload most harnesses send
+(`tool_name`, `tool_input`, `cwd`, `transcript_path`). Wire them into whatever
+hook system your harness has, at the same points; Codex uses
+`~/.codex/hooks.json`. In a harness with no hooks, the skill's steps say what
+to run by hand (for example `reap.mjs --stamp` after a merge).
+
+**Install in Claude Code** (one time) — merge into `~/.claude/settings.json` (use the real
 skill dir if not the default `~/.claude/skills/rapid`). Merge into any existing
 `hooks` block rather than replacing it; restart chats to load them.
 
