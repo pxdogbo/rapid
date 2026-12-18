@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { rapidHome, sessionsDir, localReader, readSessionDocument } from '../sessions.mjs';
+import { rapidHome, sessionsDir, localReader, readSessionDocument, ticketSnapshot } from '../sessions.mjs';
 
 export function sources(config, { local, hosts }) {
   const name = config.boardName || 'local';
@@ -57,12 +57,19 @@ function remote(host, signal, archive, slug) {
             !Array.isArray(row.notes) || row.notes.some(note => typeof note.status !== 'string'))) {
             throw new Error('Bad summary');
           }
+          if (data.tickets !== undefined && (!Array.isArray(data.tickets.projects) || data.tickets.projects.some(p =>
+            typeof p.project !== 'string' || !Array.isArray(p.tickets) ||
+            p.tickets.some(t => typeof t.id !== 'string' || typeof t.text !== 'string' || typeof t.status !== 'string')))) {
+            throw new Error('Bad tickets');
+          }
           resolve(data);
         } catch { reject(new Error('Invalid response')); }
       });
     // SSH can close before accepting stdin. The callback reports the cause.
     child.stdin.on('error', () => {});
-    const expression = slug === undefined ? 'snapshot(undefined, ' + Boolean(archive) + ')' :
+    // Older machines read with this same streamed file, so tickets need no install there.
+    const expression = slug === undefined ? (archive ? 'snapshot(undefined, true)' :
+      'Object.assign(snapshot(undefined, false), { tickets: ticketSnapshot() })') :
       'await readSessionDocument(' + JSON.stringify(slug) + ', ' + Boolean(archive) + ')';
     child.stdin.end(reader + '\nprocess.stdout.write(JSON.stringify(' + expression + '));\n');
   });
@@ -80,6 +87,11 @@ export async function refresh(source, signal) {
     if (data.missing) throw new Error('No sessions folder');
     source.rows = data.rows;
     source.skipped = data.skipped;
+    if (!source.archive) {
+      const tickets = source.local ? ticketSnapshot() : data.tickets;
+      // Keep the same object when nothing changed, so the board skips a re-render.
+      if (JSON.stringify(tickets) !== JSON.stringify(source.tickets)) source.tickets = tickets;
+    }
     source.updated = Date.now();
     source.error = null;
   } catch (error) {

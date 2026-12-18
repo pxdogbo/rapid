@@ -99,6 +99,14 @@ machine’s rooms and unread counts. Choose a room, press **a** and compare
 the code with your friend before pressing **y**. Press **x** then **y** to
 deny or end the room. Esc cancels. [Invite guide](../invite.md).
 
+## Tickets
+
+Press **o** for the tickets panel: changes saved for later with `ticket …` in
+any chat, from every machine, highest priority first, in-progress ones last.
+**p** switches between this project and all projects. Project rows in the list
+show how many tickets are open. Dash only shows tickets; change them from a
+chat. [Tickets guide](../tickets.md).
+
 ## Worktree disk usage
 
 Choose **Storage & cleanup** at the bottom of the sidebar or press **d**.

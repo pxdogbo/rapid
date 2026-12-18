@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.80.0 — 2026-12-18
+
+- **Tickets: a list of changes for later, per project.** Say `ticket <what you want>` in any chat in a project, with or without a session. It goes on the project's list (`~/.rapid/tickets/<project>.md`) as P1, P2 or P3, without becoming a note or being started. "Tickets", "top 2 tickets" and "fix T3" show and pick them up. A note that came from a ticket closes it with the PR link when it ships. Drop the note and the ticket goes back on the list.
+- When a push clears a session's queue, the agent shows the top open tickets and suggests what to do next.
+- Dash: press `o` for the tickets panel, with tickets from every machine, highest priority first. Each project's row shows how many are open.
+- `references/tickets.mjs` is the one way to read or change the list, so every agent, in any harness, keeps the same format.
+
 ## 1.79.1 — 2026-12-18
 
 - **A rider's doc no longer says `Pushed: no` after its driver shipped the work.** It now names the PR that carried it, such as `PR #236 … (merged, shipped by rapid/brisk-glider)`. That leftover `no` was why an agent called three merged keyboard changes unshipped.

@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.79.1
+version: 1.80.0
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -8,7 +8,11 @@ description: >
   Rapid approve, Rapid disconnect and [Rapid Invite ...] notifications use the Invite guide.
   Say "Rapid dash" (including "Rapid dash." or /rapid dash) to open the
   live cross-machine session dashboard beside this chat in Rex, or in a
-  terminal outside Rex. Works even without an active session. Rapid session — capture realtime notes from the user while working with a
+  terminal outside Rex. Works even without an active session. TICKETS:
+  `ticket <what you want>` saves a change for later on the project's list
+  (never a note, never started now); "tickets", "top 2 tickets" and "fix T3"
+  review or pick them up, a shipped note closes its ticket, and Dash shows
+  them (key o). Rapid session — capture realtime notes from the user while working with a
   live product (app, website, etc.) without losing context. Bare `/rapid` (or
   `/rapid start` with no slug) opens Dash on the current project. Use /rapid menu for other actions. /rapid <note> skips startup and captures straight into a new-or-reused session (fresh doc +
   sibling git worktree on a `rapid/<slug>` branch). Work SHIPS ITSELF: when
@@ -568,6 +572,7 @@ this one — **read the reference file when its trigger fires**, not before:
 | `references/cleanup.md` | `wash`/`clean`, `scrap`, `burn`, the disk sweep (and the old alias `tidy`) |
 | `references/tuneup.md` | `tuneup` — check this project's packages and the docs of the APIs it uses for updates |
 | `references/notes.md` | `park`, `unpark`, `drop`, `link` |
+| `references/tickets.md` | **tickets** — the per-project list of changes for later: `ticket <text>`, `tickets`, `top N tickets`, `fix T<n>`, closing on ship, the queue-clear suggestion |
 | `references/reverse.md` | `reverse <N>` / `undo <N>` |
 | `references/test.md` | `test` / `testdrive` |
 | `references/board/README.md` | Terminal board (`rapid dash`), machine settings, keys and snapshots |
@@ -714,6 +719,8 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 | `unpark <N>` (bare word, mid-session) | Flip a parked note back into the queue (or straight to in-progress if nothing else is pending). See `references/notes.md`. |
 | `drop <N>` (bare word, mid-session) | Mark note N dropped (`[-]`) — "never," not "later." Bookkeeping only; use `reverse` to also discard work. See `references/notes.md`. |
 | `page` / `board` (bare word, mid-session) | Print the link to this session's **live page** (`page`) or to the **board** of every live session (`board`) — the sesh dashboards the `session-page` hook keeps current. One line each; nothing else. Silent no-op note if session pages aren't set up. See `references/pages.md`. |
+| `ticket <text>` (or "add a ticket", "save this for later", "put … on the list"; any chat in a project, session or not) | **Save a change for later** on the project's ticket list with `node <skill-dir>/references/tickets.mjs add …`. Never a session note, never started now, and no autoship activity: reply with the one line the script prints and carry on. P1 for "urgent/important", P3 for "someday/nice to have", else P2. See `references/tickets.md`. |
+| `tickets` / "review the tickets" / "top 2 tickets" / `fix T<n>` | **Read or pick up tickets.** `list` (or `list --top N`) shows them highest priority first, with a short recommendation. `fix T3` runs `take T3 --slug <slug>` and works it as a note with the detail line `  - ticket: T3`; shipping that note closes the ticket. See `references/tickets.md`. |
 | `rules` (bare word, mid-session) | List this repo's **project rules** (standing orders every session here follows, any model), grouped by file. See `references/rules.md`. |
 | `rule <text>` (or "from now on in this project…", "every session here should…") | **Add a project rule.** Default: the repo's `.rapid/rules.md`, added as a note and shipped like one, so every teammate and model gets it. "Just for me" → the personal `~/.rapid/projects/<repo-name>.md`, written directly. Applies to this session at once. See `references/rules.md`. |
 | `link` / `link <N>` (bare word, mid-session) | Print the URL(s) of recent PRs opened from **this chat's** session, newest first — and, when the repo is a web project, the project's dev and production URLs (resolved from local config only, cached in the doc's `**Links:**` header). See `references/notes.md`. |

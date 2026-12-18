@@ -207,7 +207,7 @@ function Sidebar({ state, view, width, height, targets }) {
       label('Storage & cleanup', storage ? c.white : c.ink, storage)));
 }
 
-function Folder({ row, focus, width, ageLabel }) {
+function Folder({ row, focus, width, ageLabel, tickets }) {
   const { c, label, muted, projectColor, colorful } = useContext(Theme);
   const color = projectColor(row.project);
   const total = row.rows.reduce((n, r) => n + r.total, 0);
@@ -215,6 +215,7 @@ function Folder({ row, focus, width, ageLabel }) {
   return line({ backgroundColor: focus ? c.selected : c.band, paddingRight: 1 },
     label(focus ? '›' : ' ', c.accent), label(row.folded ? '▸ ' : '▾ ', c.muted),
     label('● ', color), fluid(label(row.project, colorful ? color : c.white, true)),
+    tickets > 0 && width >= 50 && label(tickets + (width >= 70 ? (tickets === 1 ? ' ticket  ' : ' tickets  ') : 't  '), c.yellow),
     label(' pkg '+ageLabel+'  ',c.violet),
     muted(row.rows.length + (width >= 60 ? (row.rows.length === 1 ? ' session' : ' sessions') : '')),
     width >= 46 && total > 0 && label('  '),
@@ -303,7 +304,7 @@ function Browser({ data, width, height, filtered, targets }) {
       const prev = items[i - 1];
       const marginTop = y - (prev ? prev.y + prev.size : top);
       return block({ key: row.id, ref:hit(targets,{entry:row.id}), marginTop, height: size, flexShrink: 0 },
-        h(row.folder ? ProjectFolder : Session, { row, width, ageLabel: row.folder ? packageAge(view.packageTimes?.get(row.project),view) : age(row.updated), focus: !state.sidebar && current?.id === row.id }));
+        h(row.folder ? ProjectFolder : Session, { row, width, tickets: row.folder ? data.tickets?.counts.get(row.project) : undefined, ageLabel: row.folder ? packageAge(view.packageTimes?.get(row.project),view) : age(row.updated), focus: !state.sidebar && current?.id === row.id }));
     }));
 }
 
@@ -375,6 +376,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['a', 'Archive or restore a session on its own machine'],
       ['x', 'Set aside or restore on this computer'],
       ['i', 'Collab · approve an invite or disconnect'],
+      ['o', 'Tickets · changes saved for later (add with “ticket …” in a chat)'],
       ['d', 'Storage & cleanup · preview shipped worktrees'],
       ['r', 'Refresh now'],
       ['Esc', 'Go back or clear all filters'],
@@ -479,6 +481,39 @@ function Collab({ data, width, height }) {
       .map((text, key) => line({ key }, label(text, c.ink))));
 }
 
+function Tickets({ data, width, height }) {
+  const { c, label, muted, projectColor, priorityColors } = useContext(Theme);
+  const { list } = data.tickets;
+  const { index } = data.state.tickets;
+  const selected = list[index];
+  const detail = selected ? wrap(clean(selected.text), Math.max(10, width - 6), { hard: true }).split('\n') : [];
+  const shown = height >= 12 ? Math.min(detail.length, 4) : 0;
+  const count = Math.max(1, height - 2 - Number(height >= 8) - (shown ? shown + 2 : 0));
+  const first = Math.max(0, Math.min(index - Math.floor(count / 2), list.length - count));
+  const open = list.filter(t => t.status === 'open').length;
+  const scope = data.state.project || 'All projects';
+  return block({ width, height, paddingX: 2, backgroundColor: c.rail },
+    line({}, fluid(label('Tickets  /  ' + scope, c.white, true)),
+      width >= 40 && label(open + ' open' + (width >= 60 && list.length > open ? ' · ' + (list.length - open) + ' in progress' : ''), c.accent, true)),
+    height >= 8 && line({}, muted('Add one from any chat: “ticket <what you want>”. Ask “top 2 tickets” or “fix T3”.')),
+    !list.length && line({ marginTop: 1 }, muted('No open tickets' + (data.state.project ? ' in ' + data.state.project : '') + '.')),
+    ...list.slice(first, first + count).map((t, i) => {
+      const focus = i + first === index;
+      const working = t.status === 'working';
+      return line({ key: t.host + t.project + t.id, backgroundColor: focus ? c.selected : c.rail },
+        label(focus ? '› ' : '  ', c.accent),
+        label('P' + t.priority + ' ', working ? c.muted : priorityColors[t.priority] || c.accent, true),
+        label(t.id.padEnd(4) + ' ', c.muted),
+        !data.state.project && label(t.project + '  ', projectColor(t.project)),
+        fluid(label(t.text, working ? c.muted : focus ? c.white : c.ink, focus)),
+        label(working ? '  ◐ ' + (t.link || '').replace(/^rapid\//, '') : '', c.blue),
+        data.peers.length > 1 && label('  ' + (t.stale ? '!' : '') + t.host, t.stale ? c.yellow : c.aqua));
+    }),
+    shown > 0 && line({ marginTop: 1 }, label(selected.id + ' · ' + selected.project + (selected.added ? ' · added ' + selected.added : '') +
+      (selected.from ? ' · from ' + selected.from : ''), c.accent)),
+    ...detail.slice(0, shown).map((text, i) => line({ key: 'd' + i }, label(text + (i === shown - 1 && detail.length > shown ? '…' : ''), c.ink))));
+}
+
 function Storage({ data, width, height }) {
   const { c, label, muted, colorful } = useContext(Theme);
   const panel = data.state.disk;
@@ -575,6 +610,10 @@ function Footer({ data, width }) {
       state.notice || state.confirmation || (pending ? 'a approve  x deny  Esc back' : r ? '↑↓ move  x disconnect  Esc back' : 'Esc back');
     return line(props, label(hint, confirm || state.notice ? c.yellow : c.green, true));
   }
+  if (state.tickets) {
+    return line(props, label(width < 50 ? '↑↓ move  p project  Esc back' :
+      '↑↓ move   p ' + (state.project ? 'all projects' : 'this project only') + '   r refresh   Esc back', c.green, true));
+  }
   if (state.disk) {
     const { pending, result, confirm } = state.disk;
     const hint = pending ? 'Checking…' : confirm ? 'Remove ' + result.reaped.length + ' local? y / n' :
@@ -612,12 +651,12 @@ function Footer({ data, width }) {
     else if (current && !current.archived) keys.splice(4, 0, ['Space', current.pinned ? 'unpin' : 'pin'], ['u', 'priority'],
       ...(current.open || current.marked ? [['x', current.marked ? 'restore' : 'set aside']] : []));
   }
-  if (!state.race && !compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) keys.splice(-2, 0, ['d', 'disk']);
+  if (!state.race && !compact && !state.searching && !state.palette && !state.sidebar && !state.help && !state.expanded) keys.splice(-2, 0, ['o', 'tickets'], ['d', 'disk']);
   if (state.home && !state.project && !state.sidebar && !state.palette && !state.help && !state.expanded && !state.searching && width >= 55)
     keys.splice(1, 0, ['g', 'project']);
   const gap = compact ? 1 : width >= 112 ? 3 : 2;
   const length = () => keys.reduce((n, [k, name]) => n + stringWidth(k + ' ' + name) + gap, -gap);
-  for (const optional of ['2','x', 'u', 'Space', 'z', '/', 'd', '↵', 'a', 't']) {
+  for (const optional of ['2','x', 'u', 'Space', 'z', 'o', '/', 'd', '↵', 'a', 't']) {
     if (length() <= width - 2) break;
     const i = keys.findIndex(([k]) => k === optional);
     if (i !== -1) keys.splice(i, 1);
@@ -630,10 +669,10 @@ export function layout(data, columns, rows) {
   const width = Math.max(1, columns);
   const { state, current } = data;
   const tabs = width >= 30 && width < 69 && rows >= 14 ? mobileTabs(state,data.view,width) : [];
-  const paging = tabs.length > 0 && !state.sidebar && !state.expanded && !state.disk && !state.collab && !state.help;
+  const paging = tabs.length > 0 && !state.sidebar && !state.expanded && !state.disk && !state.collab && !state.tickets && !state.help;
   const header = tabs.length ? 2 : rows < 15 ? 1 : rows < 22 || width < 50 ? 2 : width >= 100 ? 3 : 4;
   const filter = [state.project, state.host, states[state.filter]?.[0], state.query && '/' + state.query].filter(Boolean).join('  ·  ');
-  const bar = !state.collab && !state.disk && !state.palette && !state.expanded && !state.help && !!(filter || state.searching);
+  const bar = !state.collab && !state.disk && !state.tickets && !state.palette && !state.expanded && !state.help && !!(filter || state.searching);
   const reading = !state.move && state.expanded && state.document && !state.help;
   const gap = rows >= 30 && !tabs.length;
   const height = rows - header - (tabs.length ? 3 : 1) - (reading ? 2 : 0) - Number(bar) - (gap ? 2 : 0);
@@ -653,6 +692,7 @@ export function Dashboard({ data, columns, rows, targets, sizes = layout(data, c
   if (width < 30 || rows < 9) return line({}, label('Rapid Dash · enlarge or q'));
   const body = state.move ? h(MovePrompt, {action:state.move, width, height}) :
     state.collab ? h(Collab, { data, width, height }) :
+    state.tickets ? h(Tickets, { data, width, height }) :
     state.disk ? (state.disk.result || state.disk.pending ?
     h(Document, { lines, scroll: state.scroll, width, height }) : h(Storage, { data, width, height })) :
     state.palette ? h(Palette, { data, width, height }) :
