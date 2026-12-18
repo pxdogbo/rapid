@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.80.2 — 2026-12-18
+
+- **Sub-agents that only read the web are allowed.** The no-sub-agents guard now lets `web-fetch` through, so a pasted link can be opened. Coding, reviews and plans still go to riders, where you can see them.
+
 ## 1.80.1 — 2026-12-18
 
 - **Harness-neutral wording.** Steps now say `<skill-dir>` instead of `~/.claude/skills/rapid`, and say "where the harness runs rapid's hooks" instead of naming one tool. Example chats show "Agent:", not "Claude:". Claude Code setup (its settings file and `claude mcp add`) stays, labeled as Claude Code's, next to a note on wiring the same hooks and relay into any other harness.

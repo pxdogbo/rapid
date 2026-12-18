@@ -164,6 +164,10 @@ async function main() {
   const payload = await readPayload();
   const input = payload?.tool_input || {};
   const text = [input.prompt, input.description].filter(Boolean).join(' ');
+  // Reading the web is fine: the user only wants to see the agents that do
+  // the work (coding, reviews, plans). web-fetch is also the only way to open
+  // a page when the harness has no fetch tool of its own.
+  if (input.subagent_type === 'web-fetch') return;
 
   const sess = sessionForCwd(toolCwd(payload));
   const tr = readTranscript(payload?.transcript_path);
