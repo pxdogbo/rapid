@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.79.0
+version: 1.79.1
 user-invocable: true
 description: >
   Rapid invite creates a single-use link for a friend's coding agent.
@@ -1344,7 +1344,7 @@ and OpenCode have no hooks: run the command yourself after a merge
 **Worktree:** <absolute path to worktree, or "n/a">
 **Branch:** <rapid/<slug>, or "n/a">
 **Pushed:** no
-<!-- "no" until a push/carpool opens a PR, then the PR ref(s), e.g. "PR #123 https://…/pull/123" (comma-separate if a session opens more than one over its life). The at-a-glance "did this session reach a PR" flag. Cleanup/scan rule: a session still marked "no" has LOCAL-ONLY work that never became a PR, so never auto-delete it; a session with PR ref(s) is deletable only after each PR is confirmed merged. -->
+<!-- "no" until a push/carpool opens a PR, then the PR ref(s), e.g. "PR #123 https://…/pull/123" (comma-separate if a session opens more than one over its life). The at-a-glance "did this session reach a PR" flag. A rider's work ships in its driver's PR: the ship-state script fills this in as "PR #<n> <url> (merged, shipped by rapid/<driver>)". To decide whether a session shipped, read **Shipped:** below, never this line alone. -->
 **Shipped:** <written by the ship-state script, never by hand: "yes — all committed work is on main" | "no — not on main: <uncommitted files; branches; notes>" | "unknown — <why>", plus "· still open: notes <n>" and "(checked <time>)">
 **Autoship:** on (2m)
 <!-- Autoship state for this session: "on (<window>)" idle and enabled | "armed <ISO datetime> — notes <n>, <n> (<window>)" while a quiet window is counting down (the ISO stamp is what the autoship-arm Stop hook reads) | "held" after the user said `hold` | "off" after `autoship off`. Default on (2m) unless config says otherwise. See references/autoship.md. -->

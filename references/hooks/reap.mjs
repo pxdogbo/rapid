@@ -360,7 +360,7 @@ function shipState(root, doc, ctx) {
   const open = notes.filter((n) => [' ', '~', '!', 'p'].includes(n.box)).map((n) => n.n);
   const tail = open.length ? ` · still open: note${open.length > 1 ? 's' : ''} ${open.join(', ')}` : '';
   const verdict = reasons.length ? `no — not on main: ${describe(reasons)}${tail}` : `yes — all committed work is on main${tail}`;
-  return { verdict, flips, batches };
+  return { verdict, flips, batches, slug: doc.slug, ownerOf };
 }
 
 // ["2 uncommitted files", "branch a", "branch b", "note 6 (commit x)"] →
@@ -387,6 +387,21 @@ function applyShipState(body, state, merged) {
     } else lines[note.end] += `\n  ${where}`;
   }
   body = lines.join('\n');
+  // `**Pushed:** no` beside notes that shipped is what made agents call a
+  // rider's merged work unshipped: name the merged PRs its notes point to.
+  if (merged.known && /^\*\*Pushed:\*\*\s*no\s*$/m.test(body)) {
+    const byNum = new Map(merged.prs.map((p) => [p.number, p]));
+    const notes = (body.match(/^## Notes\s*$([\s\S]*?)(?=^## |(?![\s\S]))/m) || [])[1] || '';
+    const carried = [...new Set([...notes.matchAll(/→ PR #(\d+)\s+(https:\/\/\S+\/pull\/\d+)/g)]
+      .filter((m) => byNum.get(m[1])?.url === m[2]).map((m) => m[1]))].map((n) => byNum.get(n));
+    if (carried.length) {
+      const refs = carried.map((pr) => {
+        const owner = state.ownerOf?.(pr.branch);
+        return `PR #${pr.number} ${pr.url} (merged${owner && owner !== state.slug ? `, shipped by rapid/${owner}` : ''})`;
+      });
+      body = body.replace(/^\*\*Pushed:\*\*\s*no\s*$/m, `**Pushed:** ${refs.join(', ')}`);
+    }
+  }
   if (merged.known) {
     const byNum = new Map(merged.prs.map((p) => [p.number, p]));
     // ## Pushes: `PR #N (open)` → `PR #N (merged 2026-12-18)`

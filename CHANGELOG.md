@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.79.1 — 2026-12-18
+
+- **A rider's doc no longer says `Pushed: no` after its driver shipped the work.** It now names the PR that carried it, such as `PR #236 … (merged, shipped by rapid/brisk-glider)`. That leftover `no` was why an agent called three merged keyboard changes unshipped.
+
 ## 1.79.0 — 2026-12-18
 
 - **Every session doc says for itself what reached `main`.** After each PR, merge or push, and at the start of each cleanup, rapid checks git and GitHub and writes the answer into every session doc of the project, riders' too. A `**Shipped:**` line says `yes`, or `no` and exactly what isn't on `main` (uncommitted files, a branch, a note's commit). `(open)` PRs become `(merged <date>)`. Notes whose commits landed become shipped with their PR link, including a rider's work that went out in the driver's PR. Test and check notes with nothing to ship stop sitting at "to ship" forever.
