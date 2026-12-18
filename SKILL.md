@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.81.0
+version: 1.81.1
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,

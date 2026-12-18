@@ -9,7 +9,7 @@
 //   … --only claude,codex,opencode   limit to some harnesses
 //
 // Harnesses (found by their config folder or their command on PATH):
-//   Claude Code  ~/.claude/settings.json      command hooks + the refusal judge as a prompt hook
+//   Claude Code  ~/.claude/settings.json      command hooks (the refusal check with --judge)
 //   Codex        ~/.codex/hooks.json          command hooks (Codex asks you to trust new ones once, in /hooks)
 //   OpenCode     ~/.config/opencode/plugins/rapid.js   a small plugin that calls the same scripts
 //
@@ -25,7 +25,6 @@ import { join, dirname, delimiter } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { JUDGE_PROMPT } from './refusal-check.mjs';
 
 const HOME = homedir();
 const HOOKS_DIR = realpathSync(dirname(fileURLToPath(import.meta.url)));
@@ -74,7 +73,7 @@ export const HARNESSES = {
     found: () => existsSync(join(HOME, '.claude')) || onPath('claude'),
     file: join(HOME, '.claude', 'settings.json'),
     kind: 'json',
-    entry: (h) => (h.refusal ? { type: 'prompt', prompt: JUDGE_PROMPT, timeout: 30 } : null),
+    entry: (h) => (h.refusal ? { type: 'command', command: commandFor('refusal-check.mjs --judge'), timeout: 60 } : null),
   },
   codex: {
     name: 'Codex',
