@@ -24,7 +24,10 @@ export function sessionPages(body) {
 
 const labels = { '~':'Working', '!':'Needs you', ' ':'Queued', c:'To ship', x:'Shipped', p:'Parked', '-':'Dropped' };
 export function overview(doc, row, add, c) {
-  add(row.project + '  /  ' + row.host + '  ·  ' + row.progress + ' shipped  ·  ' + row.unread + ' unread', c.muted);
+  const onMain = { yes: 'all work on main', no: 'work not on main yet', unknown: 'ship state unknown' }[row.onMain];
+  add(row.project + '  /  ' + row.host + '  ·  ' + row.progress + ' shipped  ·  ' + row.unread + ' unread' + (onMain ? '  ·  ' + onMain : ''), c.muted);
+  const shippedLine = (doc.raw || []).map(l => l.match(/^\*\*Shipped:\*\*\s*(?:no|unknown) — (.*?)(?:\s*\(checked [^)]*\))?$/)).find(Boolean);
+  if (shippedLine) add(shippedLine[1], c.yellow);
   if (row.surface) add(row.surface);
   const recent = doc.notes.filter(n => n.mark === 'x').reverse();
   for (const [heading, items, color] of [

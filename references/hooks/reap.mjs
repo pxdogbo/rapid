@@ -55,7 +55,7 @@
 
 import {
   readFileSync, writeFileSync, existsSync, readdirSync, statSync, lstatSync,
-  mkdirSync, renameSync, rmSync, appendFileSync, realpathSync,
+  mkdirSync, renameSync, rmSync, appendFileSync, realpathSync, utimesSync,
 } from 'node:fs';
 import { join, basename, dirname, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -158,8 +158,8 @@ function docHold(body) {
 }
 
 function mergedBranches(root) {
-  const args = ['pr', 'list', '--state', 'merged', '--limit', '1000', '--json', 'number,headRefName,headRefOid',
-    '-q', '.[] | "\\(.number) \\(.headRefOid) \\(.headRefName)"'];
+  const args = ['pr', 'list', '--state', 'merged', '--limit', '1000', '--json', 'number,headRefName,headRefOid,mergedAt,url',
+    '-q', '.[] | "\\(.number) \\(.headRefOid) \\(.mergedAt) \\(.url) \\(.headRefName)"'];
   let r = run('gh', args, { cwd: root, timeout: 30_000 });
   if (!r.ok) { // several signed-in accounts: try each one's token
     const who = run('gh', ['auth', 'status'], { timeout: 10_000 });
@@ -172,8 +172,8 @@ function mergedBranches(root) {
     }
   }
   const prs = (r.ok ? r.out.split('\n').filter(Boolean) : []).map((l) => {
-    const [number, oid, ...name] = l.split(' ');
-    return { number, oid, branch: name.join(' ') };
+    const [number, oid, mergedAt, url, ...name] = l.split(' ');
+    return { number, oid, mergedAt, url, branch: name.join(' ') };
   });
   return { known: r.ok, prs, set: new Set(prs.map((p) => p.branch)) };
 }
@@ -263,6 +263,185 @@ function inMergedBatch(root, ref, batches) {
   return false;
 }
 
+// A branch rapid/<x> belongs to the LONGEST known slug it starts with, so
+// session `brisk-moped` never claims the branches of `brisk-moped-n94`.
+function makeOwner(slugs) {
+  return (branch) => {
+    const x = branch.replace(/^rapid\//, '');
+    let best = null;
+    for (const s of slugs) if ((x === s || x.startsWith(s + '-')) && (!best || s.length > best.length)) best = s;
+    return best;
+  };
+}
+
+// ── Ship state: every session doc says for itself what reached main ─────────
+// WHY: cleanup, Dash and the next agent kept asking GitHub whether a session's
+// work had shipped, because docs went stale: a rider's notes stayed `[c]` after
+// its driver's PR landed, `## Pushes` said `(open)` long after the merge, and
+// report-only notes (tests, checks) sat at `[c]` forever. This pass writes the
+// answer into the doc, from git and GitHub, after every PR and every sweep:
+//   · `(open)` → `(merged <date>)` in `## Pushes` and the `**Pushed:**` header
+//   · a `[c]` note whose commits are on main → `[x]` + `→ PR #n <url> (merged)`
+//   · a `[c]` note with no commit of its own, in a session with nothing left
+//     to ship → `[x]` + `→ nothing left to ship`
+//   · the `**Shipped:**` header: `yes`, `no — <what is not on main>` or
+//     `unknown — <why>`, with the time it was checked.
+// It never flips a note it can't prove, never touches `[ ]`/`[~]`/`[!]`/`[p]`,
+// and writes only when something changed.
+const SHA = /\bcommits?:?\s*`?([0-9a-f]{7,40})\b/g;
+const NOTE_BRANCH = /\bbranch:\s*`?(rapid\/[\w./-]+)/;
+const day = (iso) => (iso || '').slice(0, 10);
+function nowStamp() {
+  const d = new Date(); const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// A rider's driver ships the rider's commits in its own batch PRs.
+const driverOf = (body) => body?.match(/^\*\*Driver:\*\*\s*rapid\/([\w-]+)/m)?.[1] ||
+  body?.match(/(?:driver|lead): rapid\/([\w-]+)/i)?.[1];
+
+// The merged PR (of `batches`) that carries every change on `ref`, or null.
+function batchFor(root, ref, batches) {
+  for (const pr of batches) if (inMergedBatch(root, ref, [pr])) return pr;
+  return null;
+}
+
+function shipState(root, doc, ctx) {
+  const { shipped, merged, wts, localBranches, ownerOf } = ctx;
+  const driver = driverOf(doc.body);
+  const owners = new Set([doc.slug, driver].filter(Boolean));
+  const batches = merged.prs.filter((pr) => owners.has(ownerOf(pr.branch)) || pr.branch === `rapid/${doc.slug}`);
+  const onMain = (ref) => shipped(ref) || inMergedBatch(root, ref, batches);
+  const reasons = []; // uncommitted files, then `branch …`, then `note …` — grouped when written
+  const wt = doc.wt && wts.find((w) => w.path === doc.wt || real(w.path) === real(doc.wt));
+  const wtGone = !doc.wt || !wt || !existsSync(wt.path);
+  if (!wtGone) {
+    const work = workState(root, wt.path);
+    if (!work) return { verdict: 'unknown — could not read its worktree' };
+    if (work.real.length) reasons.push(`${work.real.length} uncommitted file${work.real.length > 1 ? 's' : ''}`);
+  }
+  const mine = localBranches.filter((b) => ownerOf(b) === doc.slug);
+  const refs = [...new Set([!wtGone && (wt.branch || wt.head), ...mine].filter(Boolean))];
+  for (const ref of refs) if (!onMain(ref)) reasons.push(`branch ${ref === wt?.head ? ref.slice(0, 7) : ref}`);
+
+  // Notes, in doc order, numbered like `push` and `review` number them.
+  const lines = doc.body.split('\n');
+  const start = lines.findIndex((l) => l.trim() === '## Notes');
+  const notes = [];
+  if (start !== -1) {
+    for (let i = start + 1; i < lines.length && !lines[i].startsWith('## '); i++) {
+      if (/^- \[.\]/.test(lines[i])) notes.push({ at: i, end: i, box: lines[i][3], n: notes.length + 1 });
+      else if (notes.length && /^\s+\S/.test(lines[i])) notes[notes.length - 1].end = i;
+    }
+  }
+  const flips = [];
+  const loose = [];
+  for (const note of notes) {
+    if (note.box !== 'c') continue;
+    const text = lines.slice(note.at, note.end + 1).join('\n');
+    const shas = [...new Set([...text.matchAll(SHA)].map((m) => m[1]))];
+    const branch = text.match(NOTE_BRANCH)?.[1];
+    const known = shas.filter((s) => git(root, ['cat-file', '-e', `${s}^{commit}`]).ok);
+    if (shas.length && known.length < shas.length) { reasons.push(`note ${note.n} (commit ${shas.find((s) => !known.includes(s)).slice(0, 7)} is not on this Mac)`); continue; }
+    if (shas.length) {
+      const missing = shas.find((s) => !onMain(s));
+      if (missing) { reasons.push(`note ${note.n} (commit ${missing.slice(0, 7)})`); continue; }
+      flips.push({ note, pr: batchFor(root, shas[shas.length - 1], batches) });
+    } else if (branch && git(root, ['rev-parse', '--verify', '--quiet', branch]).ok) {
+      if (!onMain(branch)) { reasons.push(`note ${note.n} (branch ${branch})`); continue; }
+      flips.push({ note, pr: merged.prs.find((p) => p.branch === branch) || batchFor(root, branch, batches) });
+    } else loose.push(note);
+  }
+  const anyPr = /\bPR #\d+/.test(doc.body);
+  if (wtGone && !refs.length && !anyPr && (loose.length || !notes.some((n) => n.box === 'x'))) {
+    return { verdict: 'unknown — its worktree and branches are gone and no PR is recorded', flips, batches };
+  }
+  if (!reasons.length) for (const note of loose) flips.push({ note, pr: null, nothing: true });
+  const open = notes.filter((n) => [' ', '~', '!', 'p'].includes(n.box)).map((n) => n.n);
+  const tail = open.length ? ` · still open: note${open.length > 1 ? 's' : ''} ${open.join(', ')}` : '';
+  const verdict = reasons.length ? `no — not on main: ${describe(reasons)}${tail}` : `yes — all committed work is on main${tail}`;
+  return { verdict, flips, batches };
+}
+
+// ["2 uncommitted files", "branch a", "branch b", "note 6 (commit x)"] →
+// "2 uncommitted files; branches a, b; note 6 (commit x)"
+function describe(reasons) {
+  const uniq = [...new Set(reasons)];
+  const branches = uniq.filter((r) => r.startsWith('branch ')).map((r) => r.slice(7));
+  const notes = uniq.filter((r) => r.startsWith('note '));
+  const rest = uniq.filter((r) => !r.startsWith('branch ') && !r.startsWith('note '));
+  const parts = [...rest];
+  if (branches.length) parts.push(`branch${branches.length > 1 ? 'es' : ''} ${branches.join(', ')}`);
+  if (notes.length) parts.push(notes.length > 3 ? `notes ${notes.map((n) => n.match(/^note (\d+)/)[1]).join(', ')}` : notes.join(', '));
+  return parts.join('; ');
+}
+
+function applyShipState(body, state, merged) {
+  let lines = body.split('\n');
+  for (const { note, pr, nothing } of state.flips || []) {
+    lines[note.at] = lines[note.at].replace(/^- \[c\]/, '- [x]');
+    const where = pr ? `→ PR #${pr.number} ${pr.url} (merged)` : nothing ? '→ nothing left to ship' : '→ on main (merged)';
+    const has = pr && lines.slice(note.at, note.end + 1).some((l) => l.includes(`PR #${pr.number}`));
+    if (has) { // already names the PR: just mark it merged
+      for (let i = note.at; i <= note.end; i++) if (lines[i].includes(`PR #${pr.number}`) && !/\(merged/.test(lines[i])) lines[i] += ' (merged)';
+    } else lines[note.end] += `\n  ${where}`;
+  }
+  body = lines.join('\n');
+  if (merged.known) {
+    const byNum = new Map(merged.prs.map((p) => [p.number, p]));
+    // ## Pushes: `PR #N (open)` → `PR #N (merged 2026-12-18)`
+    body = body.replace(/PR #(\d+)([^\n]*?)\(open(?:, pr-only)?\)/g, (all, n, mid) =>
+      byNum.has(n) && (!/https?:\/\//.test(mid) || mid.includes(byNum.get(n).url)) ? `PR #${n}${mid}(merged ${day(byNum.get(n).mergedAt)})` : all);
+    // **Pushed:** header: mark each merged ref
+    body = body.replace(/^\*\*Pushed:\*\*.*$/m, (line) => line.replace(/PR #(\d+)\b(\]?\(?\s*(https?:\/\/[^\s),]+)\)?)?/g, (all, n, _u, url, off) =>
+      byNum.has(n) && (!url || url === byNum.get(n).url) && !/^\s*\(merged/.test(line.slice(off + all.length)) ? `${all} (merged)` : all));
+  }
+  const cur = body.match(/^\*\*Shipped:\*\*\s*(.*?)(?:\s*\(checked [^)]*\))?\s*$/m);
+  if (cur && cur[1] === state.verdict) return body;
+  const line = `**Shipped:** ${state.verdict} (checked ${nowStamp()})`;
+  if (cur) return body.replace(/^\*\*Shipped:\*\*.*$/m, line);
+  const anchor = body.match(/^\*\*Pushed:\*\*.*$/m) || body.match(/^\*\*Branch:\*\*.*$/m);
+  if (!anchor) return body;
+  let at = body.indexOf(anchor[0]) + anchor[0].length;
+  const comment = body.slice(at).match(/^\n<!--[\s\S]*?-->/); // keep the Pushed explainer attached to it
+  if (comment) at += comment[0].length;
+  return body.slice(0, at) + '\n' + line + body.slice(at);
+}
+
+// Write the ship state into every live session doc of `root`. Returns the
+// slugs whose doc changed, with their verdicts.
+function stampDocs(root, ctx) {
+  const changed = [];
+  for (const doc of sessionDocs(root)) {
+    if (!/^\*\*(Pushed|Branch|Worktree):\*\*/m.test(doc.body) || /^\*\*Ended:\*\*/m.test(doc.body)) continue;
+    let state;
+    try { state = shipState(root, doc, ctx); } catch { continue; }
+    let fresh; try { fresh = readFileSync(doc.path, 'utf8'); } catch { continue; }
+    if (fresh !== doc.body) continue; // the chat is writing it right now; next pass gets it
+    const next = applyShipState(fresh, state, ctx.merged);
+    if (next === fresh) continue;
+    // Keep the doc's time: a stamp isn't activity, and the idle clock that
+    // decides when a finished session is cleared must not restart.
+    try { const t = statSync(doc.path); writeFileSync(doc.path, next); utimesSync(doc.path, t.atime, t.mtime); } catch { continue; }
+    doc.body = next;
+    changed.push({ slug: doc.slug, verdict: state.verdict, flipped: state.flips?.length || 0 });
+  }
+  return changed;
+}
+
+// Everything shipState needs, for one repo. null when origin can't be read.
+function shipContext(root, { prune = true } = {}) {
+  if (!git(root, ['fetch', ...(prune ? ['--prune'] : []), '--quiet', 'origin'], { timeout: 90_000 }).ok) return null;
+  const base = ['origin/main', 'origin/master'].find((b) => git(root, ['rev-parse', '--verify', '--quiet', b]).ok);
+  if (!base) return null;
+  const merged = mergedBranches(root);
+  const wts = linkedWorktrees(root);
+  const docs = sessionDocs(root);
+  const slugs = new Set([...docs.map((d) => d.slug), ...wts.map((w) => basename(w.path))]);
+  const localBranches = (git(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/rapid/']).out || '').split('\n').filter(Boolean);
+  return { base, merged, shipped: makeShipped(root, base, merged), wts, localBranches, ownerOf: makeOwner(slugs) };
+}
+
 const isAgentWorktree = (p) => /\/\.claude\/worktrees\/agent-[^/]+$/.test(p) || p.startsWith(join(homedir(), '.codex', 'worktrees') + '/');
 
 const real = (p) => { try { return realpathSync(p); } catch { return p; } };
@@ -285,14 +464,12 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
   const slugs = new Set([...docs.map((d) => d.slug), ...wts.map((w) => basename(w.path))]);
   const checkedOut = new Set(wts.map((w) => w.branch).filter(Boolean));
   const localBranches = (git(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/rapid/']).out || '').split('\n').filter(Boolean);
-  // A branch rapid/<x> belongs to the LONGEST known slug it starts with, so
-  // session `brisk-moped` never claims the branches of `brisk-moped-n94`.
-  const ownerOf = (branch) => {
-    const x = branch.replace(/^rapid\//, '');
-    let best = null;
-    for (const s of slugs) if ((x === s || x.startsWith(s + '-')) && (!best || s.length > best.length)) best = s;
-    return best;
-  };
+  const ownerOf = makeOwner(slugs);
+  // Before anything is archived, every doc records what reached main.
+  if (apply && !dash && !only && fetched.ok && base.startsWith('origin/')) {
+    res.stamped = stampDocs(root, { base, merged, shipped, wts, localBranches, ownerOf });
+    for (const d of docs) { try { d.body = readFileSync(d.path, 'utf8'); } catch {} }
+  }
 
   for (const wt of wts) {
     if (dash && (dirname(wt.path) !== dash.folder || real(wt.path) !== wt.path)) continue;
@@ -355,7 +532,8 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
     const hold = doc && docHold(doc.body);
     if (hold) { keep(hold); stripIfIdle(); continue; }
     const mine = localBranches.filter((b) => ownerOf(b) === slug);
-    const batches = merged.prs.filter((pr) => ownerOf(pr.branch) === slug);
+    const driver = driverOf(doc?.body); // a rider's work ships in its driver's batch PRs
+    const batches = merged.prs.filter((pr) => ownerOf(pr.branch) === slug || (driver && ownerOf(pr.branch) === driver));
     const unshipped = [wt.head, ...mine].filter((ref) => ref && !shipped(ref) && !inMergedBatch(root, ref, batches));
     if (unshipped.length) {
       const which = unshipped[0] === wt.head ? (wt.branch || 'its current commit') : unshipped[0];
@@ -414,9 +592,9 @@ async function hook() {
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
   let payload; try { payload = JSON.parse(raw); } catch { return; }
-  if (config().autoReap === false) return;
   const cmd = payload.tool_input?.command || '';
-  if (!/\bgh\s+pr\s+merge\b/.test(cmd) && !/\bgit\b[^|;&]*\bworktree\s+add\b/.test(cmd)) return;
+  const shipping = /\bgh\s+pr\s+(create|merge)\b/.test(cmd) || /\bgit\b[^|;&]*\bpush\b/.test(cmd);
+  if (!shipping && !/\bgit\b[^|;&]*\bworktree\s+add\b/.test(cmd)) return;
   let cwd = payload.cwd || process.cwd();
   for (const seg of cmd.split(/&&|;/)) { // honour a leading `cd <dir> &&`
     const m = seg.trim().match(/^cd\s+(.+)$/);
@@ -430,6 +608,16 @@ async function hook() {
   if (!existsSync(join(wtRoot, basename(root))) && !sessionDocs(root).length) return; // not a rapid repo
   const state = readState();
   const mine = state[root] || {};
+  // Ship state is cheap and must never wait 20 minutes: after any PR or push,
+  // record it at once (at most once a minute), and keep looking while a PR
+  // is still open.
+  if (shipping && Date.now() - (Date.parse(mine.stampedAt || 0) || 0) >= 60_000) {
+    mine.stampedAt = new Date().toISOString();
+    spawn(process.execPath, [fileURLToPath(import.meta.url), '--stamp', '--repo', root, '--background', '--rounds', '4'], {
+      detached: true, stdio: 'ignore', cwd: root,
+    }).unref();
+  }
+  if (config().autoReap === false || (!/\bgh\s+pr\s+merge\b/.test(cmd) && !/\bworktree\s+add\b/.test(cmd))) { state[root] = mine; writeState(state); return; }
   if (mine.summary && !mine.reported) { // tell the agent what the last background run did
     process.stdout.write(mine.summary + '\n');
     mine.reported = true;
@@ -467,6 +655,27 @@ function dashboard(project, apply) {
   return sweep([...roots][0], { apply, idle: 12, dash: { folder, plan } });
 }
 
+// `--stamp`: write the ship state into this repo's docs and nothing else. The
+// hook starts it after a PR opens or merges or a branch is pushed. `--rounds N`
+// looks again every 2 minutes while some doc still has a PR marked `(open)`,
+// so a PR set to merge itself is recorded once it lands.
+async function stampMode(root, { background, json, rounds }) {
+  const all = [];
+  for (let round = 1; round <= Math.max(1, Math.min(rounds, 10)); round++) {
+    const ctx = shipContext(root);
+    if (!ctx) { if (!background) console.error('rapid ship state: could not refresh origin; nothing written'); break; }
+    all.push(...stampDocs(root, ctx));
+    const waiting = sessionDocs(root).some((d) => /PR #\d+[^\n]*\(open\)/.test(d.body));
+    if (!waiting || round >= rounds) break;
+    await new Promise((r) => setTimeout(r, 120_000));
+  }
+  if (all.length) try { appendFileSync(join(rapidHome(), 'reap.log'), `${new Date().toISOString()} ship state — ${basename(root)}: ${all.map((c) => `${c.slug} ${c.verdict.split(' — ')[0]}`).join(', ')}\n`); } catch {}
+  if (background) return;
+  if (json) return console.log(JSON.stringify(all, null, 2));
+  if (!all.length) return console.log(`rapid ship state — ${basename(root)}: every doc is already up to date`);
+  for (const c of all) console.log(`${c.slug}: ${c.verdict}${c.flipped ? ` (${c.flipped} note${c.flipped > 1 ? 's' : ''} marked shipped)` : ''}`);
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const flag = (n) => argv.includes(n);
@@ -479,6 +688,7 @@ async function main() {
 
   const root = mainRoot(resolve(expand(value('--repo') || process.cwd())));
   if (!root) { console.error('rapid cleanup: not inside a git repo'); process.exit(flag('--background') ? 0 : 1); }
+  if (flag('--stamp')) return stampMode(root, { background: flag('--background'), json: flag('--json'), rounds: Number(value('--rounds') || 1) });
   const idle = Number(value('--idle-hours') ?? config().autoReapIdleHours ?? 12);
   const only = value('--only') && resolve(expand(value('--only')));
   const res = sweep(root, { apply: flag('--apply'), idle, only, ignoreInUse: flag('--ignore-in-use') });

@@ -14,6 +14,18 @@ the background after every merge and every new worktree (SKILL.md "The reap
 sweep"), so most of this happens with no command at all. The verbs below
 are for cleaning up right now.
 
+**Read `**Shipped:**` first; don't ask GitHub.** Every session doc carries
+a `**Shipped:**` header that a script keeps current after every PR, merge,
+push and background sweep (`node <skill-dir>/references/hooks/reap.mjs
+--stamp`, SKILL.md "Ship state"). `yes` means everything committed is on
+`main`; `no — …` names exactly what isn't (uncommitted files, a branch, a
+note's commit); `unknown — …` says why it couldn't tell. To answer "did this
+session ship?" read that line. If it's missing or older than the last thing
+that happened in the session, run `reap.mjs --stamp` for the repo and read it
+again; open PRs one by one only when the line says `unknown`. The removal
+rules below still decide what gets deleted: the header tells you, the script
+still checks.
+
 **The user cleans up with `wash` and `burn`. They do not use `tidy`.** So
 those two verbs carry all the cleanup: `wash` is the everyday one (safe, no
 prompt unless something is at risk) and `burn` is the full reset. `tidy` /
