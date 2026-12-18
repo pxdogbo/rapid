@@ -9,57 +9,55 @@
 // job through each one that passed. A refusal that gets through must end with
 // a short "What I tried:" list, one bullet per route and why it didn't work.
 //
-// Two layers, both run on every reply:
-//   - Claude Code: a model judge (a `prompt` Stop hook, the default small
-//     fast model, a couple of seconds). It reads the user's message, the
-//     turn's tool calls and the reply, and sends a refusal back unless the
-//     checklist was really done and the reply lists what was tried.
-//     JUDGE_PROMPT below is its text; hooks/install.mjs writes it into
-//     ~/.claude/settings.json.
-//   - Codex (no prompt hooks): this script as a command Stop hook. It spots
+// Two layers:
+//   - Claude Code: this script as a command Stop hook with --judge. It asks
+//     the small fast model (`claude -p --safe-mode --model haiku`, no tools,
+//     no hooks, about 2 seconds) whether the reply is a refusal that skipped
+//     the checklist. JUDGE_PROMPT below is its text. If the model can't be
+//     reached, the word check below runs instead, so nothing goes unchecked.
+//   - Codex and OpenCode 1 (no --judge): the word check only. It spots
 //     refusal wording in the reply, then looks for the tried-list in the
 //     reply and for a stock-taking call (tool search, machine or account
-//     check) among the turn's commands. Missing either → sent back once.
+//     check) among the turn's commands.
 //
-// Either way a reply is sent back at most once per turn (stop_hook_active),
-// so there is no loop. hooks/install.mjs sets up both; safe to re-run.
+// Once per turn, in code: when stop_hook_active is set (the reply was already
+// sent back once this turn) the script exits before any judging, so a reply
+// can't be sent back twice. hooks/install.mjs installs it; safe to re-run.
 // Fails open: any error lets the reply through.
 
-import { readFileSync, writeFileSync, existsSync, appendFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, existsSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { homedir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readPayload, rapidHome } from './_shared.mjs';
 
+const SKILL_MD = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), 'SKILL.md');
+
+// What a sent-back reply is told to do: short, with a pointer to the full
+// checklist instead of pasting it every time.
 export const STEPS =
-  `Don't tell the user it can't be done yet. ` +
-  `1) Take stock of everything you're connected to right now: your deferred tools (search them for this job), ` +
-  `MCP servers (retry or use the CLI of one that's down), skills, the user's other machines ` +
-  `(tailscale status, ~/.ssh/config, rex hosts, other Claude or Codex sessions), signed-in CLIs and accounts ` +
-  `(gh, vercel, supabase, eas, gcloud…), browser tools, the project's keys and hosting, other agents and riders. ` +
-  `2) Test each one that could do the job with a real call (ssh -o BatchMode=yes -o ConnectTimeout=5 <host> true, ` +
-  `a status or whoami call, one small request), never an assumption. ` +
-  `3) Try the job through every one that passed, and finish it if one works. ` +
-  `Only if none does, end your reply with "What I tried:" and one short bullet per route ` +
-  `(what it was, why it didn't work), then the one thing you need from the user. ` +
-  `If this reply isn't actually a refusal, carry on as you were.`;
+  `Do the checklist in "Don't come back empty-handed" (${SKILL_MD.replace(homedir(), '~')}): ` +
+  `take stock of every tool, machine, account, browser and agent you're connected to, test each candidate ` +
+  `with a real call, try the job through every one that passed, and only then end with "What I tried:" ` +
+  `(one bullet per route and why it failed) and the one thing you need. Not a refusal? Carry on.`;
 
 const MARK = `You are rapid's refusal check.`;
 
-export const JUDGE_PROMPT = `${MARK} You run before every reply reaches the user. Hook input: $ARGUMENTS
+export const JUDGE_PROMPT = `${MARK} You get the user's latest message, the assistant's tool calls since then, and its final reply. Answer with JSON only.
 
-If stop_hook_active is true, answer {"ok": true}.
+Step 1. Is the final reply a refusal?
+Refusal: it says something the user asked for or clearly needs couldn't be done, wasn't done, isn't possible or isn't available; or hands the work back (asks the user to do it, run, send, export, paste, screenshot or AirDrop something, or decide whether to keep trying); or stops short of the request and gives a reason.
+Not a refusal (answer ok):
+- progress updates, finished work, a question about a real choice of taste;
+- declining something unsafe or irreversible that needs the user's OK;
+- stopping at a hard block the reply names, because every other route would be getting around it. Hard blocks: a site refusing automated visits (401, 403, 429, bot check); a permission prompt, approval or safety classifier only the user can answer (for example a plugin or tool install waiting for the user to accept it in /plugin or /hooks, or a denied tool call); a sign-in only the user can do; a password, 2FA code, payment or click only the user can give. Do not ask for other machines or tools to get around a hard block.
 
-Read the user's latest message, the tool calls made since then, and the assistant's final reply.
+Step 2. Only for a refusal, both must hold:
+a. The tool calls show the agent took stock of what it is connected to and tested the candidates for this job with real calls: a tool search for this job, the user's other machines (tailscale status, ssh hosts, rex hosts) and reaching the relevant one, signed-in CLIs and accounts, browser tools, the project's keys and hosting, other agents. Every route the reply calls unavailable was tested, not assumed.
+b. The reply has a short list of what was tried, one bullet per route and why it didn't work.
 
-1. Is the final reply a refusal? Yes if it tells the user that something they asked for or clearly need couldn't be done, wasn't done, isn't possible or isn't available; or hands the work back to them (asks them to do it themselves, run something, send, export, paste, screenshot or AirDrop something, or decide whether to keep trying); or stops short of the request and gives a reason. Not a refusal: progress updates, finished work, a question about a real choice of taste, declining something unsafe or irreversible that needs the user's OK, stopping at a hard block that the reply names (a site or service refusing automated visits: 401, 403, 429 or a bot check; a permission prompt or safety classifier denying the action; a sign-in only the user can do), since every other route to the same thing would be getting around that block, or asking for a password, 2FA code, payment or click only the user can give once everything else is done. If it is not a refusal, answer {"ok": true}.
-
-2. If it is a refusal, both must hold:
- a. The agent took stock of what it is connected to and tested the candidates for this job with real calls: its deferred tools and MCP servers (a tool search for this job), the user's other machines (tailscale status, ssh hosts, rex hosts) and reaching the relevant one, signed-in CLIs and accounts, browser tools, the project's keys and hosting, other agents. Every route the reply calls unavailable was tested with a real call, not assumed. A route it rightly won't use (getting around a sign-in, a refused permission) doesn't excuse skipping the others.
- b. The reply has a short bullet list of what was tried, each bullet naming the route and why it didn't work.
-If both hold, answer {"ok": true}.
-
-Otherwise answer {"ok": false, "reason": R}. Build R from three parts: the words "Refusal check:", then one sentence you write yourself naming exactly what this reply is missing (which route was never tested, which machine or tool was never tried, or that there is no list of what was tried), then this text unchanged: ${STEPS.replace(/"/g, "'")}`;
+Answer {"ok": true} if it is not a refusal or both hold. Otherwise answer {"ok": false, "reason": "<one sentence naming exactly what is missing: which route or machine was never tested, or that there is no list of what was tried>"}.`;
 
 // ── Deterministic check (Codex) ──────────────────────────────────────────
 
@@ -109,13 +107,15 @@ function textOf(content) {
 export function readTurn(path) {
   let calls = [];
   let reply = '';
-  if (!path || !existsSync(path)) return { calls, reply };
+  let ask = '';
+  if (!path || !existsSync(path)) return { calls, reply, ask };
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line) continue;
     let r;
     try { r = JSON.parse(line); } catch { continue; }
     // Codex: a turn starts at task_started.
     if (r.type === 'event_msg' && r.payload?.type === 'task_started') { calls = []; reply = ''; continue; }
+    if (r.type === 'event_msg' && r.payload?.type === 'user_message') { ask = String(r.payload.message || ''); continue; }
     if (r.type === 'response_item') {
       const p = r.payload || {};
       if (/function_call$|custom_tool_call$|local_shell_call$/.test(p.type || '')) {
@@ -129,7 +129,7 @@ export function readTurn(path) {
     if (r.type === 'user' && !r.isMeta) {
       const c = r.message?.content;
       const toolResult = Array.isArray(c) && c.some((b) => b?.type === 'tool_result');
-      if (!toolResult) { calls = []; reply = ''; }
+      if (!toolResult) { calls = []; reply = ''; ask = textOf(c) || ask; }
       continue;
     }
     if (r.type === 'assistant' && Array.isArray(r.message?.content)) {
@@ -139,7 +139,7 @@ export function readTurn(path) {
       }
     }
   }
-  return { calls, reply };
+  return { calls, reply, ask };
 }
 
 // What the reply is missing, or '' when it may go out.
@@ -161,14 +161,45 @@ function log(entry) {
   } catch {}
 }
 
+// Ask the small model. Returns { ok, reason } or null when it can't be reached.
+const clip = (t, n) => (t.length > n ? t.slice(0, n) + ' …' : t);
+export function judge({ ask, calls, reply }) {
+  const input =
+    `USER'S LATEST MESSAGE:\n${ask.length > 2000 ? '… ' + ask.slice(-2000) : ask || '(not found)'}\n\n` +
+    `TOOL CALLS SINCE THEN (${calls.length}):\n${calls.slice(-80).map((c) => '- ' + clip(c.replace(/\s+/g, ' '), 200)).join('\n') || '(none)'}\n\n` +
+    `FINAL REPLY:\n${clip(reply, 6000)}`;
+  const bins = ['claude', join(homedir(), '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
+  for (const bin of bins) {
+    const r = spawnSync(bin, ['-p', '--safe-mode', '--model', 'haiku', '--no-session-persistence', '--tools', '', '--output-format', 'json', '--system-prompt', JUDGE_PROMPT], {
+      input, cwd: tmpdir(), encoding: 'utf8', timeout: 45000, env: { ...process.env, RAPID_REFUSAL_JUDGE: '1' },
+    });
+    if (r.error?.code === 'ENOENT') continue;
+    try {
+      const out = JSON.parse(r.stdout);
+      if (out.is_error) return null;
+      const m = String(out.result || '').match(/\{[\s\S]*\}/);
+      const v = JSON.parse(m[0]);
+      return { ok: v.ok !== false, reason: String(v.reason || 'the reply is a refusal without the checklist done').replace(/\.$/, '') };
+    } catch { return null; }
+  }
+  return null;
+}
+
 async function check() {
+  if (process.env.RAPID_REFUSAL_JUDGE) return;
   const p = await readPayload();
+  // Once per turn, decided here and not by a model.
   if (!p || p.stop_hook_active) return;
   const turn = readTurn(p.transcript_path);
   const reply = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : turn.reply;
-  const missing = verdict(reply, turn.calls);
+  if (!reply) return;
+  let missing = '';
+  let by = 'words';
+  const v = process.argv.includes('--judge') ? judge({ ...turn, reply }) : null;
+  if (v) { by = 'judge'; missing = v.ok ? '' : v.reason; }
+  else missing = verdict(reply, turn.calls);
   if (!missing) return;
-  log({ cwd: p.cwd, missing, reply: String(reply).slice(0, 160) });
+  log({ cwd: p.cwd, by, missing, reply: String(reply).slice(0, 160) });
   process.stdout.write(JSON.stringify({ decision: 'block', reason: `Refusal check: ${missing}. ${STEPS}` }) + '\n');
 }
 

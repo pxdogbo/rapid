@@ -21,7 +21,7 @@ test('installs into every harness, keeps foreign hooks, is idempotent, and remov
   mkdirSync(join(home, '.config', 'opencode'), { recursive: true });
   const foreign = { type: 'command', command: '/bin/echo mine' };
   const old = { type: 'command', command: 'node ~/.claude/skills/rapid/references/hooks/mark-pushed.mjs' };
-  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [foreign] }], PostToolUse: [{ matcher: 'Bash', hooks: [old] }] } }));
+  writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [foreign] }], PostToolUse: [{ matcher: 'Bash', hooks: [old] }], Stop: [{ hooks: [{ type: 'prompt', prompt: "You are rapid's refusal check. old" }] }] } }));
 
   assert.equal(run(home, '--check').code, 1);
   run(home);
@@ -31,7 +31,8 @@ test('installs into every harness, keeps foreign hooks, is idempotent, and remov
   assert.ok(cmds.includes('/bin/echo mine'), 'foreign hook kept');
   assert.ok(!cmds.includes('.claude/skills/rapid'), 'old rapid entry replaced');
   assert.equal((cmds.match(/mark-pushed\.mjs/g) || []).length, 1, 'no duplicate');
-  assert.ok(claude.hooks.Stop.some((g) => g.hooks.some((h) => h.type === 'prompt')), 'refusal judge');
+  assert.ok(!cmds.includes('"type":"prompt"'), 'old prompt judge replaced');
+  assert.ok(cmds.includes('refusal-check.mjs --judge'), 'refusal judge as a command hook');
   const codex = JSON.parse(readFileSync(join(home, '.codex', 'hooks.json'), 'utf8'));
   assert.ok(JSON.stringify(codex).includes('refusal-check.mjs'));
   assert.ok(existsSync(join(home, '.config', 'opencode', 'plugins', 'rapid.js')));

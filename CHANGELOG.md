@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.81.1 — 2026-12-18
+
+- **The refusal check can't loop any more.** Once per turn is now enforced in code: when a reply was already sent back this turn (`stop_hook_active`), `refusal-check.mjs` exits before any judging. Before, the rule lived only in the judge's prompt, the small model ignored it, and one reply was sent back six times. The first check is exactly as strict as before.
+- **Claude Code's judge is a command hook now** (`refusal-check.mjs --judge`), which calls the small fast model itself (`claude -p --safe-mode --model haiku`, no tools or hooks). If the model can't be reached, the word check runs instead. `install.mjs` replaces the old `prompt` hook.
+- **Approvals only the user can give are named as hard blocks**, with an example the small model can apply: a plugin or tool install waiting for the user to accept it in `/plugin` or `/hooks`.
+- **Much shorter.** The judge prompt is shorter with the same criteria, Claude Code no longer prints it as the hook's label, and a sent-back reply gets one sentence naming what's missing plus a pointer to the checklist in SKILL.md, instead of about 5,000 characters.
+
 ## 1.81.0 — 2026-12-18
 
 - **Rapid installs its hooks in every agent harness by itself.** `node references/hooks/install.mjs` finds Claude Code, Codex and OpenCode on the machine and installs the same hooks in each: Claude Code's settings, Codex's `hooks.json`, and a small OpenCode plugin (OpenCode 1 and 2 formats) that runs the same scripts. Re-running replaces only rapid's own entries, backs files up first, and leaves other hooks alone. `--check` reports, `--remove` undoes.
