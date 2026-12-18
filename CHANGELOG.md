@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.81.0 — 2026-12-18
+
+- **Rapid installs its hooks in every agent harness by itself.** `node references/hooks/install.mjs` finds Claude Code, Codex and OpenCode on the machine and installs the same hooks in each: Claude Code's settings, Codex's `hooks.json`, and a small OpenCode plugin (OpenCode 1 and 2 formats) that runs the same scripts. Re-running replaces only rapid's own entries, backs files up first, and leaves other hooks alone. `--check` reports, `--remove` undoes.
+- It stays current without anyone asking. Each update refreshes every harness's hooks in the background, and the first time rapid opens in a harness added later, it installs there. `/rapid update` and first-run setup run it too. Codex asks you once, in `/hooks`, to trust hooks that changed.
+- Hooks now point at the skill's real folder and a node path that survives upgrades, not `~/.claude/skills/rapid` and a versioned Homebrew path.
+- Shorter skill description and two prompt fixes from a prompt audit: no pinned model names in the conciseness intro, and reusable fixes go into a personal project rule, not into the skill.
+
 ## 1.80.2 — 2026-12-18
 
 - **Sub-agents that only read the web are allowed.** The no-sub-agents guard now lets `web-fetch` through, so a pasted link can be opened. Coding, reviews and plans still go to riders, where you can see them.

@@ -117,6 +117,9 @@ exist. Run this BEFORE creating any directories, docs, or worktrees.
    - If the user asks questions, answer, then re-ask.
 3. **Create the directories** (`sessionsRoot`, `sessionsRoot/archive`)
    and **write config.json** with `onboardedAt` set to now.
+   Then **install the hooks** in every harness on the machine:
+   `node <skill-dir>/references/hooks/install.mjs` (see "Installing the
+   hooks" below), and say in one line which harnesses got them.
 4. **Mention updates once**: `When a new version of the skill ships,
    I'll flag it the next time you clean up — /rapid update pulls it.`
    Optionally add one line about live collab: `And if you ever want two agents
@@ -195,11 +198,11 @@ show it like one.
      local edits worth keeping. Never force.
    - skills-CLI install: tell the user to run `npx skills update` (or
      reinstall as a clone if they want `/rapid update` to apply directly).
-5. **Refresh the refusal judge.** If `~/.claude/settings.json` (or
-   `~/.codex/hooks.json`) has the refusal-check hook, or the update brings
-   it for the first time, run `node <skill-dir>/references/hooks/refusal-check.mjs
-   --install` so the judge's text matches the new version. It only touches
-   its own entry.
+5. **Refresh the hooks.** Run `node <skill-dir>/references/hooks/install.mjs`
+   so every harness on the machine (Claude Code, Codex, OpenCode) has the
+   new version's hooks and refusal judge. It only touches rapid's own
+   entries; pass on any line it prints (Codex asks to trust changed hooks
+   once, in `/hooks`).
 6. **Remind about reload** in one line: a running session keeps using
    the instructions already in context; new sessions pick up the new
    version.
@@ -305,7 +308,7 @@ committing the node_modules symlink, not pushing to a sealed PR, routing peer
 requests through collab, never ending a turn with work the user thinks is live
 sitting on a local branch, registering a chat's tmux window for live collab,
 keeping long-running chats on the current skill, clearing worktrees whose work
-has shipped, and no refusal before every connected route was tried. These thirteen
+has shipped, and no refusal before every connected route was tried. These
 hooks (before and after a tool call, at the end of a reply, and on each user
 message) make
 those rules **deterministic** instead of remembered. All are Node 18+, zero
@@ -323,7 +326,7 @@ context, so they're safe to leave on globally.
 | `guard-sealed-pr.mjs` | PreToolUse | **Blocks** a `git push` to a `rapid/*` branch whose PR is MERGED/CLOSED (commits to a sealed branch reach no PR) — from ANY checkout, not just rapid worktrees. One `gh pr view` per rapid-branch push; fails open if gh/network/PR is unavailable. |
 | `guard-agent-peer.mjs` | PreToolUse (Task / Agent / Workflow / Codex `spawn_agent`) | **Blocks every sub-agent in a chat with a rapid session** unless the user's latest message asks for one by saying "sub agent" (a negated mention like "don't use sub agents" grants nothing); the fix it feeds back is "do it yourself or hand it to a rider". Also blocks spawning a subagent whose prompt names another live session's slug or worktree ("peers are NOT subagents") and feeds back the fix: `collab_send` / `/rapid collab` / `handoff`. Branch tokens (`rapid/<slug>…`) are stripped first, so QC-ing a peer's shipped branch stays allowed. |
 | `autoship-arm.mjs` | Stop | **Blocks the turn from ending** when the session doc has `[c]` notes (committed, no PR) and no autoship window is armed — or one is armed but its window elapsed long ago and the notes never shipped. Feeds back the three ways out: arm the window, land it now, or write `**Autoship:** held`. Silent for held/off sessions, clean queues, already-armed windows, non-rapid cwds, and `autoship: false` in config; honours `stop_hook_active` so it can never loop. This is the hook that makes "the user never types a ship word" real — see `references/autoship.md`. |
-| `refusal-check.mjs` | Stop | **Runs before every reply, in every chat.** A reply that says something can't be done, isn't available, or hands the work back to the user is sent back once (per turn) unless the agent took stock of everything it's connected to (tools, the user's other machines, signed-in accounts, browsers, keys, other agents), tested the candidates with real calls, and ends the reply with a "What I tried:" list. **Claude Code:** a `prompt` hook, so the default small fast model judges each reply against the turn's tool calls (adds a couple of seconds per reply). **Codex** has no prompt hooks, so the script runs as a command hook: refusal wording, the tried-list and a stock-taking call in the turn, about 50 ms. Install both with `node ~/.claude/skills/rapid/references/hooks/refusal-check.mjs --install` (safe to re-run; it replaces its own earlier entry; Codex asks you to trust the new hook the next time it starts). `--print-prompt` shows the judge's text. Codex blocks are logged to `~/.rapid/refusal-check.log`. |
+| `refusal-check.mjs` | Stop | **Runs before every reply, in every chat.** A reply that says something can't be done, isn't available, or hands the work back to the user is sent back once (per turn) unless the agent took stock of everything it's connected to (tools, the user's other machines, signed-in accounts, browsers, keys, other agents), tested the candidates with real calls, and ends the reply with a "What I tried:" list. **Claude Code:** a `prompt` hook, so the default small fast model judges each reply against the turn's tool calls (adds a couple of seconds per reply). **Codex** has no prompt hooks, so the script runs as a command hook: refusal wording, the tried-list and a stock-taking call in the turn, about 50 ms. `install.mjs` installs both. `--print-prompt` shows the judge's text. Codex blocks are logged to `~/.rapid/refusal-check.log`. |
 | `session-page.mjs` | PostToolUse | When any session doc changed since its last upload, starts a detached background sync to sesh and returns at once: each live session gets a live dashboard page, plus one board page of every live session. No-op until `~/.rapid/sesh.json` exists. See `references/pages.md`. |
 | `register-pane.mjs` | PostToolUse | The first time a chat in tmux or Rex **writes** its own session doc, binds its pane to that session in `~/.rapid/collab-panes.json`, so peers can message it live even when it sits at the repo root (a driver). Never on a read, never over a pane that's already bound, never over a session another live pane holds. Local, silent. |
 | `skill-refresh.mjs` | UserPromptSubmit | A chat keeps the copy of the skill it loaded, so a chat opened days ago keeps following old rules after an update. On each user message in a chat that loaded rapid, compares when the skill text last entered the chat (the skill load, or a full re-read of `SKILL.md`) with when `SKILL.md` last changed on disk; if the file is newer, tells the agent to re-read it before handling the message. Quiet again once it has. Claude Code transcripts and Codex rollouts; local, about 50 ms. |
@@ -345,63 +348,44 @@ work is committed-but-unshipped AND nothing is armed, held or disabled — in a
 normal session that is once per batch, and it is answered by arming a timer, not
 by pestering the user.)
 
-The scripts are plain Node and read the hook payload most harnesses send
-(`tool_name`, `tool_input`, `cwd`, `transcript_path`). Wire them into whatever
-hook system your harness has, at the same points; Codex uses
-`~/.codex/hooks.json`. In a harness with no hooks, the skill's steps say what
-to run by hand (for example `reap.mjs --stamp` after a merge).
+### Installing the hooks — every harness, automatically
 
-**Install in Claude Code** (one time) — merge into `~/.claude/settings.json` (use the real
-skill dir if not the default `~/.claude/skills/rapid`). Merge into any existing
-`hooks` block rather than replacing it; restart chats to load them.
+One command puts the hooks into every agent harness on the machine:
 
-```json
-{
-  "hooks": {
-    "PreToolUse": [
-      { "matcher": "Bash", "hooks": [
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/guard-git-add.mjs" },
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/guard-sealed-pr.mjs" }
-      ] },
-      { "matcher": "Task|Agent|Workflow|spawn_agent", "hooks": [
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/guard-agent-peer.mjs" }
-      ] }
-    ],
-    "PostToolUse": [
-      { "matcher": "Bash", "hooks": [
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/mark-pushed.mjs" },
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/reconcile-notes.mjs" },
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/exclude-node-modules.mjs" },
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/compact-peers.mjs" },
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/reap.mjs --hook" }
-      ] },
-      { "matcher": "Write|Edit|MultiEdit|Bash", "hooks": [
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/session-page.mjs" },
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/register-pane.mjs" }
-      ] }
-    ],
-    "Stop": [
-      { "hooks": [
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/autoship-arm.mjs" }
-      ] },
-      { "hooks": [
-        { "type": "prompt", "timeout": 30, "prompt": "<the refusal judge: run refusal-check.mjs --install, which writes it>" }
-      ] }
-    ],
-    "UserPromptSubmit": [
-      { "hooks": [
-        { "type": "command", "command": "node ~/.claude/skills/rapid/references/hooks/skill-refresh.mjs" }
-      ] }
-    ]
-  }
-}
+```sh
+node <skill-dir>/references/hooks/install.mjs           # install or refresh
+node <skill-dir>/references/hooks/install.mjs --check   # what's missing or stale; writes nothing
+node <skill-dir>/references/hooks/install.mjs --remove  # take rapid's hooks out
 ```
 
-Drop `guard-sealed-pr` from the `PreToolUse` list if you'd rather not spend a
-`gh` call per push — the rest are local-only. Drop the `Stop` block (or set
-`"autoship": false` in `config.json`) if you'd rather ship by typing `push`
-yourself. The refusal judge's text is long, so don't paste it by hand: run
-`node ~/.claude/skills/rapid/references/hooks/refusal-check.mjs --install`,
-which adds it to `~/.claude/settings.json` (and the command form to
-`~/.codex/hooks.json`). Run it again after `/rapid update` so the judge
-picks up changes to its text.
+| Harness | Found by | Written to |
+|---|---|---|
+| Claude Code | `~/.claude` or `claude` on PATH | `~/.claude/settings.json`: command hooks, plus the refusal judge as a `prompt` Stop hook |
+| Codex | `~/.codex` (`$CODEX_HOME`) or `codex` on PATH | `~/.codex/hooks.json`: command hooks (`apply_patch` is Codex's edit tool). Codex runs a new or changed hook only after the user trusts it once in `/hooks` |
+| OpenCode | `~/.config/opencode` or `opencode` on PATH | `~/.config/opencode/plugins/rapid.js`: a small plugin that runs the same scripts from `tool.execute.before/after` (a block fails the call) and at idle (Stop). It reads `opencode --version` and writes the OpenCode 2 format (`export default { id, setup }`) or the OpenCode 1 one. No refusal check on OpenCode 2 (its idle hook has no reply text) and no `skill-refresh` (no transcript to read) |
+
+`HOOKS` at the top of `install.mjs` is the one list of which script runs
+where; every harness gets it. Re-running replaces only rapid's own entries
+(found by script name) and leaves everything else in those files alone. Each
+file is backed up once a day before a change (`<file>.rapid-bak-YYYY-MM-DD`).
+Commands point at the installed skill folder by its real path and at a node
+that survives upgrades (`/opt/homebrew/bin/node`, not a versioned Cellar or
+fnm path). Run from a rapid worktree, it refuses: hooks must point at the
+installed copy.
+
+**It keeps itself current.** SKILL.md Step 1 runs `install.mjs --ensure` the
+first time rapid loads in a chat, so a harness added later gets its hooks the
+first time rapid opens there. `skill-refresh.mjs` runs `--ensure` in the
+background whenever `install.mjs` or the refusal judge changed since the last
+install (`~/.rapid/hooks-installed`), so every update refreshes every harness.
+`/rapid update` runs it too. `--ensure` prints nothing when nothing changed.
+
+Not a plugin, on purpose: a Claude Code plugin would rename the skill to
+`rapid:rapid` and run from a cache copy, and Codex re-asks for trust on every
+change to a plugin's scripts. Plain entries that point at the skill folder
+need trusting once and then follow every update.
+
+To leave a hook out, delete its entry by hand after installing (it comes back
+on the next update) or set the matching config switch: `"autoship": false`
+in `config.json` turns `autoship-arm` into a no-op, `"autoReap": false` stops
+the sweep.

@@ -1,44 +1,23 @@
 ---
 name: rapid
-version: 1.80.2
+version: 1.81.0
 user-invocable: true
 description: >
-  Rapid invite creates a single-use link for a friend's coding agent.
-  Rapid join or a pasted https://rapid-skill.vercel.app/join/# link asks to join.
-  Rapid approve, Rapid disconnect and [Rapid Invite ...] notifications use the Invite guide.
-  Say "Rapid dash" (including "Rapid dash." or /rapid dash) to open the
-  live cross-machine session dashboard beside this chat in Rex, or in a
-  terminal outside Rex. Works even without an active session. TICKETS:
-  `ticket <what you want>` saves a change for later on the project's list
-  (never a note, never started now); "tickets", "top 2 tickets" and "fix T3"
-  review or pick them up, a shipped note closes its ticket, and Dash shows
-  them (key o). Rapid session — capture realtime notes from the user while working with a
-  live product (app, website, etc.) without losing context. Bare `/rapid` (or
-  `/rapid start` with no slug) opens Dash on the current project. Use /rapid menu for other actions. /rapid <note> skips startup and captures straight into a new-or-reused session (fresh doc +
-  sibling git worktree on a `rapid/<slug>` branch). Work SHIPS ITSELF: when
-  the queue goes quiet, autoship arms a 2-minute window and then opens and
-  merges the PR with no ship word from the user (`hold` stops it, `autoship
-  off` disables it). SHIPPED SESSIONS CLEAR THEMSELVES:
-  a background cleanup removes worktrees whose work is already on main (never
-  one with uncommitted work, in use, or touched in the last 12 hours), so
-  finished sessions stop filling the disk; `wash`/`burn` clean up on demand,
-  and starting a session never waits on any of it. Drive-by notes and bare-word
-  triggers (review/recap, push (→ always
-  commits the queue, opens a PR and lands it on main, never a bare git push),
-  merge (an alias for push), pr (→ open the PR and leave it for a human),
-  hold, autoship on/off, carpool,
-  wash/clean, tuneup (check packages and API docs for updates), park, unpark,
-  drop, test/testdrive, scrap, tidy, burn,
-  link, reverse/undo, inbox) operate on the session this chat started, not on
-  whatever doc happens to be marked active globally. wax grooms the doc in
-  place (condense + group + de-stale) without emptying the queue. handoff
-  seeds a scoped plan as a standalone session a fresh chat adopts; collab is
-  a chatroom between two live agents; inbox leaves an async note in another
-  session's doc (no loop, no poke — it never triggers the peer; to task or
-  talk to a live agent use collab) for it to pick up later. Use
-  whenever the user types /rapid, /rapid <note>, /rapid review, /rapid
-  done, /rapid off, /rapid update, /rapid handoff, or says they want
-  to "start a rapid session" / "drop a quick note" mid-task.
+  Rapid session: a realtime note queue for working on a live product (app,
+  website). Use whenever the user types /rapid (alone, with a note, or with a
+  subcommand), says they want to "start a rapid session" or "drop a quick
+  note", or, in a chat that has a session, drops a note or a complaint or says
+  a rapid bare word: review/recap, push/merge/pr/carpool, hold, autoship
+  on/off, park, unpark, drop, link, reverse/undo, test/testdrive, wax,
+  wash/clean, scrap, tidy, burn, tuneup, inbox, collab, rider/writer, handoff.
+  Also: "Rapid dash" (opens the live session dashboard; no session needed);
+  `ticket <text>`, "tickets", "top 2 tickets", "fix T3" (the project's list of
+  changes for later; a ticket is never a note and never started now); Rapid
+  invite, join, approve, disconnect, a pasted
+  https://rapid-skill.vercel.app/join/# link, and [Rapid Invite ...]
+  notifications (the Invite guide). Sessions work in their own git worktree,
+  ship themselves to main when the queue goes quiet, and clear themselves
+  once shipped.
 ---
 
 # /rapid — Realtime Note Queue
@@ -54,10 +33,8 @@ off course.
 
 The user runs several projects at once, so wordy replies are fatiguing.
 
-Anthropic's own conciseness instruction (first written for Opus 5, still the
-right lever on Opus 5.5 and Fable 5.2). On these models `effort` changes how
-much the model thinks, and barely changes how long the reply is, so length is
-set here, in the prompt. Apply it verbatim:
+Anthropic's own conciseness instruction. Reply length is set here, in the
+prompt. Apply it verbatim:
 
 > Keep responses focused, brief, and concise. Keep disclaimers and caveats
 > short, and spend most of the response on the main answer. When asked to
@@ -865,6 +842,15 @@ not start one implicitly unless the user explicitly invokes
 
 ## Step 1 — Resolve this chat's session
 
+**Hooks first, once per chat.** The first time rapid loads in a chat, run
+`node <skill-dir>/references/hooks/install.mjs --ensure` (no network, well
+under a second). It puts rapid's hooks into every agent harness on this
+machine (Claude Code, Codex, OpenCode) and refreshes ones an update changed,
+so a harness the user just added gets them the first time rapid opens there.
+It prints nothing when all is current; when it prints, pass the line on in
+a few words (Codex asks the user to trust changed hooks once, in `/hooks`).
+See `references/setup.md` → "Reliability hooks".
+
 Each chat owns its own session. The slug for **this chat's** session is
 established when this chat invokes `/rapid` (Step 2) or `/rapid resume
 <slug>`, and from that point on it lives in this chat's conversation
@@ -1342,8 +1328,8 @@ session doc of the repo, riders' docs included:
 
 It never flips a note it can't prove and never touches `[ ]`, `[~]`, `[!]`
 or `[p]`. Dash shows the header on each session. **To learn whether a
-session shipped, read `**Shipped:**`** — don't open PRs to find out. Codex
-and OpenCode have no hooks: run the command yourself after a merge
+session shipped, read `**Shipped:**`** — don't open PRs to find out. In a
+harness without rapid's hooks, run the command yourself after a merge
 (push.md step 15).
 
 ### Session doc template
@@ -1839,8 +1825,9 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
   light"), symlink the env, start the server,
   pin the right token, write the helper. Only escalate when the fix needs a
   secret/decision genuinely outside your reach, and even then propose the
-  exact unblock you'd run. Then, if the blocker is reusable knowledge, fold
-  the fix into this skill (or a reference) so it never blocks you twice.
+  exact unblock you'd run. Then, if the blocker is reusable knowledge, save
+  the fix as a personal project rule (`references/rules.md`) so it never
+  blocks you twice.
 - **One method failing is not the task failing — switch methods.** See
   "Don't come back empty-handed" near the top: take stock of everything
   you're connected to, test it, try the job through each one that passed,
