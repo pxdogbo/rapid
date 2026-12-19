@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.83.2 — 2026-12-19
+
+- **The `rapid` shell command takes its words in any case**, for dictation: `Rapid Rider 2 Codex` works like `rapid rider 2 codex`, and `writer` / `writers` mean `rider` (voice typing hears "rider" as "writer"). Setup also adds `alias Rapid=rapid RAPID=rapid` next to the `rapid` alias, since the shell's own command lookup is case-sensitive.
+
 ## 1.83.1 — 2026-12-19
 
 - **`rapid rider` in a terminal finds the project's open driver.** Before, it only worked with a lead started by `rapid start`. Now, run in any folder of the project (the repo or a worktree), it also finds an ordinary driver chat (a Rex tab or tmux pane that ran /rapid) and types `rider N [agent]` into it. A driver already leading riders wins, then the most recently active session. New `collab-live/find-driver.mjs`.

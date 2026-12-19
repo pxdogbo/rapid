@@ -48,7 +48,8 @@ usage() {
   sed -n '1d; /^#/!q; s/^# \{0,1\}//p' "$SCRIPT"
 }
 
-VERB="${1:-}"
+# Dictation capitalizes ("Rapid Rider"), so words match in any case.
+VERB="$(printf %s "${1:-}" | tr "[:upper:]" "[:lower:]")"
 [ "$#" -gt 0 ] && shift
 case "$VERB" in
   disconnect|leave) exec node "$HERE/invite.mjs" leave "$@" ;;
@@ -60,11 +61,12 @@ case "$VERB" in
     exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} solo "$@" ;;
   open|resume|kill)
     exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} "$VERB" ;;
-  rider|riders)
+  rider|riders|writer|writers) # voice typing hears "rider" as "writer"
     # Riders are minted by the lead (it opens their sessions and worktrees), so
     # this types `rider N [codex]` into the lead's pane, the same as saying it.
     N=1; AGENT=""
     for a in "$@"; do
+      a="$(printf %s "$a" | tr "[:upper:]" "[:lower:]")"
       case "$a" in
         [1-8]) N="$a" ;;
         claude|codex|opencode) AGENT=" $a" ;;
