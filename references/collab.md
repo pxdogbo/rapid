@@ -260,6 +260,8 @@ The bare `/rapid collab setup` verb runs the same setup on demand, any time.
 
 ## `rider <N>` — ask for riders by number
 
+**From a terminal:** `rapid rider [N] [agent]` in any folder of the project (the repo or one of its worktrees) finds that project's open driver, a `rapid start` lead or any chat that ran /rapid there, and types `rider N` into it. A driver already leading riders wins, then the most recently active session. No driver open → it says so.
+
 `/rapid rider <N>`, or the bare words `rider <N>` / `riders <N>`, means "give
 this chat N riders." No number means 1. It is the same spin-up as the section
 below, with one difference in counting:
