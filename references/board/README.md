@@ -1,8 +1,13 @@
 # Rapid Dash
 
-Say **Rapid** or run **`rapid`** to open this Git project, including its worktrees.
-**g** switches between the project and all open sessions. **`rapid dash --here`**
-also selects the project. Outside Git the default is all projects.
+Dash opens on the project you're in: say **Rapid** or **Rapid dash** in a
+chat, or run **`rapid`** / **`rapid dash`** in a terminal, and it shows that
+Git project's sessions on every machine, its worktrees included. Sessions in
+other projects that work with it (a collab room, a driver, an inbox message
+or a hand-off that names one of its sessions) show too, under their own
+project. **g** switches to every project and back. **“Rapid dash all”** in a
+chat or **`rapid dash --global`** starts with every project. Outside Git the
+default is every project.
 
 Say **“Rapid dash”** in chat or type **`/rapid dash`**. Rapid opens a
 terminal dashboard on the machine running the chat. Capitalization and a

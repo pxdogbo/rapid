@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.87.0 — 2026-12-19
+
+- **Dash opens on your project.** “Rapid dash” in a chat and `rapid dash` in a terminal now start on the project you're in (it used to be every project unless `--here`). **g** still switches to every project; “Rapid dash all” / “global dash” or `rapid dash --global` start there. Outside Git it is every project, and `--once`/`--json` snapshots stay global unless `--here`.
+- **Cross-project sessions show in a project's Dash.** A session in another project that works with this one (named in a Collab room, Driver or Handoff header, or an Inbox message, either way round) appears under its own project folder.
+
 ## 1.86.0 — 2026-12-19
 
 - **Phone builds are now `rapid build`, a rapid setting on by default.** `build on` / `build off` for a project (its `- Build:` line), `build on everywhere` / `build off everywhere` or `rapid build on|off` for the default (`"build"` in config.json, on unless set off). It only acts on a project with a phone app; a web app deploys itself, and a repo with both builds the phone app. Bare `build` puts the newest `main` on the phone now, `build here` this worktree. The old `- Phone builds:` lines still count.

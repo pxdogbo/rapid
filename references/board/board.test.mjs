@@ -673,3 +673,17 @@ test('session summary carries the project mechanic setting', async () => {
     if (before === undefined) delete process.env.RAPID_HOME; else process.env.RAPID_HOME = before;
   }
 });
+
+test('a project view also shows sessions of other projects that work with it', () => {
+  const base = summary('tram', doc, 1000);
+  const row = (slug, project, links) => ({ ...base, slug, project, links, archived: false });
+  const rows = sessions([{ name: 'desk', rows: [
+    row('quick-tram', 'shop', ['blue-kite-batch-2']),   // names a maistro session by its branch
+    row('blue-kite', 'maistro'),
+    row('red-yak', 'scout', ['quick-tram']),            // names a shop session
+    row('lone-fox', 'scout'),                           // unrelated
+  ] }], new Set());
+  const shown = visible(rows, { ...state, project: 'shop', view: 0 }).list.map(r => r.slug).sort();
+  assert.deepEqual(shown, ['blue-kite', 'quick-tram', 'red-yak']);
+  assert.equal(visible(rows, { ...state, project: '', view: 0 }).list.length, 4);
+});
