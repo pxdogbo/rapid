@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.85.0 — 2026-12-19
+
+- **Phone builds: every merge goes on your phone.** For an iPhone app (Xcode or Expo), say `phone builds` once and rapid puts each merge to `main` on your phone right after it lands, and the reply says `📱 On your phone: <build>`. Saved per project (`- Phone builds: on · <command>` in the personal project rules) and shown in Dash. Setup offers it once when the project is an iPhone app, and the agent does the setup and first build. `phone` puts the newest `main` on the phone now, `phone here` this worktree. TestFlight stays only-when-asked.
+- **`rapid phone`** (`references/phone/phone.sh`): builds the newest `main` in a private copy (Release, development-signed) and installs it with `devicectl`, on this Mac or on another Mac over ssh (`host=` in `~/.rapid/phone.conf`), with a watcher that installs when the phone is plugged in. Expo apps get their packages, `expo prebuild` and pods first. A second merge during a build makes it build the newest `main` once more instead of two builds side by side. Based on the Dice AI phone script.
+
 ## 1.84.1 — 2026-12-19
 
 - **One driver per project.** Asked for "a new driver just for that bug", a driver opened a second driver chat in a new tab by hand and told the user to talk to it directly. Now "a new driver (agent, chat) just for X", said to a driver, is a rider for X, opened beside the driver in its own tab, reporting to the driver. Drivers never send the user to another chat. A separate chat comes only from `handoff`, when the user asks, and the user opens it.

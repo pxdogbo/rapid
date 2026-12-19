@@ -127,6 +127,10 @@ exist. Run this BEFORE creating any directories, docs, or worktrees.
    Then one line about testing: `I don't start dev servers or test on my own
    unless you ask. If you'd like me to test every change myself, say
    \`mechanic\` once and it stays on for this project.`
+   If the project is an iPhone app (an Xcode project at the top or in
+   `ios/`, or an Expo app), add one line: `Want every merge on your phone by
+   itself? Say \`phone builds\`.` and write `- Phone builds: off` so it is
+   offered once. Saying it runs the setup in `references/phone.md`.
 5. **Continue straight into the normal session start** — don't make the
    user re-type their `/rapid <note>`; carry the first note through.
 

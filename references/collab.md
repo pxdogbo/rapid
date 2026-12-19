@@ -807,6 +807,8 @@ Hands-on verification is lane work, and lane work belongs to the riders.
   `references/test.md` yourself — compose the instructions, send them to the
   rider, and relay the rider's verdict (same shape, evidence pointer included)
   back to the user.
+- **Phone builds are not testing.** With `- Phone builds: on`, the driver
+  puts each merge on the phone itself (`references/phone.md`).
 - **Riders: test only when the user asked, or when mechanic is on.** With
   mechanic off (the default), never spin up a dev server, run the app, or
   launch browser automation on your own initiative: not after finishing a

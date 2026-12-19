@@ -57,6 +57,9 @@ Headings are optional; a flat list of bullets means **Always**.
 personal file turns on testing every change yourself for that project (see
 "Mechanic" in SKILL.md). The words `mechanic` / `dev mode` / `test mode`
 add it, and `mechanic off` removes it.
+`- Phone builds: on · <command>` puts every merge on the user's phone (see
+`references/phone.md`); `phone builds` adds it and `phone builds off` removes
+it. `- Phone builds: off` only records that it was offered.
 
 ## Loading them
 
