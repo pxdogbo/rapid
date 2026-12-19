@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.83.3 — 2026-12-19
+
+- **"Rabbit" means Rapid**, since dictation often hears it that way: setup's shell aliases add `rabbit` / `Rabbit` / `RABBIT`, and in a chat "Rabbit rider" is the `rider` command.
+
 ## 1.83.2 — 2026-12-19
 
 - **The `rapid` shell command takes its words in any case**, for dictation: `Rapid Rider 2 Codex` works like `rapid rider 2 codex`, and `writer` / `writers` mean `rider` (voice typing hears "rider" as "writer"). Setup also adds `alias Rapid=rapid RAPID=rapid` next to the `rapid` alias, since the shell's own command lookup is case-sensitive.

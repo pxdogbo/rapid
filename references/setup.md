@@ -280,7 +280,8 @@ Steps:
    - **Append** the alias with the REAL collab-start path (the skill dir this
      SKILL.md lives in, not a hardcoded default):
      - zsh/bash: `alias rapid=<skill-dir>/references/collab-live/rapid`, then
-       `alias Rapid=rapid RAPID=rapid` (dictation capitalizes the first word; the
+       `alias Rapid=rapid RAPID=rapid rabbit=rapid Rabbit=rapid RABBIT=rapid`
+       (dictation capitalizes the first word and often hears "rabbit"; the
        command itself takes its words in any case), then
        `alias rapid-start='rapid start'` and the same for `rapid-new`/`rapid-lead`
        (→ `rapid start`), `rapid-rider`, `rapid-open`, `rapid-resume`, `rapid-kill`;
