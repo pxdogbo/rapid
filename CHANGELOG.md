@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.87.2 — 2026-12-19
+
+- **`rapid all`** opens Dash on every project (`-all`, `--all` and any case work too), and `rapid help` lists it; the old “browse all projects” line for `rapid dash` now says it opens on this project.
+
 ## 1.87.1 — 2026-12-19
 
 - **`rapid dash all`** (the plain word, any case) starts Dash on every project; `--global` still works. `--all` keeps its old meaning (include finished sessions).
