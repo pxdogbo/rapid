@@ -633,3 +633,23 @@ test('tickets panel lists open tickets by priority and stays within the screen',
   assert.equal(app.snapshot().state.tickets, null);
   app.stop();
 });
+
+test('session summary carries the project mechanic setting', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const home = mkdtempSync(join(tmpdir(), 'rapid-mech-'));
+  const before = process.env.RAPID_HOME;
+  process.env.RAPID_HOME = home;
+  try {
+    assert.equal(summary('tram', doc, 1000).mechanic, undefined);
+    mkdirSync(join(home, 'projects'));
+    writeFileSync(join(home, 'projects', 'shop.md'), '## Always\n- Mechanic: on\n');
+    const on = summary('tram', doc, 1000);
+    assert.equal(on.mechanic, true);
+    const view = visible(sessions([{ name: 'desk', rows: [on] }], new Set()), state);
+    assert.match(stripVTControlCharacters(screen(state, [], view, 150, 40).join('\n')), /Mechanic on/);
+  } finally {
+    if (before === undefined) delete process.env.RAPID_HOME; else process.env.RAPID_HOME = before;
+  }
+});

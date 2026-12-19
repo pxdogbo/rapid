@@ -24,6 +24,22 @@ export function sessionsDir() {
   return p ? expand(p) : join(rapidHome(), 'sessions');
 }
 
+// The project's mechanic setting: `- Mechanic: on` in the personal project
+// rules (~/.rapid/projects/<repo-name>.md). Read once per scan per project.
+const mechanicSeen = new Map();
+export function mechanicOn(project) {
+  if (!project || project === 'No project') return false;
+  const file = join(rapidHome(), 'projects', project + '.md');
+  let mtime = 0;
+  try { mtime = statSync(file).mtimeMs; } catch { return false; }
+  const hit = mechanicSeen.get(file);
+  if (hit && hit.mtime === mtime) return hit.on;
+  let on = false;
+  try { on = /^\s*[-*]\s*Mechanic:\s*on\b/im.test(readFileSync(file, 'utf8')); } catch {}
+  mechanicSeen.set(file, { mtime, on });
+  return on;
+}
+
 // ── Parse a session doc into the rapid-session template's data ─────────────
 const STATUS = { ' ': 'queued', '~': 'working', c: 'done', x: 'shipped', '!': 'needs-you', p: 'parked', '-': 'dropped' };
 const cap = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -110,6 +126,7 @@ export function summary(slug, body, updated, archived = false) {
     slug, updated, archived, worktree, project: name && repo !== 'n/a' ? cap(name, 200) : 'No project',
     surface: doc.surface, started: doc.started, ended: field(body, 'Ended') && cap(field(body, 'Ended'), 64),
     autoship: doc.autoship, driver,
+    mechanic: name && repo !== 'n/a' ? mechanicOn(name) || undefined : undefined,
     // `yes` / `no` / `unknown`: the ship-state pass (hooks/reap.mjs --stamp)
     // writes it after every PR, so Dash never has to ask GitHub.
     onMain: field(body, 'Shipped')?.match(/^(yes|no|unknown)\b/)?.[1],
