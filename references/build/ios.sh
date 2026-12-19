@@ -1,25 +1,25 @@
 #!/bin/zsh
-# rapid · phone — puts an iPhone app (Xcode or Expo) on the phone without TestFlight.
-# Run it as `rapid phone …` (it is also what rapid runs after every merge when the
-# project's "Phone builds" setting is on; see references/phone.md).
+# rapid build · iPhone — puts an iPhone app (Xcode or Expo) on the phone without TestFlight.
+# Run it as `rapid build …` (build.sh picks this for an iPhone app). It is also what rapid
+# runs after every merge while the build setting is on; see references/build.md.
 #
 # The phone can be plugged into this Mac, or into another Mac reachable over ssh:
-# set that once in ~/.rapid/phone.conf as `host=<ssh name>` (or PHONE_HOST=<ssh name>).
+# set that once in ~/.rapid/build.conf as `host=<ssh name>` (or PHONE_HOST=<ssh name>).
 # With no host set, this Mac builds and installs.
 #
 # On the Mac that builds, in the project's folder or any worktree of it:
-#   phone                 builds the newest code on GitHub's main branch and installs it
-#                         (on the other Mac: sends the app there, and it installs it)
-#   phone --here          builds this folder exactly as it is: work that is not on GitHub yet
-#   phone --branch NAME   builds that branch
+#   rapid build                 builds the newest code on GitHub's main branch and installs it
+#                               (on the other Mac: sends the app there, and it installs it)
+#   rapid build --here          builds this folder exactly as it is: work that is not on GitHub yet
+#   rapid build --branch NAME   builds that branch
 #   more: --debug (the default is Release, the kind of build TestFlight gets),
 #         --scheme NAME, --no-install (build and send only)
-#   phone clean           frees the space the build folders take (often 10 to 20 GB);
+#   rapid build clean           frees the space the build folders take (often 10 to 20 GB);
 #                         the next build starts from nothing, so it takes a few minutes longer
 # On the Mac the phone is plugged into:
-#   phone install         installs the newest build that was sent over
-#   phone status          is the phone ready, and which builds are here
-#   phone watch on|off    on: a build installs by itself when it arrives, or when the phone
+#   rapid build install         installs the newest build that was sent over
+#   rapid build status          is the phone ready, and which builds are here
+#   rapid build watch on|off    on: a build installs by itself when it arrives, or when the phone
 #                         is plugged in within two hours of it arriving
 #
 # The build is signed for development, so it only runs on a phone that is registered on
@@ -30,16 +30,16 @@
 setopt null_glob
 zmodload zsh/datetime
 HERE=${0:A:h}
-BOX=~/Library/Caches/rapid-phone                  # builds live here, on both Macs
+BOX=~/Library/Caches/rapid-build                  # builds live here, on both Macs
 IN=$BOX/incoming                                   # on the phone's Mac: what was sent
-CONF=${RAPID_HOME:-$HOME/.rapid}/phone.conf
+CONF=${RAPID_HOME:-$HOME/.rapid}/build.conf; [[ -r $CONF ]] || CONF=${CONF:h}/phone.conf
 HOST=${PHONE_HOST:-$( [[ -r $CONF ]] && sed -n 's/^host=//p' $CONF | tail -1 )}
 HOST=${HOST:-local}                                # the Mac the phone is plugged into; "local" = this one
 THERE="the Mac the phone is on ($HOST)"
 XCODE=/Applications/Xcode.app
-LABEL=com.rapid.phone                              # the watcher on the phone's Mac
+LABEL=com.rapid.build                              # the watcher on the phone's Mac
 PLIST=~/Library/LaunchAgents/$LABEL.plist
-LOG=~/Library/Logs/rapid-phone.log
+LOG=~/Library/Logs/rapid-build.log
 WAIT=7200                                          # seconds a build waits for the phone to be plugged in
 say() { print -P "%F{cyan}▸%f ${1//\%/%%}"; }
 ok()  { print -P "%F{green}✔%f ${1//\%/%%}"; }
@@ -50,13 +50,13 @@ die() { print -P "%F{red}✘%f ${1//\%/%%}" >&2; exit ${2:-1}; }
 # A commit of this folder exactly as it is now, new and uncommitted files included.
 # Nothing in the folder changes and no branch moves: git only stores the files.
 snapshot() {
-  local idx=$(mktemp -u -t phone-index) tree
+  local idx=$(mktemp -u -t build-index) tree
   cp "$(git rev-parse --path-format=absolute --git-path index)" $idx 2>/dev/null
   GIT_INDEX_FILE=$idx git add -A >/dev/null 2>&1
   tree=$(GIT_INDEX_FILE=$idx git write-tree 2>/dev/null); rm -f $idx
   [[ -n $tree ]] || die "Could not read this folder's files."
   if [[ $tree == $(git rev-parse 'HEAD^{tree}') ]]; then git rev-parse HEAD
-  else git commit-tree $tree -p HEAD -m "phone: this folder as it is" </dev/null; fi
+  else git commit-tree $tree -p HEAD -m "rapid build: this folder as it is" </dev/null; fi
 }
 
 # Single files the project keeps out of git (keys, local settings) are needed to build, so
@@ -123,10 +123,10 @@ prepare() {
     elif [[ -f package-lock.json ]];      then inst=(npm ci)
     else                                       inst=(npm install); fi
     local lock; for lock in bun.lockb bun.lock pnpm-lock.yaml yarn.lock package-lock.json package.json; do [[ -f $lock ]] && break; done
-    if [[ ! -d node_modules || $lock -nt node_modules/.rapid-phone ]]; then
+    if [[ ! -d node_modules || $lock -nt node_modules/.rapid-build ]]; then
       say "Installing the app's packages (${inst[*]})…"
       CI=1 $inst >> $log 2>&1 || { tail -15 $log; die "Installing the packages failed. Log: $log"; }
-      mkdir -p node_modules && : > node_modules/.rapid-phone
+      mkdir -p node_modules && : > node_modules/.rapid-build
     fi
   fi
   # An Expo app's iPhone project is made from its config (app.json, package.json): made when
@@ -135,11 +135,11 @@ prepare() {
   # A native project kept in git is the app's own code: it is never made again.
   if is_expo && [[ -z $(git ls-files ios 2>/dev/null | head -1) ]] && { (( ! $#native )) || git rev-parse -q --git-dir >/dev/null 2>&1; }; then
     local cfg=$(cat app.json app.config.* package.json 2>/dev/null | shasum | cut -c1-16)
-    if (( ! $#native )) || [[ $(cat ios/.rapid-phone-config 2>/dev/null) != $cfg ]]; then
+    if (( ! $#native )) || [[ $(cat ios/.rapid-build-config 2>/dev/null) != $cfg ]]; then
       say "Making the iPhone project for this Expo app (expo prebuild)…"
       CI=1 npx --yes expo prebuild --platform ios --no-install >> $log 2>&1 || { tail -15 $log; die "expo prebuild failed. Log: $log"; }
-      print -r -- $cfg > ios/.rapid-phone-config
-      rm -f ios/Pods/Manifest.lock ios/.rapid-phone-nodev
+      print -r -- $cfg > ios/.rapid-build-config
+      rm -f ios/Pods/Manifest.lock ios/.rapid-build-nodev
     fi
   fi
   # A phone build is the app itself, the kind TestFlight gets, so in the build copy an Expo app
@@ -155,7 +155,7 @@ prepare() {
   fi
   local d; for d in ios .; do
     [[ -f $d/Podfile ]] || continue
-    if (( nodev )) && [[ ! -e $d/.rapid-phone-nodev ]]; then rm -f $d/Pods/Manifest.lock; : > $d/.rapid-phone-nodev; fi
+    if (( nodev )) && [[ ! -e $d/.rapid-build-nodev ]]; then rm -f $d/Pods/Manifest.lock; : > $d/.rapid-build-nodev; fi
     if [[ ! -d $d/Pods ]] || ! cmp -s $d/Podfile.lock $d/Pods/Manifest.lock; then
       say "Installing the iPhone pods…"
       (cd $d && pod install) >> $log 2>&1 || { tail -15 $log; die "pod install failed. Log: $log"; }
@@ -200,7 +200,7 @@ build() {
       --here) here=1 ;;
       --branch) branch=$2; shift ;;
       --scheme) scheme=$2; shift ;;
-      -*) die "unknown option $1 (see: rapid phone help)" ;;
+      -*) die "unknown option $1 (see: rapid build help)" ;;
       *) scheme=$1 ;;
     esac
     shift
@@ -211,12 +211,12 @@ build() {
   if [[ -n $top ]]; then
     # The app may sit in a folder of the repo (app/, mobile/): where this was run, a folder
     # above it, or the one app folder found below the top.
-    app=$(appdir $top ${PWD#$top}) || die "No iPhone app here: no Xcode project (or ios/ folder) and no Expo app, in this folder, above it, or in one folder of the repo. Run rapid phone inside the app's folder."
+    app=$(appdir $top ${PWD#$top}) || die "No iPhone app here: no Xcode project (or ios/ folder) and no Expo app, in this folder, above it, or in one folder of the repo. Run rapid build inside the app's folder."
     cd $top/$app
   fi
   local -a found schemes
   found=( *.xcworkspace ios/*.xcworkspace *.xcodeproj ios/*.xcodeproj )
-  (( $#found )) || is_expo || die "No Xcode project in this folder (or in its ios/ folder), and it is not an Expo app. Run rapid phone inside the project."
+  (( $#found )) || is_expo || die "No Xcode project in this folder (or in its ios/ folder), and it is not an Expo app. Run rapid build inside the project."
   local proj=$found[1] name
   # An Expo app may have no native project until it is made, so it is named after its folder.
   if [[ -n $proj ]]; then name=${proj:t:r}
@@ -224,7 +224,7 @@ build() {
   local dd=$BOX/$name log=$BOX/$name/build.log what; mkdir -p $dd
   # The Swift packages live in one folder per project that the project's own build scripts use
   # too (verify, string sync and TestFlight builds can share it), so the Mac keeps one copy, not one
-  # per build. `phone clean` leaves it alone: downloading them again is slow on this Mac.
+  # per build. `rapid build clean` leaves it alone: downloading them again is slow on this Mac.
   local pkgs=~/Library/Caches/swift-packages/$name
   if [[ -d $dd/SourcePackages && ! -e $pkgs ]]; then
     mkdir -p ${pkgs:h} && mv $dd/SourcePackages $pkgs
@@ -255,7 +255,7 @@ build() {
       (( fetched )) || say "GitHub could not be reached, so this is the newest code this Mac already has."
       what="${ref#origin/}@${sha[1,8]} \"$(git log -1 --format=%s $sha | cut -c1-60)\""
       ahead=$(git rev-list --count $sha..HEAD 2>/dev/null); n=$(git status --porcelain | wc -l | tr -d ' ')
-      (( ${ahead:-0} + n )) && say "Not in this build: work in this folder that is not on ${ref#origin/} (${ahead:-0} commits, $n unsaved files). To build this folder instead: rapid phone --here"
+      (( ${ahead:-0} + n )) && say "Not in this build: work in this folder that is not on ${ref#origin/} (${ahead:-0} commits, $n unsaved files). To build this folder instead: rapid build --here"
     fi
     # A private copy of the project at that commit. Nobody's folder is touched, and because
     # the copy stays in one place, each build only recompiles what changed.
@@ -304,7 +304,7 @@ build() {
     { grep -E '^[^ |].*: error: |^error: |is not installed' $log
       grep -B8 'Command PhaseScriptExecution failed' $log | grep -E 'Error|error' ; } | sort -u | head -12
     grep -qE 'errSecInternalComponent|User interaction is not allowed' $log \
-      && die "Signing needs this Mac's Keychain, which is locked over SSH. Run phone from a terminal or a Claude session on the Mac itself."
+      && die "Signing needs this Mac's Keychain, which is locked over SSH. Run rapid build from a terminal or an agent chat on the Mac itself."
     die "The build failed. Full log: $log"
   fi
   local -a apps; apps=( $dd/Build/Products/$config-iphoneos/*.app(om) )
@@ -323,17 +323,17 @@ build() {
     if (( install )); then arrived $slug; fi
     return
   fi
-  local R=Library/Caches/rapid-phone/incoming
+  local R=Library/Caches/rapid-build/incoming
   ssh -o BatchMode=yes -o ConnectTimeout=8 $HOST "mkdir -p $R && rm -f $R/$slug.info" 2>/dev/null \
-    || die "$THERE is not reachable (asleep, or off the network?). The app is built: run phone again when it is awake."
+    || die "$THERE is not reachable (asleep, or off the network?). The app is built: run rapid build again when it is awake."
   say "Sending to $THERE (only what changed since the last build)…"
   rsync -az --delete $app/ $HOST:$R/$slug.app/ || die "Sending failed."
   print -r -- "${app:t}" | ssh -o BatchMode=yes $HOST "cat > $R/$slug.name"
   print -r -- "$info"    | ssh -o BatchMode=yes $HOST "cat > $R/$slug.info"
   # The same script on the other Mac: the same path under its home folder, unless told otherwise.
-  local there=${PHONE_REMOTE_SCRIPT:-${HERE/#$HOME/\~}/phone.sh}
+  local there=${PHONE_REMOTE_SCRIPT:-${HERE/#$HOME/\~}/ios.sh}
   if (( install )); then ssh -o BatchMode=yes $HOST "zsh $there arrived $slug"
-  else say "Sent. On $THERE: rapid phone install"; fi
+  else say "Sent. On $THERE: rapid build install"; fi
 }
 
 # Frees the space the build folders take on this Mac. What was sent to the phone's Mac stays.
@@ -356,7 +356,7 @@ on_cable() { ioreg -p IOUSB -w0 2>/dev/null | grep -qE '\+-o (iPhone|iPad)'; }
 # Returns 3 when there is none, 5 when Xcode is not ready on this Mac.
 device() {
   [[ -d $XCODE ]] || return 5
-  local json=$(mktemp -t phone-devices) out row; local -a f
+  local json=$(mktemp -t build-devices) out row; local -a f
   out=$(DC list devices --json-output $json 2>&1) || {
     rm -f $json
     [[ $out == *icense* ]] && return 5
@@ -387,26 +387,26 @@ if best:
 
 # The phone, or stop and say what to do. Exit codes: 3 no phone, 4 Developer Mode,
 # 5 Xcode not ready, 6 the phone does not trust this Mac (and 7, from the install: the
-# phone is out of space). The watcher keeps waiting on all of these.
+# rapid build is out of space). The watcher keeps waiting on all of these.
 need_device() {
   device; case $? in
     0) ;;
-    5) [[ -d $XCODE ]] || die "This Mac has no Xcode. Install it from the App Store (no simulator needed) and open it once. Then: rapid phone install" 5
-       die "Xcode on this Mac is not ready. Open Xcode once, agree to the licence and let it finish installing its parts (skip any simulator). Then: rapid phone install" 5 ;;
-    *) die "No iPhone found. Plug it into this Mac, unlock it and tap Trust if it asks. Then: rapid phone install" 3 ;;
+    5) [[ -d $XCODE ]] || die "This Mac has no Xcode. Install it from the App Store (no simulator needed) and open it once. Then: rapid build install" 5
+       die "Xcode on this Mac is not ready. Open Xcode once, agree to the licence and let it finish installing its parts (skip any simulator). Then: rapid build install" 5 ;;
+    *) die "No iPhone found. Plug it into this Mac, unlock it and tap Trust if it asks. Then: rapid build install" 3 ;;
   esac
   if [[ $PAIRED == unpaired ]]; then
     DC manage pair --device $UDID >/dev/null 2>&1
-    die "The phone does not trust this Mac yet. Unlock it and tap Trust. Then: rapid phone install" 6
+    die "The phone does not trust this Mac yet. Unlock it and tap Trust. Then: rapid build install" 6
   fi
-  [[ $DEVMODE == disabled ]] && die "Developer Mode is off on the phone. Settings → Privacy & Security → Developer Mode → on (the phone restarts). Then: rapid phone install" 4
+  [[ $DEVMODE == disabled ]] && die "Developer Mode is off on the phone. Settings → Privacy & Security → Developer Mode → on (the phone restarts). Then: rapid build install" 4
   return 0
 }
 
 install_app() {
   local slug=$1 real info stage out rc id
   local -a infos; infos=( $IN/*.info(om) )
-  [[ -n $slug ]] || { (( $#infos )) || die "No build is here. On the Mac that builds, in the project folder: rapid phone"; slug=${infos[1]:t:r}; }
+  [[ -n $slug ]] || { (( $#infos )) || die "No build is here. On the Mac that builds, in the project folder: rapid build"; slug=${infos[1]:t:r}; }
   local app=$IN/$slug.app
   [[ -d $app && -r $IN/$slug.info ]] || die "No finished build called $slug here."
   info=$(<$IN/$slug.info); real=$slug.app; [[ -r $IN/$slug.name ]] && real=$(<$IN/$slug.name)
@@ -422,15 +422,15 @@ install_app() {
   fi
 
   # under its real name: the folder was renamed on the way over if the name has spaces
-  stage=$(mktemp -d -t phone-install); mkdir -p $stage/Payload
+  stage=$(mktemp -d -t build-install); mkdir -p $stage/Payload
   cp -Rc $app $stage/Payload/$real 2>/dev/null || cp -R $app $stage/Payload/$real
   say "Installing on $DEVNAME (over $VIA): $info"
   out=$(DC device install app --device $UDID $stage/Payload/$real 2>&1); rc=$?; rm -rf $stage
   if (( rc )); then
     if [[ $out =~ '([0-9]+) bytes needed, ([0-9]+) bytes available' ]]; then
-      die "The phone is out of space: the app needs $(( (match[1] + 1048575) / 1048576 )) MB free and the phone has $(( match[2] / 1048576 )) MB. Free some space on the phone. Then: rapid phone install" 7
+      die "The phone is out of space: the app needs $(( (match[1] + 1048575) / 1048576 )) MB free and the phone has $(( match[2] / 1048576 )) MB. Free some space on the phone. Then: rapid build install" 7
     fi
-    print -r -- "$out" | grep -v '^ *$' | tail -6; die "The install failed. Unlock the phone, then: rapid phone install"
+    print -r -- "$out" | grep -v '^ *$' | tail -6; die "The install failed. Unlock the phone, then: rapid build install"
   fi
   print -r -- "$info" > $IN/$slug.installed
   # open it, so it is plain which build is on the phone (only works while the phone is unlocked)
@@ -455,15 +455,15 @@ arrived() {
     esac
   done
   say "On this Mac, not on the phone yet: $(<$IN/$slug.info)"
-  say "${${now#waiting: }:-The phone watcher on this Mac has not answered: run rapid phone install here}"
-  [[ -n $now ]] && say "It installs by itself once that is done, for the next two hours. After that, on this Mac: rapid phone install"
+  say "${${now#waiting: }:-The phone watcher on this Mac has not answered: run rapid build install here}"
+  [[ -n $now ]] && say "It installs by itself once that is done, for the next two hours. After that, on this Mac: rapid build install"
   return 0
 }
 
 newer()  { [[ ! -e $2 || $1 -nt $2 ]]; }             # zsh's own -nt is false when the second file is missing
 # a build that is here and neither installed nor given up on
 pending() { newer $IN/$1.info $IN/$1.installed && newer $IN/$1.info $IN/$1.gaveup; }
-notify() { osascript -e 'on run a' -e 'display notification (item 1 of a) with title "phone"' -e 'end run' -- "$1" >/dev/null 2>&1; }
+notify() { osascript -e 'on run a' -e 'display notification (item 1 of a) with title "rapid build"' -e 'end run' -- "$1" >/dev/null 2>&1; }
 plain()  { print -r -- "$1" | sed $'s/\e\\[[0-9;]*m//g' | grep -v '^ *$' | tail -1 | sed -E 's/^(✘|▸|✔) //'; }
 
 # Run by the watcher: installs every build that is not on the phone yet, newest first,
@@ -493,14 +493,14 @@ deliver() {
         *) print "$(date '+%d %b %H:%M:%S') failed ($(( fails + 1 ))): $(print -r -- "$out" | sed $'s/\e\\[[0-9;]*m//g' | tail -7 | tr '\n' ' ')"
            if (( ++fails >= 6 )); then
              print -r -- "failed: $msg" > $IN/$slug.state; notify "$msg"
-             : > $IN/$slug.gaveup; return 1                 # stop trying this build; phone install still works
+             : > $IN/$slug.gaveup; return 1                 # stop trying this build; rapid build install still works
            fi
            print -r -- "waiting: $msg (trying again)" > $IN/$slug.state ;;
       esac
     fi
     if (( EPOCHSECONDS - start > WAIT )); then
       print "$(date '+%d %b %H:%M:%S') stopped waiting for the phone: $slug"
-      print -r -- "waiting: No phone was plugged in within two hours. On this Mac: rapid phone install" > $IN/$slug.state
+      print -r -- "waiting: No phone was plugged in within two hours. On this Mac: rapid build install" > $IN/$slug.state
       : > $IN/$slug.gaveup; continue
     fi
     sleep 3
@@ -516,7 +516,7 @@ watcher() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>/bin/zsh</string><string>$HERE/phone.sh</string><string>deliver</string></array>
+  <key>ProgramArguments</key><array><string>/bin/zsh</string><string>$HERE/ios.sh</string><string>deliver</string></array>
   <key>WatchPaths</key><array><string>$IN/.arrived</string></array>
   <key>RunAtLoad</key><true/>
   <key>StandardOutPath</key><string>$LOG</string>
@@ -529,8 +529,8 @@ EOF
       ok "Watching. A build installs by itself when it arrives, or when the phone is plugged in within two hours." ;;
     off)
       launchctl bootout gui/$UID/$LABEL 2>/dev/null; rm -f $PLIST
-      ok "Watcher off. Builds wait for: rapid phone install" ;;
-    *) launchctl print gui/$UID/$LABEL >/dev/null 2>&1 && say "Watcher: on" || say "Watcher: off (rapid phone watch on)" ;;
+      ok "Watcher off. Builds wait for: rapid build install" ;;
+    *) launchctl print gui/$UID/$LABEL >/dev/null 2>&1 && say "Watcher: on" || say "Watcher: off (rapid build watch on)" ;;
   esac
 }
 
@@ -559,7 +559,9 @@ main() {
     arrived) arrived $2 ;;         # used by the building Mac
     deliver) deliver ;;            # used by the watcher
     clean)   clean ;;
-    -h|--help|help) sed -n '2,/^[^#]/p' $HERE/phone.sh | grep '^#' | sed 's/^# \{0,1\}//' ;;
+    detect)  local top=$(git rev-parse --show-toplevel 2>/dev/null); [[ -n $top ]] || { is_app . && print . ; return; }
+             appdir $top ${PWD#$top} ;;   # where the iPhone app is, or exit 1
+    -h|--help|help) sed -n '2,/^[^#]/p' $HERE/ios.sh | grep '^#' | sed 's/^# \{0,1\}//' ;;
     *)       if [[ " $* " == *" --here "* || " $* " == *" --branch "* ]]; then build "$@"; else latest "$@"; fi ;;
   esac
 }

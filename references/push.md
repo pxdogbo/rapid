@@ -287,10 +287,11 @@ Behavior:
     dirty — the `fetch` is the part that matters. Then delete the merged batch
     branch locally (`git branch -D rapid/<slug>-batch-<N>`); `--delete-branch`
     already removed the remote one.
-    **Then the phone step:** if the project's personal rules say `- Phone
-    builds: on`, run its command now (no command = `rapid phone`), and add
-    its `📱` line under the step 17 headline. See `references/phone.md` →
-    "After every merge".
+    **Then the build step:** if rapid build is on for this project (on by
+    default; a project's `- Build:` line or `"build"` in config.json says
+    otherwise) and the repo has a phone app, run its command now (no command
+    = `rapid build`) and add its `📱` line under the step 17 headline. See
+    `references/build.md` → "After every merge".
 17. **Reply with a one-block summary, and lead with where the work actually
     got to.** The first line is one of exactly three headlines, because this is
     the line the user acts on:

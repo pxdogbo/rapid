@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.85.3
+version: 1.86.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -8,7 +8,7 @@ description: >
   subcommand; voice typing may write "Rabbit" for Rapid), says they want to "start a rapid session" or "drop a quick
   note", or, in a chat that has a session, drops a note or a complaint or says
   a rapid bare word: review/recap, push/merge/pr/carpool, hold, autoship
-  on/off, park, unpark, drop, link, reverse/undo, test/testdrive, mechanic/dev mode/test mode, phone builds/phone, wax,
+  on/off, park, unpark, drop, link, reverse/undo, test/testdrive, mechanic/dev mode/test mode, build/rapid build, wax,
   wash/clean, scrap, tidy, burn, tuneup, inbox, collab, rider/writer, handoff.
   Also: "Rapid dash" (opens the live session dashboard; no session needed);
   `ticket <text>`, "tickets", "top 2 tickets", "fix T3" (the project's list of
@@ -582,7 +582,7 @@ this one — **read the reference file when its trigger fires**, not before:
 | `references/push.md` | `push`, `merge`, `pr`, `carpool` |
 | `references/autoship.md` | autoship — the queue landing itself with no ship word, `hold`, `autoship on/off` |
 | `references/wax.md` | `wax` |
-| `references/phone.md` | `phone builds` on/off, `phone` / `phone here`, setup finding an iPhone app, and the phone step after every merge |
+| `references/build.md` | `build` / `build here` / `build on`/`off`, the first bind in a project with a phone app, and the build step after every merge |
 | `references/handoff.md` | `handoff` (hand a session / note / plan to a fresh chat) |
 | `references/collab.md` | `collab` (cross-agent chatroom); **Live mode** (real-time poke), **Spin up a collab set** (`/rapid collab <N>`), **Enabling live mode** (`/rapid collab setup`); `references/collab-live/` is the relay + `collab-start` helper |
 | `references/inbox.md` | `inbox` (leave an async note in another session's doc — no loop, no poke) |
@@ -732,7 +732,7 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 | `hold` / `wait` (bare word, mid-session) | **Cancel the armed autoship window.** Notes stay `[c]`, the doc header becomes `**Autoship:** held`, and nothing ships until the user says `push`/`pr`/`autoship on`. One-line reply. See `references/autoship.md`. |
 | `autoship off` / `autoship on` / `autoship <window>` | Turn the automatic shipment off or on for this session, or change its window (`autoship 30s`, `autoship 5m`). Persisted in the doc header; `"autoship"` / `"autoshipWindow"` in `~/.rapid/config.json` set the default for every session. See `references/autoship.md`. |
 | `mechanic` / `dev mode` / `test mode` (bare word; `on`/`off`, bare = on) | **Test on my own, from now on, in this project.** Saved per project (personal project rules) and read back on every bind; `off` turns it back to testing only when asked. Off by default. See "Mechanic" under the working rules. |
-| `phone builds` (`on`/`off`; bare = on) · `phone` · `phone here` | **Every merge goes on the user's phone**, for an iPhone app (Xcode or Expo). Saved per project as `- Phone builds: on · <command>` (personal project rules; no command = `rapid phone`); setting it up and the first build are yours, the user only plugs in and taps. With it on, after each merge to `main` run the command and add `📱 On your phone: <build>` to the reply. Bare `phone` puts the newest `main` on the phone now; `phone here` puts this worktree as it is. TestFlight only when asked. See `references/phone.md`. |
+| `build` · `build here` · `build on`/`off` · `build on`/`off everywhere` (also `rapid build …`) | **rapid build: every merge goes on the user's phone.** A setting like autoship, **on by default** (`"build"` in `~/.rapid/config.json`; `everywhere` changes it), with a project's own `- Build: on|off [· <command>]` line winning (`build on`/`off` write it). Does something only for a project with a phone app (iPhone: Xcode or Expo; a web app deploys itself, and a repo with both builds the phone app). After each merge to `main` run the project's command (no command = `rapid build`) and add `📱 On your phone: <build>` to the reply. Bare `build` puts the newest `main` on the phone now; `build here` puts this worktree. Setting up the machine is yours; the user only plugs in and taps. TestFlight only when asked. See `references/build.md`. |
 | `test` / `testdrive` (bare word, mid-session) | Actually verify the most recent `[c]`/`[x]` note (or the current `[~]`) end-to-end yourself — browser, simulator, curl, whatever the work calls for. **In a live collab the lead never runs this itself** — it sends testing instructions to a rider and relays the verdict back. See `references/test.md`. |
 | `park` / `park <N>` (bare word, mid-session) | Mark a note as **parked** (`[p]`) so it sticks around but is set aside. `park` alone → park the current `[~]`. See `references/notes.md`. |
 | `unpark <N>` (bare word, mid-session) | Flip a parked note back into the queue (or straight to in-progress if nothing else is pending). See `references/notes.md`. |
@@ -1887,14 +1887,15 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
     to a rider. A rider tests on a user's ask (relayed by the driver or
     typed into its pane), or after each of its own changes when mechanic
     is on. See `references/collab.md` → "Testing in a live collab".
-- **Phone builds — every merge on the phone.** For an iPhone app (Xcode or
-  Expo), offer once per project: `This is an iPhone app. Want every merge on
-  your phone by itself? Say "phone builds".` With `- Phone builds: on` in
-  the personal project rules, run its command after every merge to `main`
-  and say `📱 On your phone: <build>` (or what the phone is waiting for).
-  This is delivery, not testing, so it runs whatever the mechanic setting
-  says, and a collab driver runs it too. TestFlight only when asked. See
-  `references/phone.md`.
+- **rapid build — every merge on the phone.** On by default for a project
+  with a phone app (iPhone: Xcode or Expo); `build off` stops it for the
+  project, `build off everywhere` for all. With it on, run the project's
+  build command after every merge to `main` and say `📱 On your phone:
+  <build>` (or what the phone is waiting for). The first time in a project,
+  get the machine ready yourself and say once that every merge goes on the
+  phone. This is delivery, not testing, so it runs whatever the mechanic
+  setting says, and a collab driver runs it too. TestFlight only when asked.
+  See `references/build.md`.
 - **Self-unblock — fix the blocker, don't just report it.** If something
   stops you from doing the work right (missing `node_modules`, no dev
   server, missing tooling, a broken local config, an auth/account snag),

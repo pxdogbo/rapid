@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.86.0 — 2026-12-19
+
+- **Phone builds are now `rapid build`, a rapid setting on by default.** `build on` / `build off` for a project (its `- Build:` line), `build on everywhere` / `build off everywhere` or `rapid build on|off` for the default (`"build"` in config.json, on unless set off). It only acts on a project with a phone app; a web app deploys itself, and a repo with both builds the phone app. Bare `build` puts the newest `main` on the phone now, `build here` this worktree. The old `- Phone builds:` lines still count.
+- **One process per platform.** `rapid build` (`references/build/build.sh`) picks the platform's script: iPhone, Xcode or Expo (`references/build/ios.sh`, the old `rapid phone`). Android has no process yet and says so. `rapid phone` still works. Build files moved to `~/Library/Caches/rapid-build` and `~/.rapid/build.conf` (`phone.conf` is still read).
+
 ## 1.85.3 — 2026-12-19
 
 - **`rapid phone` got Privvy (Expo) onto the iPhone.** An Expo app's iPhone project is made again when `app.json` or `package.json` changed since it was made (never when the native project is kept in git), and phone builds skip Sentry's symbol upload, which stops a build that has no Sentry sign-in.

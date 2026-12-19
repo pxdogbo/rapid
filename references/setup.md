@@ -21,6 +21,7 @@ the first-run onboarding and read at the start of every session. Schema:
   "collabLive": false,
   "autoship": true,
   "autoshipWindow": "2m",
+  "build": true,
   "autoReap": true,
   "autoReapIdleHours": 12
 }
@@ -47,6 +48,9 @@ the first-run onboarding and read at the start of every session. Schema:
   from the user. Default `true`. `false` means every shipment waits for an
   explicit `push` / `pr`. A session can override for itself (`autoship off`),
   which is recorded in its doc header, not here.
+- `build` — rapid build: every merge goes on the user's phone, for a
+  project with a phone app (default `true`; `references/build.md`). A
+  project's own `- Build:` line wins.
 - `autoshipWindow` — how long the queue must stay quiet before the shipment
   fires (`30s`, `2m`, `5m`). Default `2m`. Notes dropped inside the window
   join the same batch and restart it. See `references/autoship.md`.
@@ -127,10 +131,10 @@ exist. Run this BEFORE creating any directories, docs, or worktrees.
    Then one line about testing: `I don't start dev servers or test on my own
    unless you ask. If you'd like me to test every change myself, say
    \`mechanic\` once and it stays on for this project.`
-   If the project is an iPhone app (an Xcode project at the top or in
-   `ios/`, or an Expo app), add one line: `Want every merge on your phone by
-   itself? Say \`phone builds\`.` and write `- Phone builds: off` so it is
-   offered once. Saying it runs the setup in `references/phone.md`.
+   If the project has a phone app (an Xcode project or an Expo app), add one
+   line: `Every merge goes on your phone too (rapid build). Say \`build
+   off\` to stop.` and set the machine up on the first merge
+   (`references/build.md`).
 5. **Continue straight into the normal session start** — don't make the
    user re-type their `/rapid <note>`; carry the first note through.
 
