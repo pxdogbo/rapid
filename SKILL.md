@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.87.0
+version: 1.87.1
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -826,7 +826,7 @@ word `board` keeps its web link behavior.
    `"<skill-dir>/references/collab-live/rapid" dash --open` with the actual
    installed path, even if your own shell has no visible terminal. It opens
    on this chat's project (plus sessions of other projects that work with
-   it). Add **`--global`** when the user asks for every project: “Rapid dash
+   it). Add **`all`** (`dash all --open`) when the user asks for every project: “Rapid dash
    all”, “global dash”, “all projects”, “everything”.
    Interactive Dash needs Node 22+. Allow time on first launch for the
    launcher to install its locked Ink dependencies with npm before splitting.
