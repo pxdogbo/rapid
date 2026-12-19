@@ -24,20 +24,27 @@ export function sessionsDir() {
   return p ? expand(p) : join(rapidHome(), 'sessions');
 }
 
-// The project's mechanic setting: `- Mechanic: on` in the personal project
-// rules (~/.rapid/projects/<repo-name>.md). Read once per scan per project.
-const mechanicSeen = new Map();
-export function mechanicOn(project) {
-  if (!project || project === 'No project') return false;
+// Settings saved in the personal project rules (~/.rapid/projects/<repo-name>.md)
+// as `- <Name>: on` lines: Mechanic (test every change) and Phone builds (every
+// merge goes on the phone). Read once per file change.
+const rulesSeen = new Map();
+function projectRules(project) {
+  if (!project || project === 'No project') return '';
   const file = join(rapidHome(), 'projects', project + '.md');
   let mtime = 0;
-  try { mtime = statSync(file).mtimeMs; } catch { return false; }
-  const hit = mechanicSeen.get(file);
-  if (hit && hit.mtime === mtime) return hit.on;
-  let on = false;
-  try { on = /^\s*[-*]\s*Mechanic:\s*on\b/im.test(readFileSync(file, 'utf8')); } catch {}
-  mechanicSeen.set(file, { mtime, on });
-  return on;
+  try { mtime = statSync(file).mtimeMs; } catch { return ''; }
+  const hit = rulesSeen.get(file);
+  if (hit && hit.mtime === mtime) return hit.text;
+  let text = '';
+  try { text = readFileSync(file, 'utf8'); } catch {}
+  rulesSeen.set(file, { mtime, text });
+  return text;
+}
+export function mechanicOn(project) {
+  return /^\s*[-*]\s*Mechanic:\s*on\b/im.test(projectRules(project));
+}
+export function phoneBuildsOn(project) {
+  return /^\s*[-*]\s*Phone builds:\s*on\b/im.test(projectRules(project));
 }
 
 // ── Parse a session doc into the rapid-session template's data ─────────────
@@ -127,6 +134,7 @@ export function summary(slug, body, updated, archived = false) {
     surface: doc.surface, started: doc.started, ended: field(body, 'Ended') && cap(field(body, 'Ended'), 64),
     autoship: doc.autoship, driver,
     mechanic: name && repo !== 'n/a' ? mechanicOn(name) || undefined : undefined,
+    phone: name && repo !== 'n/a' ? phoneBuildsOn(name) || undefined : undefined,
     // `yes` / `no` / `unknown`: the ship-state pass (hooks/reap.mjs --stamp)
     // writes it after every PR, so Dash never has to ask GitHub.
     onMain: field(body, 'Shipped')?.match(/^(yes|no|unknown)\b/)?.[1],

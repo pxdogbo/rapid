@@ -18,6 +18,7 @@
 #   rapid invite leave ROOM            close the room for both people
 #   rapid dash --open [--rex]          open beside the chat in Rex or in a separate terminal
 #   rapid dash [--all] [--local]       browse all projects and machines (also board, tui)
+#   rapid phone [--here|status|...]    put the app on your iPhone (Xcode or Expo; rapid phone help)
 #   rapid list                         this repo's riders, and why each one is still open
 #   rapid close [slug] [--anyway]      close finished riders now (they also close by themselves)
 #   rapid layout [name]                arrange the chats: columns, main-left, main-top, rows, grid
@@ -55,6 +56,7 @@ case "$VERB" in
   disconnect|leave) exec node "$HERE/invite.mjs" leave "$@" ;;
   invite) exec node "$HERE/invite.mjs" "$@" ;;
   join) exec node "$HERE/invite.mjs" join "$@" ;;
+  phone) exec zsh "$HERE/../phone/phone.sh" "$@" ;;
   dash|board|tui)
     exec node "$HERE/../board/board.mjs" "$@" ;;
   start|new|lead|driver)

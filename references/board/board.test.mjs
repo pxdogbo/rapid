@@ -652,6 +652,11 @@ test('session summary carries the project mechanic setting', async () => {
     assert.equal(on.mechanic, true);
     const view = visible(sessions([{ name: 'desk', rows: [on] }], new Set()), state);
     assert.match(stripVTControlCharacters(screen(state, [], view, 150, 40).join('\n')), /Mechanic on/);
+    writeFileSync(join(home, 'projects', 'shop.md'), '## Always\n- Mechanic: on\n- Phone builds: on · rapid phone\n');
+    const both = summary('tram', doc, 1000);
+    assert.equal(both.phone, true);
+    const view2 = visible(sessions([{ name: 'desk', rows: [both] }], new Set()), state);
+    assert.match(stripVTControlCharacters(screen(state, [], view2, 150, 40).join('\n')), /Phone builds on/);
   } finally {
     if (before === undefined) delete process.env.RAPID_HOME; else process.env.RAPID_HOME = before;
   }
