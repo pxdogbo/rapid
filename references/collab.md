@@ -795,13 +795,14 @@ Hands-on verification is lane work, and lane work belongs to the riders.
   `references/test.md` yourself — compose the instructions, send them to the
   rider, and relay the rider's verdict (same shape, evidence pointer included)
   back to the user.
-- **Riders: never spin up a dev server, run the app, or launch browser
-  automation on your own initiative** — not after finishing a lane, not to
-  "verify" your own work, not because a diff looks risky. You test ONLY when
-  the user explicitly asked for it — either relayed by the driver as `[test]`
-  instructions, or typed by the user directly into your pane. (This is the
-  session-wide "only test when asked" rule; the collab twist is that the ask
-  normally reaches you through the driver.)
+- **Riders: test only when the user asked, or when mechanic is on.** With
+  mechanic off (the default), never spin up a dev server, run the app, or
+  launch browser automation on your own initiative: not after finishing a
+  lane, not to "verify" your own work. You test when the user asked for it,
+  relayed by the driver as `[test]` instructions or typed into your pane.
+  With mechanic on for this project (`- Mechanic: on` in the personal
+  project rules), test each of your own changes with the `references/test.md`
+  flow before reporting the lane done, and send the verdict with it.
 - The chain, end to end: **user asks → driver instructs → rider executes →
   verdict flows back up.** No link in that chain self-starts.
 

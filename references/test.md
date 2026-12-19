@@ -1,7 +1,10 @@
 # `test` / `testdrive` — verifying shipped work
 
 Read this file when the user texts the bare word `test` or `testdrive`
-mid-session. The two are aliases. **You verify the work end-to-end
+mid-session. The two are aliases. They run one check now. To have every
+change tested this way without asking, turn on the **mechanic** setting
+(`mechanic` / `dev mode` / `test mode`; see "Mechanic" in SKILL.md): it is
+the same flow, run after each change, saved per project. **You verify the work end-to-end
 yourself** before the user does. If this chat has no session, ignore —
 it's a normal message. This exists because the failure mode of this
 skill is: user asks → push → wait 10 min for deploy → user comes back,

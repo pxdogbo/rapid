@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.81.1
+version: 1.82.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -8,7 +8,7 @@ description: >
   subcommand), says they want to "start a rapid session" or "drop a quick
   note", or, in a chat that has a session, drops a note or a complaint or says
   a rapid bare word: review/recap, push/merge/pr/carpool, hold, autoship
-  on/off, park, unpark, drop, link, reverse/undo, test/testdrive, wax,
+  on/off, park, unpark, drop, link, reverse/undo, test/testdrive, mechanic/dev mode/test mode, wax,
   wash/clean, scrap, tidy, burn, tuneup, inbox, collab, rider/writer, handoff.
   Also: "Rapid dash" (opens the live session dashboard; no session needed);
   `ticket <text>`, "tickets", "top 2 tickets", "fix T3" (the project's list of
@@ -43,13 +43,13 @@ prompt. Apply it verbatim:
 
 On top of that, in every reply during a session:
 
-- **Plain language. One-sentence bullets. No code, no file names.** The owner is not a developer and reads on mobile. Never put code snippets, file paths, or API/symbol names in a reply. Keep all of that in the work and the session doc. They care about what the feature does, the UX, and that the code is clean and performant, not how it works. Add implementation detail only when they explicitly ask for it.
+- **Plain language. One-sentence bullets. No code, no long paths.** The owner is not a developer and reads on mobile. Never put code snippets or API/symbol names in a reply. **Name a file or folder with a short link, never a full path:** a markdown link whose label is the one-word file or folder name and whose target is the absolute path, e.g. `[notes.md](/Users/me/repo/notes.md)`. It stays clickable where the client renders links and short everywhere. This goes for the start-up and acknowledgement lines too. Keep all of that in the work and the session doc. They care about what the feature does, the UX, and that the code is clean and performant, not how it works. Add implementation detail only when they explicitly ask for it.
 - **Lead with the answer or status** — no preamble, no restating the request.
 - **Match the format to the data, don't default to prose.** Pick whatever renders the information most legibly:
   - **Tables** for comparisons or any 3+ items with shared attributes.
   - **Bulleted / numbered lists** for parallel items or ordered steps.
   - **Checklists** (`- [x]` / `- [ ]`) for multi-step progress or done/pending status.
-  - **Fenced code blocks** for commands, paths, diffs, config, and JSON. Only when the owner has asked to see them or is clearly technical; default to none for a non-technical owner.
+  - **Fenced code blocks** for commands, diffs, config, and JSON. Only when the owner has asked to see them or is clearly technical; default to none for a non-technical owner.
   - **Diagrams** when structure matters — mermaid (`flowchart`, `sequenceDiagram`, `gantt`) for flows/timelines, or ASCII when the client can't render mermaid.
   - Keep lines short regardless of format.
 - **Compress, don't omit** — keep every fact that matters; cut the connective prose, not the information.
@@ -172,7 +172,8 @@ it's your job. So:
 - **Common sense and repeat requests are standing orders.** Anything the
   user has asked for before, in this session or an earlier one (check the
   doc, past notes and memory), and anything any owner would obviously want
-  (signed in, set up, working, tested), you just do. Don't ask, don't offer
+  (signed in, set up, working), you just do. Testing is the exception: it
+  follows the mechanic setting (see "Mechanic" below). Don't ask, don't offer
   and don't list it as an open question. Being too careful here is the
   failure the user keeps hitting; it costs them more than an occasional
   wrong guess, which a revert fixes.
@@ -696,6 +697,7 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 | `pr` (bare word, mid-session) | **Open the PR and leave it open** — the one path that deliberately doesn't land. Same batch, same reconciliation, same `[x]` + PR URL on every note; the `## Pushes` entry is marked `(open, pr-only)` so nothing lands it later on its own initiative. Cancels any armed autoship window. For code review, a teammate's sign-off, or a release the user is timing. See `references/push.md`. |
 | `hold` / `wait` (bare word, mid-session) | **Cancel the armed autoship window.** Notes stay `[c]`, the doc header becomes `**Autoship:** held`, and nothing ships until the user says `push`/`pr`/`autoship on`. One-line reply. See `references/autoship.md`. |
 | `autoship off` / `autoship on` / `autoship <window>` | Turn the automatic shipment off or on for this session, or change its window (`autoship 30s`, `autoship 5m`). Persisted in the doc header; `"autoship"` / `"autoshipWindow"` in `~/.rapid/config.json` set the default for every session. See `references/autoship.md`. |
+| `mechanic` / `dev mode` / `test mode` (bare word; `on`/`off`, bare = on) | **Test on my own, from now on, in this project.** Saved per project (personal project rules) and read back on every bind; `off` turns it back to testing only when asked. Off by default. See "Mechanic" under the working rules. |
 | `test` / `testdrive` (bare word, mid-session) | Actually verify the most recent `[c]`/`[x]` note (or the current `[~]`) end-to-end yourself — browser, simulator, curl, whatever the work calls for. **In a live collab the lead never runs this itself** — it sends testing instructions to a rider and relays the verdict back. See `references/test.md`. |
 | `park` / `park <N>` (bare word, mid-session) | Mark a note as **parked** (`[p]`) so it sticks around but is set aside. `park` alone → park the current `[~]`. See `references/notes.md`. |
 | `unpark <N>` (bare word, mid-session) | Flip a parked note back into the queue (or straight to in-progress if nothing else is pending). See `references/notes.md`. |
@@ -1101,8 +1103,8 @@ when that session was first created.
 
 If a first note was passed as args, append it as note 1 inside the
 reused doc and start working immediately. Acknowledge in one line:
-- Reuse + first note: `Reusing rapid/<slug> at <worktree>. Picking up note 1: <text> — looking now.`
-- Reuse, no first note: `Reusing rapid/<slug> at <worktree>. Drop notes anytime.`
+- Reuse + first note: `Reusing rapid/<slug> in [<slug>](<worktree>). Picking up note 1: <text> — looking now.`
+- Reuse, no first note: `Reusing rapid/<slug> in [<slug>](<worktree>). Drop notes anytime.`
 
 Append the session page link to either line (see **Session page**, Step 2b),
 register the window (**Register the window**, Step 2b), load the project
@@ -1151,15 +1153,25 @@ one.
    repo at `~/Documents/Maistro` → worktree at
    `~/worktrees/Maistro/turbo-kart/` on branch `rapid/turbo-kart`.
 
-   If the worktree creation fails (existing path, dirty refs, network error
-   on fetch), report the error verbatim and ask the user how to proceed.
-   Do NOT silently fall through to doc-only — the user expects isolation.
+   If the worktree creation fails, make it work yourself, without asking:
+   - **the path exists:** a leftover with nothing uncommitted and no chat
+     using it → remove it (`git worktree remove --force`, then `git
+     worktree prune`) and create it again; otherwise pick a fresh slug;
+   - **the branch exists or refs are stale:** `git worktree prune`, then
+     reuse the branch if nothing else has it checked out, or pick a fresh
+     slug;
+   - **the fetch fails:** retry once, then branch off the local `main` and
+     fetch before the first ship.
+   Stop only when it truly can't be created; then report it the "Don't come
+   back empty-handed" way, with what you tried. Never fall through to
+   doc-only on your own: the user expects isolation.
 4. **Create the doc** at `~/.rapid/sessions/<slug>.md` using the
    template below. Fill in the `Worktree` and `Branch` fields with the
    absolute worktree path and branch name (or `n/a` if doc-only).
-5. **Acknowledge in one line**, including the worktree path so the user can
-   open it in a new terminal/IDE if they want:
-   - With worktree: `Started rapid/<slug> at <worktree-path> (branch rapid/<slug>). Drop notes anytime.`
+5. **Acknowledge in one line**, with a short link to the worktree (label:
+   its folder name, the slug; target: its absolute path) so the user can open
+   it if they want. The branch is always `rapid/<slug>`, so leave it out:
+   - With worktree: `Started rapid/<slug> in [<slug>](<worktree-path>). Drop notes anytime.`
    - Doc-only: `Started rapid/<slug> (doc-only — not in a git repo). Drop notes anytime.`
 
    **Session page.** Right after writing the doc, run
@@ -1486,8 +1498,11 @@ Heuristics, in order:
   mix branches.
 
 If a note is genuinely ambiguous between **fold in** and **pivot / queue**
-(e.g. "related but kind of its own thing"), say so in one line and ask —
-don't silently pick.
+(e.g. "related but kind of its own thing"), pick either: both are fine as
+long as the work gets done and that part of the session can still be
+found later. So a folded-in note always leaves a line under the note it
+joined in the doc (`↳ folded in [HH:MM]: <text>`), and the reply says in a
+few words which you chose.
 
 ---
 
@@ -1796,8 +1811,9 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
   branch; reading any session doc; and the autoship push itself once its
   window elapses. When the user approves a step a rule guards ("yes, push
   to that PR"), that approval is the go-ahead — act on it.
-- **Do ask for clarification on ambiguous notes**, but inline (`[!]`) — do
-  not block the queue waiting.
+- **Ambiguous notes: pick the likelier reading, do it, and say which in one
+  line.** Mark a note `[!]` and ask only when no reading has a sensible
+  default, and never block the queue waiting.
 - **Cross-tool friendly.** This skill works the same in Claude Code, Codex
   CLI, and any tool reading from `~/.rapid/`. Never hardcode
   Claude-Code-only assumptions into the session doc or config.
@@ -1805,9 +1821,9 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
   The user is tired of specifying every pixel. When a note is visual:
   1. **Look at the actual UI, not just the code.** If the user shares a
      screenshot, study it. Driving the app yourself (agent-browser / a
-     screenshot) follows the "Only test or start dev servers when asked"
-     rule below: do it when the user asked for a test or to see the
-     result; otherwise reason from their screenshot and the code.
+     screenshot) follows the "Mechanic" setting
+     below: do it when mechanic is on or the user asked for a test or to
+     see the result; otherwise reason from their screenshot and the code.
   2. **When you do look, confirm the change matches what they want.**
      Verify the rendered outcome (alignment, spacing, empty space,
      consistency) before calling the note done, and show it.
@@ -1816,14 +1832,32 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
      a shared component rather than re-styling ad hoc.
   4. **Make 1–2 concrete design suggestions** with each change. The user
      would rather wave off a suggestion than enumerate every detail.
-- **Only test or start dev servers when asked.** Never start a dev server, run the app, or invoke browser automation on your own initiative — not after making changes, not to "verify." Only do it when the user explicitly asks (e.g. `test`, `testdrive`, or a direct instruction to run/verify). In a live collab the split is fixed: the **driver/lead never tests at all** — it sends testing instructions to a rider — and a **rider tests only on a user-requested ask** (relayed by the driver or typed into its own pane). See `references/collab.md` → "Testing in a live collab".
+- **Mechanic — whether you test on your own.** One setting decides whether
+  you start dev servers, run the app or drive a browser on your own
+  initiative.
+  - **Off (the default):** never on your own, not after making changes,
+    not to "verify". Only when the user asks: the bare word `test` /
+    `testdrive` (a one-off check, `references/test.md`) or a direct
+    instruction to run or verify something.
+  - **On:** after each change, test it yourself with the `test` flow before
+    calling the note done, and show the evidence.
+  - **Turning it on or off:** the bare words `mechanic`, `dev mode` or `test
+    mode` (add `on`/`off`; bare means on). It is saved per project and
+    stays on until turned off: write or remove the line `- Mechanic: on`
+    under `## Always` in the personal project rules file
+    (`~/.rapid/projects/<repo-name>.md`, see `references/rules.md`), say in
+    one line what changed, and read it back on every bind.
+  - **In a live collab** the driver never tests at all; it sends testing
+    to a rider. A rider tests on a user's ask (relayed by the driver or
+    typed into its pane), or after each of its own changes when mechanic
+    is on. See `references/collab.md` → "Testing in a live collab".
 - **Self-unblock — fix the blocker, don't just report it.** If something
   stops you from doing the work right (missing `node_modules`, no dev
   server, missing tooling, a broken local config, an auth/account snag),
   take it upon yourself to fix it and keep going — don't bounce it back to
   the user and wait. Link the deps from the main checkout (see "Keep the disk
-  light"), symlink the env, start the server,
-  pin the right token, write the helper. Only escalate when the fix needs a
+  light"), symlink the env, start the server when a test is on (asked
+  for, or mechanic on), pin the right token, write the helper. Only escalate when the fix needs a
   secret/decision genuinely outside your reach, and even then propose the
   exact unblock you'd run. Then, if the blocker is reusable knowledge, save
   the fix as a personal project rule (`references/rules.md`) so it never
@@ -1833,7 +1867,7 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
   you're connected to, test it, try the job through each one that passed,
   and list what you tried in any failure.
 - **Be able to screenshot the running app (so rule "look at the UI" is real).**
-  When the user asked to test or see a change and there's no screenshot from them:
+  When the user asked to test or see a change, or mechanic is on, and there's no screenshot from them:
   1. Get the app running yourself. In a git worktree there's usually no
      `node_modules` and no env — symlink them from the main checkout:
      `ln -s <main>/node_modules <worktree>/node_modules` and
@@ -1904,7 +1938,7 @@ Agent (this chat had no session):
 User: `1`
 
 Agent: starts a New session (Step 2a/2b) and replies `Started rapid/turbo-kart
-at <worktree>. Drop notes anytime.`
+in [turbo-kart](<worktree>). Drop notes anytime.`
 
 ## Example — `/rapid <note>` (skip the menu, capture now)
 
@@ -1916,7 +1950,7 @@ Agent (this chat had no session — a note is attached, so skip the menu):
 3. Creates the worktree + branch (Step 2b).
 4. Writes `sessions/turbo-kart.md` with note 1 = `[~] [14:32] avatar in sidebar feels too small`.
 5. Binds `turbo-kart` as **this chat's** slug in conversation context.
-6. Replies: `Started rapid/turbo-kart at <worktree>. Picking up note 1: avatar size in sidebar — looking now.` (No cleanup runs; a one-line hint may follow if the repo has other sessions.)
+6. Replies: `Started rapid/turbo-kart in [turbo-kart](<worktree>). Picking up note 1: avatar size in sidebar — looking now.` (No cleanup runs; a one-line hint may follow if the repo has other sessions.)
 7. Begins the work.
 
 User (3 minutes later, same chat): `also the title bar text wraps weird at 1280px`
@@ -1933,7 +1967,7 @@ The agent in that other chat:
    notes, so it's NOT reusable; no other empty docs exist.
 2. Falls through to 2b: generates slug `nitro-scooter`, creates its own
    doc + worktree on `rapid/nitro-scooter`.
-3. Replies: `Started rapid/nitro-scooter at <worktree>. Picking up note 1:
+3. Replies: `Started rapid/nitro-scooter in [nitro-scooter](<worktree>). Picking up note 1:
    export button — looking now.`
 
 Both sessions run concurrently, each chat operating on its own slug.

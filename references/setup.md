@@ -124,6 +124,9 @@ exist. Run this BEFORE creating any directories, docs, or worktrees.
    I'll flag it the next time you clean up — /rapid update pulls it.`
    Optionally add one line about live collab: `And if you ever want two agents
    working together in real time, \`/rapid collab setup\` turns that on.`
+   Then one line about testing: `I don't start dev servers or test on my own
+   unless you ask. If you'd like me to test every change myself, say
+   \`mechanic\` once and it stays on for this project.`
 5. **Continue straight into the normal session start** — don't make the
    user re-type their `/rapid <note>`; carry the first note through.
 
