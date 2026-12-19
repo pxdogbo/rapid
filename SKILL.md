@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.82.0
+version: 1.82.1
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -1846,7 +1846,8 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
     stays on until turned off: write or remove the line `- Mechanic: on`
     under `## Always` in the personal project rules file
     (`~/.rapid/projects/<repo-name>.md`, see `references/rules.md`), say in
-    one line what changed, and read it back on every bind.
+    one line what changed, and read it back on every bind. Rapid Dash shows
+    it on each session ("Mechanic on" / "Mechanic off").
   - **In a live collab** the driver never tests at all; it sends testing
     to a rider. A rider tests on a user's ask (relayed by the driver or
     typed into its pane), or after each of its own changes when mechanic

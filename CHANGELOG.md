@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.82.1 — 2026-12-18
+
+- **Rapid Dash shows the mechanic setting** on each session: "Mechanic on · tests every change" or "Mechanic off · tests when asked", read from the project's personal rules on that machine.
+
 ## 1.82.0 — 2026-12-18
 
 Settles the four rule conflicts the prompt audit flagged, as the owner decided. Every rule is written for any agent.
