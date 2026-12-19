@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.83.4 — 2026-12-19
+
+- **Everyone gets the spoken spellings on their next update.** `install.mjs` (run on every install, update and first load) now keeps one shell line, `alias Rapid=rapid RAPID=rapid rabbit=rapid Rabbit=rapid RABBIT=rapid`, right after an existing `alias rapid=` in `~/.zshrc`, `~/.bashrc` or `~/.bash_profile`, with a dated backup. It never adds the first `rapid` alias: setup still asks for that.
+
 ## 1.83.3 — 2026-12-19
 
 - **"Rabbit" means Rapid**, since dictation often hears it that way: setup's shell aliases add `rabbit` / `Rabbit` / `RABBIT`, and in a chat "Rabbit rider" is the `rider` command.
