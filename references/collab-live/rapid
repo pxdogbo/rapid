@@ -3,7 +3,7 @@
 #
 #   rapid                             open Dash for this project (g toggles all projects)
 #   rapid start [agent] [agent args]   one lead in tmux at this repo (also: new, lead, driver)
-#   rapid rider [N] [agent]            ask this repo's lead for N riders (default 1)
+#   rapid rider [N] [agent]            ask this repo's open driver for N riders (default 1)
 #   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
 #   rapid add-rider --lead <slug> [--agent <a>] [--count N] [--on mini|macbook]
 #                                      open riders from the driver's current code, here or on another Mac
@@ -71,20 +71,25 @@ case "$VERB" in
         *) echo "rapid rider: unknown argument '$a' (use a number 1-8 and/or claude, codex, opencode)." >&2; exit 2 ;;
       esac
     done
-    command -v tmux >/dev/null || { echo "rapid: tmux not found." >&2; exit 1; }
-    # Resolve the session the same way kill/open do, without acting on it.
-    SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which)" || exit $?
-    if ! tmux has-session -t "$SESS" 2>/dev/null; then
-      echo "rapid: no '$SESS' session running. Start one first:  rapid start" >&2
-      exit 1
+    # 1) A lead started with `rapid start` (its own tmux session for this repo).
+    SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which 2>/dev/null || true)"
+    if [ -n "$SESS" ] && command -v tmux >/dev/null && tmux has-session -t "$SESS" 2>/dev/null; then
+      LEAD="$(tmux list-panes -s -t "$SESS" -F '#{window_index} #{pane_index} #{pane_id}' | sort -n -k1,1 -k2,2 | head -1 | cut -d' ' -f3)"
+      if [ "$(node "$HERE/relay.mjs" box "$LEAD")" != "unknown" ]; then
+        node "$HERE/relay.mjs" type "$LEAD" "rider $N$AGENT" >/dev/null || exit 1
+        echo "Asked the lead in '$SESS' for $N rider(s)${AGENT:+ (${AGENT# })}."
+        exit 0
+      fi
     fi
-    LEAD="$(tmux list-panes -s -t "$SESS" -F '#{window_index} #{pane_index} #{pane_id}' | sort -n -k1,1 -k2,2 | head -1 | cut -d' ' -f3)"
-    if [ "$(node "$HERE/relay.mjs" box "$LEAD")" = "unknown" ]; then
-      echo "rapid: no agent is running in '$SESS'. Start one first:  rapid start" >&2
-      exit 1
+    # 2) Any open driver chat for this repo (a Rex tab or tmux pane that ran /rapid).
+    if FOUND="$(node "$HERE/find-driver.mjs")"; then
+      DSLUG="${FOUND%% *}"; DPANE="${FOUND#* }"
+      node "$HERE/relay.mjs" type "$DPANE" "rider $N$AGENT" >/dev/null || exit 1
+      echo "Asked rapid/$DSLUG for $N rider(s)${AGENT:+ (${AGENT# })}."
+      exit 0
     fi
-    node "$HERE/relay.mjs" type "$LEAD" "rider $N$AGENT" >/dev/null || exit 1
-    echo "Asked the lead in '$SESS' for $N rider(s)${AGENT:+ (${AGENT# })}."
+    echo "rapid: no driver is open for this project. Start one with  rapid start  (or run /rapid in a chat here), then  rapid rider." >&2
+    exit 1
     ;;
   layout)
     SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which 2>/dev/null || true)"

@@ -160,7 +160,8 @@ still work.
 cd <your repo> && rapid start           # one Claude lead, inside the rapid tmux
 rapid start codex                       # the lead runs Codex instead (or: opencode)
 rapid start --continue                  # arguments go to the agent
-rapid rider                             # ask the lead for a rider (types `rider 1` into its pane)
+rapid rider                             # from any folder of the project: ask its open driver for a rider
+                                        # (a `rapid start` lead, or any chat that ran /rapid; types `rider 1` into it)
 rapid rider 2 codex                     # two Codex riders (or: claude, opencode)
 rapid rider-agent codex                 # riders are Codex unless you say otherwise (same = the driver's agent)
 rapid dash                              # all projects and machines, even outside a collab

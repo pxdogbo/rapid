@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.83.1 — 2026-12-19
+
+- **`rapid rider` in a terminal finds the project's open driver.** Before, it only worked with a lead started by `rapid start`. Now, run in any folder of the project (the repo or a worktree), it also finds an ordinary driver chat (a Rex tab or tmux pane that ran /rapid) and types `rider N [agent]` into it. A driver already leading riders wins, then the most recently active session. New `collab-live/find-driver.mjs`.
+
 ## 1.83.0 — 2026-12-19
 
 - **Long rider messages go to the driver's inbox, not its chat.** A `collab_send` to a driver over ~280 characters or 3 lines is filed in the driver's `## Inbox` as a numbered message (`M3`) with a subject from its first line, and the driver's chat gets one line: `📬 M3 from rapid/<rider>: <subject>`. Short messages still go straight in. Riders lead every report with a one-line result, which becomes the subject.
