@@ -43,6 +43,18 @@ function projectRules(project) {
 export function mechanicOn(project) {
   return /^\s*[-*]\s*Mechanic:\s*on\b/im.test(projectRules(project));
 }
+// Other sessions this one works with: named in its Driver or Handoff header,
+// its Collab room, or its Inbox (`rapid/<slug>`, or a branch `rapid/<slug>-…`,
+// which Dash matches by prefix).
+function links(self, body) {
+  const text = [field(body, 'Driver'), field(body, 'Handoff'), section(body, 'Collab'), section(body, 'Inbox')].join('\n');
+  const out = new Set();
+  for (const m of text.matchAll(/rapid\/([a-z0-9]+(?:-[a-z0-9]+)+)/g)) {
+    if (m[1] !== self && !m[1].startsWith(self + '-')) out.add(m[1]);
+  }
+  return out.size ? [...out].slice(0, 20) : undefined;
+}
+
 // rapid build: the project's `- Build: on|off [· command]` line (older docs say
 // `- Phone builds:`), else the default for every project, `"build"` in
 // config.json, which is on unless set off. It only does anything for a project
@@ -168,6 +180,7 @@ export function summary(slug, body, updated, archived = false) {
     slug, updated, archived, worktree, project: name && repo !== 'n/a' ? cap(name, 200) : 'No project',
     surface: doc.surface, started: doc.started, ended: field(body, 'Ended') && cap(field(body, 'Ended'), 64),
     autoship: doc.autoship, driver,
+    links: links(slug, body),
     mechanic: name && repo !== 'n/a' ? mechanicOn(name) || undefined : undefined,
     build: name && repo !== 'n/a' && hasPhoneApp(repo.replace(/^~(?=\/)/, homedir())) ? buildSetting(name).on : undefined,
     // `yes` / `no` / `unknown`: the ship-state pass (hooks/reap.mjs --stamp)

@@ -12,13 +12,16 @@ import { createWorkspace } from './workspace.mjs';
 import { age, clean, displayStatus, machineStatus } from './format.mjs';
 
 const help = `rapid                         This project in Dash
-rapid dash [--here] --open [--rex]
-rapid dash [--all | --stopped | --history | --archive] [--local | --host NAME ...] [--once | --json]
+rapid dash [--global] --open [--rex]
+rapid dash [--global] [--all | --stopped | --history | --archive] [--local | --host NAME ...] [--once | --json]
 
-  Open sessions across projects and machines. Press : for actions or ? for keys.
+  Inside a project, Dash opens on that project (its sessions on every machine,
+  and sessions in other projects that work with them). Press g for every
+  project. Press : for actions or ? for keys.
+  --global      Start with every project
   --open        Open beside the chat in Rex, or in a terminal outside Rex
   --rex         Require a Rex split with --open, even if the chat lost its pane ID
-  --here        Start with the current Git project across machines
+  --here        Start with the current Git project (the default inside one)
   --all         Include finished and empty sessions
   --stopped     Show parked, empty or locally stopped queues
   --history     Show finished sessions and archives
@@ -36,14 +39,16 @@ Snapshots need only Node 18+.`;
 function options(args) {
   if (args[0] === '--scope' && args.length === 2) return { hosts: [], scope: parseScope(args[1]) };
   if (args.includes('--open')) {
-    if (args.some(arg => !['--open','--rex','--here'].includes(arg))) throw new Error('Use rapid dash [--here] --open [--rex].');
-    return { hosts: [], open: true, here: args.includes('--here'), rex: args.includes('--rex') };
+    const global = ['--global','--everywhere','--all-projects'];
+    if (args.some(arg => !['--open','--rex','--here',...global].includes(arg))) throw new Error('Use rapid dash [--global] --open [--rex].');
+    return { hosts: [], open: true, here: args.includes('--here'), rex: args.includes('--rex'), global: args.some(a => global.includes(a)) };
   }
   const opts = { hosts: [] };
   while (args.length) {
     const arg = args.shift();
     switch (arg) {
       case '--here': opts.here = true; break;
+      case '--global': case '--everywhere': case '--all-projects': opts.global = true; break;
       case '--host': opts.hosts.push(args.shift()); break;
       case '--all': case '--stopped': case '--history': case '--archive':
         if (opts.view) throw new Error('Choose a single starting view.');
@@ -90,7 +95,10 @@ async function main() {
   const opts = options(process.argv.slice(2));
   if (!opts) return;
   const interactive = !opts.once && !opts.json && process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== 'dumb';
-  const scope = opts.scope || { home: opts.here || opts.open || interactive ? currentProject() : '', focus: !!opts.here };
+  // Inside a project, Dash opens on it; --global (or g in Dash) shows every project.
+  // A snapshot (--once, --json) stays global unless --here asks for the project.
+  const home = opts.here || opts.open || interactive ? currentProject() : '';
+  const scope = opts.scope || { home, focus: !!home && !opts.global };
   const project = scope.focus ? scope.home : '';
   const config = readConfig();
   const machines = sources(config, opts);

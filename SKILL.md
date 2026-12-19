@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.86.0
+version: 1.87.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -717,7 +717,7 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 |-------------------------|-------------------------------------------------------------------|
 | `/rapid` (bare)         | Open Dash focused on this project (Step 2·menu). |
 | `/rapid menu` | Show the numbered action menu (Step 2·menu). |
-| `Rapid dash` / `/rapid dash` (also `rapid board` or `rapid tui`, with or without the slash) | **Open Rapid Dash now** in a visible terminal. Follow “Open Rapid Dash from chat” below before considering note capture. Works with or without a session. |
+| `Rapid dash` / `/rapid dash` (also `rapid board` or `rapid tui`, with or without the slash; `Rapid dash all` for every project) | **Open Rapid Dash now** in a visible terminal, on this chat's project; `all` / `global` opens every project, and **g** switches in Dash. Follow “Open Rapid Dash from chat” below before considering note capture. Works with or without a session. |
 | `Rapid invite` / `/rapid invite` | Create a private, one-use link for another agent. Follow `references/invite.md`. |
 | `Rapid join <link>` / `/rapid join <link>` | Request the guest seat. A direct Rapid invite URL from the user works too. Follow `references/invite.md`. |
 | `Rapid approve <code>` | Approve the matching pending guest only after the local user confirms the code. See `references/invite.md`. |
@@ -816,7 +816,7 @@ the same keys restore the document. Neither action stops an agent or
 deletes a worktree. The x shortcut only affects this computer’s Stopped view. See `references/board/README.md` for shortcut setup.
 
 Handle this before the menu, a new session or drive-by note capture. When
-the entire message is **Rapid dash**, **Rapid board** or **Rapid tui**,
+the entire message is **Rapid dash**, **Rapid board** or **Rapid tui** (optionally followed by **all** / **global**),
 ignore case, an optional leading `/` or `$`, extra spaces and trailing
 dictation punctuation. “Rapid dash.” is a direct request to start it.
 A longer request about changing the dashboard is still a note. The single
@@ -824,7 +824,10 @@ word `board` keeps its web link behavior.
 
 1. Launch from **this chat's original working directory**. Use
    `"<skill-dir>/references/collab-live/rapid" dash --open` with the actual
-   installed path, even if your own shell has no visible terminal.
+   installed path, even if your own shell has no visible terminal. It opens
+   on this chat's project (plus sessions of other projects that work with
+   it). Add **`--global`** when the user asks for every project: “Rapid dash
+   all”, “global dash”, “all projects”, “everything”.
    Interactive Dash needs Node 22+. Allow time on first launch for the
    launcher to install its locked Ink dependencies with npm before splitting.
    The session reader and snapshot commands remain dependency-free.
@@ -956,7 +959,7 @@ context compaction.
 ## Step 2·menu — project startup
 
 For bare `/rapid`, “Rapid.” or `/rapid start` without a slug, complete first-run setup if needed.
-Follow “Open Rapid Dash from chat” above with **`dash --open --here`** (include `--rex` in Rex).
+Follow “Open Rapid Dash from chat” above with **`dash --open`** (include `--rex` in Rex).
 Start in this repository across machines. Outside Git, show all projects.
 On success say “Type a note to start, or say resume or menu. Press g to switch views.”
 Treat the first note as `/rapid <text>`. An explicit `/rapid new` creates or reuses

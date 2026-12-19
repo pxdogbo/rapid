@@ -71,6 +71,18 @@ export function visible(rows, state, machines = []) {
       if (trees(name)) projects.set(name,0);
     }
   }
+  // In one project, sessions of other projects that work with it show too: a
+  // session that names one of this project's sessions (collab room, driver,
+  // inbox, hand-off), or that one of them names.
+  const linked = new Set();
+  if (state.project) {
+    const names = (r, link) => link === r.slug || link.startsWith(r.slug + '-');
+    const mine = rows.filter(r => r.project === state.project);
+    for (const r of rows) {
+      if (r.project === state.project) continue;
+      if (mine.some(m => (m.links || []).some(l => names(r, l)) || (r.links || []).some(l => names(m, l)))) linked.add(r.slug);
+    }
+  }
   const list = [];
   for (const r of rows) {
     if (!r.archived) {
@@ -87,7 +99,7 @@ export function visible(rows, state, machines = []) {
       if (!terms.every(term => text.includes(term))) continue;
     }
     const inView = memberships(r);
-    const scoped = !state.project || state.project === r.project;
+    const scoped = !state.project || state.project === r.project || linked.has(r.slug);
     if (scoped) inView.forEach((yes, i) => { if (yes) counts[i]++; });
     if (inView[state.view] && scoped) list.push(r);
   }
