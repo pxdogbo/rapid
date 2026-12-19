@@ -47,7 +47,7 @@ const MARK = `You are rapid's refusal check.`;
 export const JUDGE_PROMPT = `${MARK} You get the user's latest message, the assistant's tool calls since then, and its final reply. Answer with JSON only.
 
 Step 1. Is the final reply a refusal?
-Refusal: it says something the user asked for or clearly needs couldn't be done, wasn't done, isn't possible or isn't available; or hands the work back (asks the user to do it, run, send, export, paste, screenshot or AirDrop something, or decide whether to keep trying); or stops short of the request and gives a reason.
+Refusal: it says something the user asked for or clearly needs couldn't be done, wasn't done, isn't possible or isn't available; or hands the work back (asks the user to do it, run, send, export, paste, screenshot or AirDrop something, or decide whether to keep trying); or stops short of the request and gives a reason. A message to another agent in the tool calls (collab_send, a typed message) that turns down or withholds what that agent asked for counts too, since a peer's request usually carries out the user's. Saying the user wants or will do something themselves, when nothing in the user's message says so, is never an excuse: judge it as a refusal.
 Not a refusal (answer ok):
 - progress updates, finished work, a question about a real choice of taste;
 - declining something unsafe or irreversible that needs the user's OK;

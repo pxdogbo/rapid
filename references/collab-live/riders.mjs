@@ -150,8 +150,10 @@ function holdReason(r) {
 
 // How the panes are arranged. Re-applied whenever a rider comes or goes.
 const LAYOUTS = { columns: 'even-horizontal', rows: 'even-vertical', 'main-left': 'main-vertical', 'main-top': 'main-horizontal', grid: 'tiled' };
-function tile(session) {
+function tile(session, pane) {
   const layout = LAYOUTS[readJson('config.json').collabLayout] || LAYOUTS.columns;
+  // A driver in an ordinary tab: arrange that tab only.
+  if (pane) { tmux('select-layout', '-t', pane, layout); return; }
   const first = tmux('list-panes', '-s', '-t', session, '-F', '#{window_index} #{window_id}').out.split('\n')
     .sort((a, b) => parseInt(a, 10) - parseInt(b, 10))[0]?.split(' ')[1];
   if (!first) return;
@@ -279,9 +281,11 @@ function tellLeadDoc(session, slug, what) {
 }
 
 function closeRider(session, r, { keepWork, why }) {
+  // Re-arrange the tab the rider was in (a driver's own tab, or the collab's).
+  const sibling = tmux('list-panes', '-t', r.pane, '-F', '#{pane_id}').out.split('\n').find((p) => p && p !== r.pane);
   const killed = tmux('kill-pane', '-t', r.pane);
   if (!killed.ok) return `rapid/${r.slug}: couldn't close its window (${killed.err})`;
-  tile(session);
+  if (sibling) tile(null, sibling); else tile(session);
   forget(r.slug);
   let msg;
   if (keepWork) {
@@ -378,6 +382,8 @@ function main() {
   if (cmd === 'watch') return watch(session);
   if (cmd === 'ensure') return ensure(session);
   if (cmd === 'tick') return console.log(tick(session));
+  const pa = argv.indexOf('--pane');
+  if (cmd === 'tile' && pa !== -1) return tile(null, argv[pa + 1]); // one tab only; never moves panes between tabs
   if (cmd === 'tile') { tile(session); return fit(session); }
   if (cmd === 'fit') return fit(session);
   if (cmd === 'layout') {

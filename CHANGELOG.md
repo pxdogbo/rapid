@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.84.0 — 2026-12-19
+
+- **Riders open beside the driver, in its own tab.** A driver that is an ordinary chat in Rex or tmux (not a `rapid start` collab) used to get its riders in a new tab or a separate collab session. `collab-start --add --lead` now finds the driver's own pane (pane registry, else `$TMUX_PANE` / `$REX_BLOCK`), splits that tab, arranges only that tab (`riders.mjs tile --pane`), and a closed rider re-arranges the tab it was in.
+- **Turning down another agent is a refusal.** A peer's request that carries out the user's ask is treated as the user's own: do it or give it, under the same checklist. Never invent what the user wants to get out of a job ("the user will set it up themselves"), and never give a false reason; a real block is told to the peer with what was tried. The refusal judge now counts a message to another agent that turns down its request, and an unsupported "the user will do it" is judged as a refusal.
+
 ## 1.83.4 — 2026-12-19
 
 - **Everyone gets the spoken spellings on their next update.** `install.mjs` (run on every install, update and first load) now keeps one shell line, `alias Rapid=rapid RAPID=rapid rabbit=rapid Rabbit=rapid RABBIT=rapid`, right after an existing `alias rapid=` in `~/.zshrc`, `~/.bashrc` or `~/.bash_profile`, with a dated backup. It never adds the first `rapid` alias: setup still asks for that.
