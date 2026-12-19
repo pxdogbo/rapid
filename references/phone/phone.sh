@@ -129,10 +129,18 @@ prepare() {
       mkdir -p node_modules && : > node_modules/.rapid-phone
     fi
   fi
+  # An Expo app's iPhone project is made from its config (app.json, package.json): made when
+  # missing, and made again when the config changed since it was made, or it builds stale.
   local -a native; native=( ios/*.xcworkspace ios/*.xcodeproj *.xcworkspace *.xcodeproj )
-  if (( ! $#native )) && is_expo; then
-    say "Making the iPhone project for this Expo app (expo prebuild)…"
-    CI=1 npx --yes expo prebuild --platform ios >> $log 2>&1 || { tail -15 $log; die "expo prebuild failed. Log: $log"; }
+  # A native project kept in git is the app's own code: it is never made again.
+  if is_expo && [[ -z $(git ls-files ios 2>/dev/null | head -1) ]] && { (( ! $#native )) || git rev-parse -q --git-dir >/dev/null 2>&1; }; then
+    local cfg=$(cat app.json app.config.* package.json 2>/dev/null | shasum | cut -c1-16)
+    if (( ! $#native )) || [[ $(cat ios/.rapid-phone-config 2>/dev/null) != $cfg ]]; then
+      say "Making the iPhone project for this Expo app (expo prebuild)…"
+      CI=1 npx --yes expo prebuild --platform ios --no-install >> $log 2>&1 || { tail -15 $log; die "expo prebuild failed. Log: $log"; }
+      print -r -- $cfg > ios/.rapid-phone-config
+      rm -f ios/Pods/Manifest.lock ios/.rapid-phone-nodev
+    fi
   fi
   # A phone build is the app itself, the kind TestFlight gets, so in the build copy an Expo app
   # leaves out its development client (expo-dev-client): it does nothing in a Release build,
@@ -278,7 +286,9 @@ build() {
   if ! grep -q 'DEVELOPMENT_TEAM = [A-Z0-9]' ${proj:r}.xcodeproj/project.pbxproj 2>/dev/null && tm=$(team_id); then
     teamflag=(DEVELOPMENT_TEAM=$tm CODE_SIGN_STYLE=Automatic); say "Signing with team $tm"
   fi
-  xcb() { xcodebuild $flag $proj -scheme $scheme -configuration $config -destination 'generic/platform=iOS' \
+  # A phone build is for this phone only: crash-report tools don't upload its symbols
+  # (Sentry would stop the build without its sign-in).
+  xcb() { SENTRY_DISABLE_AUTO_UPLOAD=true xcodebuild $flag $proj -scheme $scheme -configuration $config -destination 'generic/platform=iOS' \
             -derivedDataPath $dd -clonedSourcePackagesDirPath $pkgs -allowProvisioningUpdates $teamflag ${=PHONE_XCODE_FLAGS} build > $log 2>&1; }
   xcb && built=1
   # Leftovers from building different code (another branch, older packages) can break a
