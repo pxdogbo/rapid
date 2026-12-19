@@ -298,7 +298,9 @@ below, with one difference in counting:
 
 A rider must open with everything the driver has right now: shipped or not,
 committed or not. **Always make riders with this command, never by hand off
-`origin/main`:**
+`origin/main` and never by typing an agent launch into a new tab or pane yourself
+(a hook blocks that). "A new driver just for X" means this command too: the
+rider reports to you, and you report to the user.**
 
 ```
 <skill-dir>/references/collab-live/rapid add-rider --lead <your-slug> [--agent claude|codex|opencode] [--count N] [--on mini|macbook]
