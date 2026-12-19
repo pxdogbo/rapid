@@ -304,7 +304,10 @@ test('only the document reader displays details and inbox text', async () => {
   const expanded = { ...state, expanded:true, document:{content:sessionPages(doc)} };
   const page = n => screen({...expanded, page:n}, machines, view, 80, 36).map(stripVTControlCharacters).join('\n');
   assert.match(page(1), /internal: private/);
-  assert.match(page(2), /Unread.*private message/);
+  assert.match(page(2), /1 unread/);
+  assert.match(page(2), /private message/);
+  const opened = screen({...expanded, page:2, mail:{index:0, open:true}}, machines, view, 80, 36).map(stripVTControlCharacters).join('\n');
+  assert.match(opened, /Esc {2}back to the inbox/);
   assert.match(page(5), /## Inbox/);
   assert.doesNotMatch(JSON.stringify(rows), /private message/);
 });

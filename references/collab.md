@@ -1018,7 +1018,12 @@ you — you owe them TWO messages:**
    park it, or hit a blocker instead, say that. Never let the requester
    discover completion by accident; assume they are sitting blocked on you.
    A worker finishing its assigned lane reports to the lead the same way —
-   the lead is by definition waiting on every lane.
+   the lead is by definition waiting on every lane. **A long report (over
+   ~280 characters or 3 lines) doesn't land in the driver's chat:** the relay
+   files it in the driver's inbox and types a one-line `📬 M<n>` ping with
+   its subject, so start every report with a short first line that says the
+   result ("Lane 2 done, PR #41"); it becomes the subject. The driver reads
+   the full text with `inbox_read M<n>` when it has a moment.
 
 **If you're the one waiting, don't wait silently either:**
 - Ask explicitly: name the deliverable and say you're blocked on it

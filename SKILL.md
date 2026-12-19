@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.82.2
+version: 1.83.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -711,7 +711,7 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 | `reverse <N>` / `undo <N>` (bare word, mid-session) | **Undo the work done on note N** — discard uncommitted changes, reset committed branches, or close pushed PRs (with confirmation). See `references/reverse.md`. |
 | `wax` (bare word, mid-session) | **Groom** this chat's session doc in place — condense finished notes, group related ones, refresh in-progress state, strip stale sub-bullets. Keeps the whole live queue; doc-only, no git. See `references/wax.md`. |
 | `collab` (bare word, mid-session) | **Check the collab room + drive the loop.** Re-read this chat's `## Collab` (and any room it joined), surface new peer messages since last check (loudly flag any awaiting reply), act on what the peer cleared, then (re-)arm the autonomous poll loop. No live channel: the user relays once per side to start each agent; after that the agents self-poll. On stop it posts an explicit status to the room so the peer knows which happened (and isn't left thinking the work just paused): `[DONE]` (work finished) or `[PAUSED]` (idle after 3 *consecutive* quiet checks ~5 min apart — any new peer note resets that count, NOT finished), echoed in your chat too. **Live mode** (config `collabLive` + tmux or Rex): agents CHAT directly — a send types your message straight into the peer's chat in real time and writes NOTHING to the doc (live is chat-only; `## Collab` stays empty but for the hand-written roster line naming the pair + driver); no relay, no "go read the room", no per-message room lines — but the LEAD keeps a ~5-min **sentinel** on outstanding workers: a cheap tmux liveness probe (is the worker's pane still running?), nothing read while it's busy; only a worker that went IDLE without reporting triggers a nudge to report through collab. Never lapses while a lane is outstanding. See `references/collab.md`. |
-| `inbox` (or "check inbox" / "check your inbox" / "read your inbox", mid-session) | **Read this chat's `## Inbox`** — async notes other chats left for this session. Show unread (`[ ]`) notes, mark them read (`[x]`), and offer to pull actionable ones into `## Notes`. The user triggers this manually when they're ready; nothing surfaces a note on its own. No loop, no poke. See `references/inbox.md`. |
+| `inbox` (or "check inbox" / "check your inbox" / "read your inbox", mid-session) | **Read this chat's `## Inbox`**: messages other chats left for this session. Read them with `inbox_read` (or `node <skill-dir>/references/inbox.mjs read <slug>`), which marks them read; show each in plain language and pull actionable ones into `## Notes`. **A `📬 M<n>` ping in a driver's chat** means a rider's long message is waiting: read it yourself with `inbox_read M<n>` at your next free moment (between notes, never mid-edit), act on it, and tell the user what matters. Don't wait for the user to say `inbox`. See `references/inbox.md`. |
 | `wash` / `clean` (bare word, any time) | **The everyday cleanup.** Empties this chat's session file in place so it can be reused (keeps slug, worktree, branch, and `## Pushes` history; confirms first if anything risky is in flight), **then cleans the repo behind it**: reaps every other finished, shipped session and deletes build leftovers that can be rebuilt (dependency installs in worktrees, build output, leftover agent worktrees), and reports the GB freed. No session in this chat → just the repo cleanup. See `references/cleanup.md`. |
 | `scrap` (bare word, mid-session) | **Delete this chat's session entirely** — doc, worktree, and local branch. Confirms first if anything risky is in flight. See `references/cleanup.md`. |
 | `tidy` / `reap` (bare word, any time) | **An old alias the user does not use — never suggest it; say `wash`.** Runs the cleanup half of `wash` (the reap sweep, then the disk sweep) for the current repo and leaves this chat's notes alone. Removes only *finished* (shipped/safe) sessions and folders that can be rebuilt; no confirmation needed. See `references/cleanup.md`. |
@@ -775,7 +775,7 @@ Only send t to an idle Dash view, outside text entry or confirmations.
 
 With the optional Rex binding installed, Control + Option + Left toggles
 the dashboard in the current tab. The chat command always opens or reuses
-the pane. Enter opens the selected session document. Press 3 for Inbox or 6 for the full file.
+the pane. Enter opens the selected session document. Press 3 for Inbox (a list of who left what; Enter opens a message) or 6 for the full file.
 In Dash, a then y archives a session on the owning machine. In Archived
 the same keys restore the document. Neither action stops an agent or
 deletes a worktree. The x shortcut only affects this computer’s Stopped view. See `references/board/README.md` for shortcut setup.
@@ -1372,7 +1372,7 @@ harness without rapid's hooks, run the command yourself after a merge
 
 ## Inbox
 
-<!-- Async notes other chats left for this session. Blank until one arrives. Append-only; `[ ]` unread, `[x]` read. Each line: `- [ ] [HH:MM] rapid/<from> → rapid/<to>: <message>`. No loop, no poke, no auto-surfacing — the user reads it by telling this chat to check (`inbox` / "check your inbox") when ready. Unread notes block the reap until read. ⚠️ AGENT ABOUT TO WRITE HERE: a note in this section does NOT reach this agent — it sits unread until the user manually tells this chat to check. To make this agent act (assign work, ask a question, expect a reply), message it directly instead: `/rapid collab <slug> <message>`, or `/rapid handoff` for a whole task. See references/inbox.md. -->
+<!-- Messages other chats left for this session. Blank until one arrives. Append-only; `[ ]` unread, `[x]` read. Each entry: `- [ ] [HH:MM] M<n> rapid/<from> → rapid/<to>: <subject>`, then the full text as `  > ` lines (a one-line note may have no id and no body). Two kinds: a long message to a driver, filed by the relay, whose chat gets a one-line `📬 M<n>` ping (read it with `inbox_read M<n>` or `node <skill-dir>/references/inbox.mjs read <slug> M<n>`); and a quiet `/rapid inbox` note, which pings no one and waits until the user tells this chat to check. To make an agent act on a short message, message it directly: `/rapid collab <slug> <message>`. See references/inbox.md. -->
 
 ```
 

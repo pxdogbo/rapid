@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.83.0 — 2026-12-19
+
+- **Long rider messages go to the driver's inbox, not its chat.** A `collab_send` to a driver over ~280 characters or 3 lines is filed in the driver's `## Inbox` as a numbered message (`M3`) with a subject from its first line, and the driver's chat gets one line: `📬 M3 from rapid/<rider>: <subject>`. Short messages still go straight in. Riders lead every report with a one-line result, which becomes the subject.
+- **The driver reads messages itself**, with the new relay tool `inbox_read M3` (or `node references/inbox.mjs read <slug> M3` in any harness), at its next free moment, marks them read, and tells the user what matters. The user never has to open the inbox for it.
+- **Rapid Dash's Inbox page is an inbox:** who left what, the subject and the time, newest first, unread marked; ↑↓ and Enter (or a tap) open a message, Esc goes back. Reading in Dash doesn't mark it read.
+- New `references/inbox.mjs` (list, read, send) holds the format; older one-line inbox notes still read fine. Quiet `/rapid inbox` notes work as before.
+
 ## 1.82.2 — 2026-12-18
 
 - **The refusal judge answers one question per field** (`refusal`, `hard_block`, `checklist_done`, `missing`) instead of a single ok/not-ok, and the script decides: sent back only when it is a refusal, not a hard block, and the checklist wasn't done. A reply that only asked the user to choose between two designs was sent back with a reason that itself said "the check passes"; that can't happen now.

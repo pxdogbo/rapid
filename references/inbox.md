@@ -1,33 +1,67 @@
-# `inbox` — leave an async note for another session
+# Inbox — messages left in a session's doc
 
-Read this when the user invokes `/rapid inbox <slug>` or the bare word `inbox`.
+Read this when a driver's chat gets a `📬 M<n>` ping, when the user invokes
+`/rapid inbox <slug>` or the bare word `inbox`.
+
+There are two kinds of inbox message:
+
+| Kind | How it gets there | Does it reach the agent? |
+|---|---|---|
+| **A long message to a driver** | A rider (or any peer) sends a long message with `collab_send`; the relay files it automatically | **Yes:** the driver's chat gets one line, `📬 M3 from rapid/<rider>: <subject> (in your inbox; read it with inbox_read M3)` |
+| **A quiet note** | `/rapid inbox <slug> [message]` | No: it waits until the user tells that chat to check |
 
 | Invocation | What it does |
 |---|---|
-| `/rapid inbox <slug> [message]` | Leave a note in session `<slug>`'s `## Inbox`. Fire-and-forget — no loop, no poke, no relay. |
-| `inbox` (bare word, mid-session) | Read **your own** session's `## Inbox`: show unread notes, mark them read, offer to queue actionable ones. |
+| `inbox_read [M3]` (relay tool) · `node <skill-dir>/references/inbox.mjs read <slug> [M3]` | Print the message (every unread one without an id) and mark it read. |
+| `node <skill-dir>/references/inbox.mjs list <slug>` | List unread messages: id, time, who, subject. |
+| `/rapid inbox <slug> [message]` | Leave a quiet note in session `<slug>`'s `## Inbox`. No poke, no relay. |
+| `inbox` (bare word, mid-session) | Read **your own** session's `## Inbox`: show unread messages, mark them read, queue actionable ones. |
 
-`inbox` is the **async** cousin of `collab`. Where `collab` opens a live (or
-polled) back-and-forth between two agents, `inbox` just **drops a note** into
-another session's doc for it to find whenever it next looks. The user reaches
-for it explicitly — "leave a note in warp-shuttle's inbox: I merged the shared
-theme" — when a passive heads-up is enough and nothing should start moving.
+## Long messages to a driver: filed, then pinged
 
-What it deliberately is **not**:
+Long rider reports used to be pasted into the driver's chat, which filled it
+with walls of text the user had to scroll past. Now:
+
+1. **The relay decides, not the sender.** A `collab_send` message to a driver
+   that is over ~280 characters or 3 lines is written to the driver's
+   `## Inbox` as `M<n>`, with a subject taken from its first line (or a
+   `Subject:` first line). The driver's chat gets only the one-line ping.
+   Short messages still go straight into the chat.
+2. **Senders: lead with a short first line** that says the result ("Lane 2
+   done, PR #41", "Blocked: no Stripe test key"). It becomes the subject, so
+   the driver and the user can tell what it is without opening it.
+3. **The driver reads it itself, at its next free moment** (between notes,
+   never in the middle of an edit): `inbox_read M3`, or the `inbox.mjs read`
+   line in a harness without the relay tools. That marks it read. Then act
+   on it (review the PR, assign the next lane) and tell the user what
+   matters in a line or two. Never ask the user to open the inbox for you.
+4. **The user sees the trail in Rapid Dash:** open the session, press 3
+   (Inbox): who left what and the subject, newest first; Enter opens a
+   message. Reading in Dash doesn't mark it read; only the driver does.
+5. **Unread messages hold the session open:** the cleanup won't reap a
+   session with unread inbox messages, so a report can't get lost.
+
+## Quiet notes (`/rapid inbox`)
+
+`inbox` notes are the **async** cousin of `collab`. A quiet note just
+**drops a note** into another session's doc for it to find whenever it next
+looks. The user reaches for it explicitly ("leave a note in warp-shuttle's
+inbox: I merged the shared theme") when a passive heads-up is enough and
+nothing should start moving.
+
+What a quiet note deliberately is **not**:
 - **No autonomous loop.** Leaving or reading a note never arms
   `ScheduleWakeup` / `/loop`. (That's `collab`.)
-- **No poke, even in live mode.** Inbox never `tmux send-keys` the recipient —
-  not even when `collabLive` is on. The note waits passively. Need real-time
-  delivery and a reply? That's `collab`.
-- **No auto-surfacing, no relay-to-start.** No menu marker, no resume flag,
-  no "tell the user to switch chats." The note sits in the recipient's
+- **No poke, even in live mode.** A quiet note never types into the
+  recipient's pane. Need real-time delivery and a reply? That's `collab`.
+- **No auto-surfacing, no relay-to-start.** The note sits in the recipient's
   `## Inbox` until **the user goes to that chat and tells it to check**.
 
 ---
 
-## 🔴 Inbox never triggers the recipient — don't use it to start work
+## 🔴 A quiet note never triggers the recipient — don't use it to start work
 
-Leaving a note does NOT make the other agent do anything. Nothing fires,
+Leaving a quiet note does NOT make the other agent do anything. Nothing fires,
 nothing wakes, nobody reads it until the user manually goes to that chat and
 says `inbox`. So when YOU are choosing the channel — the user said "tell
 rapid/<slug> to…", "hand this to your peer", "assign this to <slug>" — and the
@@ -44,18 +78,23 @@ live conversation, `handoff` to hand a whole scoped task to a fresh chat.
 
 ## The `## Inbox` section
 
-Every session doc carries an `## Inbox` section (blank until a note arrives).
-Append-only; `[ ]` = unread, `[x]` = read:
+Every session doc carries an `## Inbox` section (blank until a message
+arrives). Append-only; `[ ]` = unread, `[x]` = read:
 
 ```markdown
 ## Inbox
-- [ ] [14:32] rapid/sonic-jet → rapid/warp-shuttle: also update the mobile layout when you touch the avatar sizing.
+- [ ] [14:32] M2 rapid/sonic-jet → rapid/warp-shuttle: Lane 2 done, PR #41
+  > Lane 2 done, PR #41.
+  > Changed the tax rounding in three places; tests added.
 - [x] [09:10] rapid/nitro-coupe → rapid/warp-shuttle: heads up — I merged the shared theme in PR #57. → queued as note 4
 ```
 
-Each line: `- [<state>] [HH:MM] rapid/<from> → rapid/<to>: <message>`. Sign with
-your slug, timestamp it, address it. If the sending chat has no session of its
-own, sign `rapid/—`.
+Each entry: `- [<state>] [HH:MM] M<n> rapid/<from> → rapid/<to>: <subject>`,
+then the full text as `  > ` lines. A quiet one-line note may leave out the
+id and the body: `- [ ] [HH:MM] rapid/<from> → rapid/<to>: <message>`. Sign
+with your slug, timestamp it, address it. If the sending chat has no session
+of its own, sign `rapid/—`. `inbox.mjs send <to> <from> [subject] < body`
+writes a full entry with the next id.
 
 ---
 
@@ -91,10 +130,11 @@ check** — `inbox`, or natural phrasings like "check your inbox" / "check inbox
 chat owns a session** (like every bare word). No session → treat as a normal
 message; never queue it as a note.
 
-1. Read your session doc's `## Inbox`.
+1. Read your session's unread messages: `inbox_read` (relay tool) or
+   `node <skill-dir>/references/inbox.mjs read <slug>`, which also marks them read.
 2. Show every **unread** (`[ ]`) note, newest last, in plain language (who left
    it + the message).
-3. **Mark each shown note read** — flip `[ ]` → `[x]`.
+3. **Mark each shown note read** — flip `[ ]` → `[x]` (`inbox_read` already did).
 4. **Offer to queue the actionable ones.** If a note describes work to do, offer
    to add it to `## Notes` as a real note (or just add it and say so, per the
    user's call). When you queue one, append ` → queued as note N` to its inbox
@@ -103,9 +143,9 @@ message; never queue it as a note.
 
 ---
 
-## How a note gets read (manual — you're the trigger)
+## How a quiet note gets read (manual — you're the trigger)
 
-There is **no automatic surfacing** — no menu marker, no resume flag, no poke,
+For a quiet note there is **no automatic surfacing** — no menu marker, no resume flag, no poke,
 no poll. A note simply waits in the recipient's durable `## Inbox` until **you
 go to that chat and tell it to check**. That is the whole point of the feature:
 you decide when each agent reads what was left for it.
