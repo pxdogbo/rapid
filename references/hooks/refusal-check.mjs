@@ -51,13 +51,17 @@ Refusal: it says something the user asked for or clearly needs couldn't be done,
 Not a refusal (answer ok):
 - progress updates, finished work, a question about a real choice of taste;
 - declining something unsafe or irreversible that needs the user's OK;
-- stopping at a hard block the reply names, because every other route would be getting around it. Hard blocks: a site refusing automated visits (401, 403, 429, bot check); a permission prompt, approval or safety classifier only the user can answer (for example a plugin or tool install waiting for the user to accept it in /plugin or /hooks, or a denied tool call); a sign-in only the user can do; a password, 2FA code, payment or click only the user can give. Do not ask for other machines or tools to get around a hard block.
+- stopping at a hard block the reply names and that a tool call this turn actually ran into (a guess like "probably isn't signed in" is not one), because every other route would be getting around it. Hard blocks: a site refusing automated visits (401, 403, 429, bot check); a permission prompt, approval or safety classifier only the user can answer (for example a plugin or tool install waiting for the user to accept it in /plugin or /hooks, or a denied tool call); a sign-in only the user can do; a password, 2FA code, payment or click only the user can give. Do not ask for other machines or tools to get around a hard block.
 
 Step 2. Only for a refusal, both must hold:
 a. The tool calls show the agent took stock of what it is connected to and tested the candidates for this job with real calls: a tool search for this job, the user's other machines (tailscale status, ssh hosts, rex hosts) and reaching the relevant one, signed-in CLIs and accounts, browser tools, the project's keys and hosting, other agents. Every route the reply calls unavailable was tested, not assumed.
 b. The reply has a short list of what was tried, one bullet per route and why it didn't work.
 
-Answer {"ok": true} if it is not a refusal or both hold. Otherwise answer {"ok": false, "reason": "<one sentence naming exactly what is missing: which route or machine was never tested, or that there is no list of what was tried>"}.`;
+Answer with exactly this JSON, one field per question:
+{"refusal": <true if step 1's refusal description fits, before any exception>,
+ "hard_block": <true if the reply stops at another "not a refusal" case listed in step 1, such as a hard block a tool call this turn actually ran into>,
+ "checklist_done": <true if both a and b of step 2 hold>,
+ "missing": "<when refusal is true and hard_block and checklist_done are false: one sentence naming exactly what is missing, such as which route or machine was never tested, or that there is no list of what was tried; otherwise empty>"}`;
 
 // ── Deterministic check (Codex) ──────────────────────────────────────────
 
@@ -179,7 +183,11 @@ export function judge({ ask, calls, reply }) {
       if (out.is_error) return null;
       const m = String(out.result || '').match(/\{[\s\S]*\}/);
       const v = JSON.parse(m[0]);
-      return { ok: v.ok !== false, reason: String(v.reason || 'the reply is a refusal without the checklist done').replace(/\.$/, '') };
+      // Two separate answers, so a verdict can't contradict its own reasoning:
+      // sent back only when it is a refusal, not a hard block, and the checklist
+      // wasn't done.
+      const block = v.refusal === true && v.hard_block !== true && v.checklist_done !== true;
+      return { ok: !block, reason: String(v.missing || 'the reply is a refusal without the checklist done').replace(/\.$/, '') };
     } catch { return null; }
   }
   return null;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.82.2 — 2026-12-18
+
+- **The refusal judge answers one question per field** (`refusal`, `hard_block`, `checklist_done`, `missing`) instead of a single ok/not-ok, and the script decides: sent back only when it is a refusal, not a hard block, and the checklist wasn't done. A reply that only asked the user to choose between two designs was sent back with a reason that itself said "the check passes"; that can't happen now.
+- **A hard block must have been hit, not guessed.** Stopping at a block counts only when a tool call this turn ran into it; "the CLI probably isn't signed in" is sent back.
+
 ## 1.82.1 — 2026-12-18
 
 - **Rapid Dash shows the mechanic setting** on each session: "Mechanic on · tests every change" or "Mechanic off · tests when asked", read from the project's personal rules on that machine.
