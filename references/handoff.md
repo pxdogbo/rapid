@@ -13,6 +13,13 @@ session that a DIFFERENT chat picks up and runs on its own branch. One plan, one
 chat. (To just *talk* with another live agent instead of handing off a task, use
 `collab` — see `references/collab.md`.)
 
+⚠️ **Only when the user says handoff.** "A new driver (or agent) just for X",
+said to a driver, is a rider for X (`rider 1`), not a hand-off: the user talks
+to one driver per project, and the rider reports to it (SKILL.md → "One driver
+per project"). Never open the fresh chat yourself in a new tab or window, and
+never tell the user to go talk to it: hand back the `/rapid start <slug>` line
+and let the user open it.
+
 ⚠️ A hand-off is NOT a loose markdown file. A plan written to a random
 `~/.rapid/<name>-plan.md` is owned by nobody — the adopting chat has no doc of
 its own, so it writes its status back into YOUR session doc and the two clobber

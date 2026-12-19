@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.84.1 — 2026-12-19
+
+- **One driver per project.** Asked for "a new driver just for that bug", a driver opened a second driver chat in a new tab by hand and told the user to talk to it directly. Now "a new driver (agent, chat) just for X", said to a driver, is a rider for X, opened beside the driver in its own tab, reporting to the driver. Drivers never send the user to another chat. A separate chat comes only from `handoff`, when the user asks, and the user opens it.
+- **New hook `guard-new-chat.mjs`** (PreToolUse, Bash): in a rapid chat, blocks a hand-made launch of an agent CLI in a new tab, window or pane and feeds back `rider` / `handoff`. rapid's own launchers stay allowed, and so does a launch the user asked for in their own words ("new tab").
+
 ## 1.84.0 — 2026-12-19
 
 - **Riders open beside the driver, in its own tab.** A driver that is an ordinary chat in Rex or tmux (not a `rapid start` collab) used to get its riders in a new tab or a separate collab session. `collab-start --add --lead` now finds the driver's own pane (pane registry, else `$TMUX_PANE` / `$REX_BLOCK`), splits that tab, arranges only that tab (`riders.mjs tile --pane`), and a closed rider re-arranges the tab it was in.

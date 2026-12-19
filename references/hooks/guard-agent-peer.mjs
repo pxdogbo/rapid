@@ -44,7 +44,8 @@
 // correct collab_send in the same turn.
 
 import { readPayload, toolCwd, sessionForCwd, sessionsDir, rapidHome, expand, block } from './_shared.mjs';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { mux, myPane } from '../collab-live/mux.mjs';
@@ -62,7 +63,7 @@ function asksForSubAgent(text) {
 }
 
 // Is this pane registered to a rapid session (live collab driver/rider)?
-function paneSlug() {
+export function paneSlug() {
   try {
     const pane = myPane();
     if (!pane) return null;
@@ -98,7 +99,7 @@ const RAPID_INVOKED = /<command-name>\/rapid(?:[:\s<])|(?:^|\s)\/rapid\b|\bthe r
 
 // Read the transcript once: did this chat invoke rapid, and what did the user
 // say last? Unreadable → { rapid: false, last: '' } (permission unconfirmed).
-function readTranscript(path) {
+export function readTranscript(path) {
   const out = { rapid: false, last: '' };
   if (!path || !existsSync(path)) return out;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -239,4 +240,7 @@ function blockNoSubAgents(slug) {
   );
 }
 
-main().catch(() => process.exit(0)); // fail OPEN
+// Run only as a hook, not when another hook imports the helpers above.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  main().catch(() => process.exit(0)); // fail OPEN
+}

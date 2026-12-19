@@ -34,7 +34,7 @@ const JUDGE_MARK = `You are rapid's refusal check.`;
 // Which scripts run where. Matchers use Claude Code tool names; Codex names its
 // shell tool Bash and its file edits apply_patch, so both are listed.
 export const HOOKS = [
-  { event: 'PreToolUse', matcher: 'Bash', scripts: ['guard-git-add.mjs', 'guard-sealed-pr.mjs'] },
+  { event: 'PreToolUse', matcher: 'Bash', scripts: ['guard-git-add.mjs', 'guard-sealed-pr.mjs', 'guard-new-chat.mjs'] },
   { event: 'PreToolUse', matcher: 'Task|Agent|Workflow|spawn_agent', scripts: ['guard-agent-peer.mjs'] },
   { event: 'PostToolUse', matcher: 'Bash', scripts: ['mark-pushed.mjs', 'reconcile-notes.mjs', 'exclude-node-modules.mjs', 'compact-peers.mjs', 'reap.mjs --hook'] },
   { event: 'PostToolUse', matcher: 'Write|Edit|MultiEdit|Bash|apply_patch', scripts: ['session-page.mjs', 'register-pane.mjs'] },
@@ -43,7 +43,7 @@ export const HOOKS = [
   { event: 'UserPromptSubmit', scripts: ['skill-refresh.mjs'] },
 ];
 
-const OURS = /references\/hooks\/(guard-git-add|guard-sealed-pr|guard-agent-peer|mark-pushed|reconcile-notes|exclude-node-modules|compact-peers|reap|session-page|register-pane|autoship-arm|refusal-check|skill-refresh)\.mjs\b/;
+const OURS = /references\/hooks\/(guard-git-add|guard-sealed-pr|guard-agent-peer|guard-new-chat|mark-pushed|reconcile-notes|exclude-node-modules|compact-peers|reap|session-page|register-pane|autoship-arm|refusal-check|skill-refresh)\.mjs\b/;
 const isOurs = (h) => OURS.test(String(h?.command || '')) || String(h?.prompt || '').startsWith(JUDGE_MARK);
 
 // ── Paths ────────────────────────────────────────────────────────────────
