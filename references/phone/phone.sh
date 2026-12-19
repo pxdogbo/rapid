@@ -269,7 +269,7 @@ build() {
   print -r -- "${app:t}" | ssh -o BatchMode=yes $HOST "cat > $R/$slug.name"
   print -r -- "$info"    | ssh -o BatchMode=yes $HOST "cat > $R/$slug.info"
   # The same script on the other Mac: the same path under its home folder, unless told otherwise.
-  local there=${PHONE_REMOTE_SCRIPT:-${HERE/#$HOME/~}/phone.sh}
+  local there=${PHONE_REMOTE_SCRIPT:-${HERE/#$HOME/\~}/phone.sh}
   if (( install )); then ssh -o BatchMode=yes $HOST "zsh $there arrived $slug"
   else say "Sent. On $THERE: rapid phone install"; fi
 }
