@@ -42,7 +42,7 @@ once:
 
 ## 2. Report, short
 
-No file names or code, worst first, at most five lines a group:
+No code, files only as short links, worst first, at most five lines a group:
 
 ```
 Tune-up — <project>

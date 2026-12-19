@@ -53,6 +53,11 @@ of copying them in.
 
 Headings are optional; a flat list of bullets means **Always**.
 
+**Settings saved as rules.** `- Mechanic: on` under **Always** in the
+personal file turns on testing every change yourself for that project (see
+"Mechanic" in SKILL.md). The words `mechanic` / `dev mode` / `test mode`
+add it, and `mechanic off` removes it.
+
 ## Loading them
 
 On every bind (Step 2a/2b, `/rapid resume`/`start`, an adopted hand-off,

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.82.0 — 2026-12-18
+
+Settles the four rule conflicts the prompt audit flagged, as the owner decided. Every rule is written for any agent.
+
+- **Mechanic: a per-project setting for testing on your own.** Off by default: no dev servers, app runs or browser checks unless asked (`test` / `testdrive` stay the one-off check). The words `mechanic`, `dev mode` or `test mode` turn it on, and it stays on for that project (saved as `- Mechanic: on` in the personal project rules) until `mechanic off`. With it on, every change gets the `test` flow before it's called done; in a live collab, riders test their own lanes and the driver still never tests. First-run onboarding mentions it once.
+- **Short links instead of full paths.** Replies may name files and folders, as a markdown link labeled with the one-word file or folder name and pointing at the absolute path. The start-up and reuse lines use it too (`Started rapid/<slug> in [<slug>](…)`).
+- **Ambiguous notes: the agent picks.** Between folding a note into the current work or queuing it, either is fine; a fold-in leaves a `↳ folded in` line under the note it joined, so that part of the session can still be found. Ambiguous notes in general: pick the likelier reading and say which; `[!]` only when no reading has a sensible default.
+- **A worktree that fails to create gets fixed, not reported.** Stale leftovers are removed and recreated, stale refs pruned, a failed fetch retried or branched off local `main`; the agent stops only when it truly can't, with what it tried.
+
 ## 1.81.1 — 2026-12-18
 
 - **The refusal check can't loop any more.** Once per turn is now enforced in code: when a reply was already sent back this turn (`stop_hook_active`), `refusal-check.mjs` exits before any judging. Before, the rule lived only in the judge's prompt, the small model ignored it, and one reply was sent back six times. The first check is exactly as strict as before.
