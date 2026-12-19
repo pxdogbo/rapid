@@ -652,11 +652,23 @@ test('session summary carries the project mechanic setting', async () => {
     assert.equal(on.mechanic, true);
     const view = visible(sessions([{ name: 'desk', rows: [on] }], new Set()), state);
     assert.match(stripVTControlCharacters(screen(state, [], view, 150, 40).join('\n')), /Mechanic on/);
-    writeFileSync(join(home, 'projects', 'shop.md'), '## Always\n- Mechanic: on\n- Phone builds: on · rapid phone\n');
-    const both = summary('tram', doc, 1000);
-    assert.equal(both.phone, true);
-    const view2 = visible(sessions([{ name: 'desk', rows: [both] }], new Set()), state);
-    assert.match(stripVTControlCharacters(screen(state, [], view2, 150, 40).join('\n')), /Phone builds on/);
+    // rapid build: shown only for a repo with a phone app; on by default, a project line wins
+    assert.equal(summary('tram', doc, 1000).build, undefined);
+    const { buildSetting, hasPhoneApp } = await import('../sessions.mjs');
+    assert.deepEqual(buildSetting('shop'), { on: true, from: 'default' });
+    writeFileSync(join(home, 'config.json'), '{"build": false}');
+    assert.equal(buildSetting('shop').on, false);
+    writeFileSync(join(home, 'projects', 'shop.md'), '## Always\n- Mechanic: on\n- Build: on · rapid build\n');
+    assert.deepEqual(buildSetting('shop'), { on: true, from: 'project', command: 'rapid build' });
+    const repo = join(home, 'shop-repo');
+    mkdirSync(join(repo, 'app'), { recursive: true });
+    assert.equal(hasPhoneApp(repo), false);
+    const repo2 = join(home, 'shop-repo2');
+    mkdirSync(join(repo2, 'app'), { recursive: true });
+    writeFileSync(join(repo2, 'app', 'package.json'), '{"dependencies":{"expo":"~58"}}');
+    assert.equal(hasPhoneApp(repo2), true);
+    const view2 = visible(sessions([{ name: 'desk', rows: [{ ...on, build: true }] }], new Set()), state);
+    assert.match(stripVTControlCharacters(screen(state, [], view2, 150, 40).join('\n')), /Build on · every merge goes on your phone/);
   } finally {
     if (before === undefined) delete process.env.RAPID_HOME; else process.env.RAPID_HOME = before;
   }

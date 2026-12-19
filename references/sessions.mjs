@@ -1,7 +1,7 @@
 // Rapid's session format, shared by hooks, pages and the terminal board.
 // Keep this reader self-contained and read-only. The board also streams it
 // over SSH to read summaries on machines with older versions of Rapid.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -25,8 +25,8 @@ export function sessionsDir() {
 }
 
 // Settings saved in the personal project rules (~/.rapid/projects/<repo-name>.md)
-// as `- <Name>: on` lines: Mechanic (test every change) and Phone builds (every
-// merge goes on the phone). Read once per file change.
+// as `- <Name>: on` lines: Mechanic (test every change) and Build (every merge
+// goes on the phone). Read once per file change.
 const rulesSeen = new Map();
 function projectRules(project) {
   if (!project || project === 'No project') return '';
@@ -43,8 +43,43 @@ function projectRules(project) {
 export function mechanicOn(project) {
   return /^\s*[-*]\s*Mechanic:\s*on\b/im.test(projectRules(project));
 }
-export function phoneBuildsOn(project) {
-  return /^\s*[-*]\s*Phone builds:\s*on\b/im.test(projectRules(project));
+// rapid build: the project's `- Build: on|off [· command]` line (older docs say
+// `- Phone builds:`), else the default for every project, `"build"` in
+// config.json, which is on unless set off. It only does anything for a project
+// with a phone app (see hasPhoneApp).
+export function buildSetting(project) {
+  const m = projectRules(project).match(/^\s*[-*]\s*(?:Build|Phone builds):\s*(on|off)\b(?:\s*·\s*(.+?))?\s*$/im);
+  if (m) return { on: m[1].toLowerCase() === 'on', from: 'project', command: m[2] || undefined };
+  return { on: readConfig()?.build !== false, from: 'default' };
+}
+
+// Does the repo hold an iPhone app (an Xcode project at the top, in ios/, or one
+// folder down, or an Expo app)? Cached per repo path for this process.
+const appSeen = new Map();
+export function hasPhoneApp(repo) {
+  if (!repo || repo === 'n/a') return false;
+  if (appSeen.has(repo)) return appSeen.get(repo);
+  let found = false;
+  try {
+    const dirs = ['', ...readdirSync(repo, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !d.name.startsWith('.') && d.name !== 'node_modules')
+      .map((d) => d.name)];
+    for (const d of dirs) {
+      const base = join(repo, d);
+      for (const sub of ['', 'ios']) {
+        try {
+          if (readdirSync(join(base, sub)).some((f) => /\.(xcodeproj|xcworkspace)$/.test(f))) found = true;
+        } catch {}
+      }
+      try {
+        if (existsSync(join(base, 'package.json')) &&
+            /"expo"\s*:/.test(readFileSync(join(base, 'package.json'), 'utf8'))) found = true;
+      } catch {}
+      if (found) break;
+    }
+  } catch {}
+  appSeen.set(repo, found);
+  return found;
 }
 
 // ── Parse a session doc into the rapid-session template's data ─────────────
@@ -134,7 +169,7 @@ export function summary(slug, body, updated, archived = false) {
     surface: doc.surface, started: doc.started, ended: field(body, 'Ended') && cap(field(body, 'Ended'), 64),
     autoship: doc.autoship, driver,
     mechanic: name && repo !== 'n/a' ? mechanicOn(name) || undefined : undefined,
-    phone: name && repo !== 'n/a' ? phoneBuildsOn(name) || undefined : undefined,
+    build: name && repo !== 'n/a' && hasPhoneApp(repo.replace(/^~(?=\/)/, homedir())) ? buildSetting(name).on : undefined,
     // `yes` / `no` / `unknown`: the ship-state pass (hooks/reap.mjs --stamp)
     // writes it after every PR, so Dash never has to ask GitHub.
     onMain: field(body, 'Shipped')?.match(/^(yes|no|unknown)\b/)?.[1],

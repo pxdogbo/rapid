@@ -422,7 +422,7 @@ export function documentLines(data, width, limit = Infinity) {
   if (row.ended) add('Ended    ' + dateLabel(row.ended), c.muted);
   if (row.autoship && !row.archived) add('Autoship ' + row.autoship, c.muted);
   if (!row.archived) add(row.mechanic ? 'Mechanic on · tests every change' : 'Mechanic off · tests when asked', row.mechanic ? c.accent : c.muted);
-  if (!row.archived && row.phone) add('Phone builds on · every merge goes on the phone', c.accent);
+  if (!row.archived && row.build != null) add(row.build ? 'Build on · every merge goes on your phone' : 'Build off · builds when asked', row.build ? c.accent : c.muted);
   add('');
   add('Notes', c.white, true);
   add('');
