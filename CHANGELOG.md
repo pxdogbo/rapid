@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.85.1 — 2026-12-19
+
+- **`rapid phone` to another Mac:** the other Mac's copy of the script is found under its own home folder (the `~` was expanded on the building Mac). Checked end to end: Dice AI's newest `main` built on the Mac mini and installed on the iPhone plugged into the MacBook.
+
 ## 1.85.0 — 2026-12-19
 
 - **Phone builds: every merge goes on your phone.** For an iPhone app (Xcode or Expo), say `phone builds` once and rapid puts each merge to `main` on your phone right after it lands, and the reply says `📱 On your phone: <build>`. Saved per project (`- Phone builds: on · <command>` in the personal project rules) and shown in Dash. Setup offers it once when the project is an iPhone app, and the agent does the setup and first build. `phone` puts the newest `main` on the phone now, `phone here` this worktree. TestFlight stays only-when-asked.
