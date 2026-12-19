@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.85.2 — 2026-12-19
+
+- **`rapid phone` on a real Expo app (Privvy):** finds an app that sits in a folder of the repo (`app/`); signs a freshly made Expo project with the Mac's team (`team=` in `~/.rapid/phone.conf`, the app's `appleTeamId`, or the Apple Development certificate); leaves the Expo development client out of phone builds, in the build copy only (it does nothing in a Release build and needed a newer Xcode); and a failed build shows the real cause, a build script's message included.
+
 ## 1.85.1 — 2026-12-19
 
 - **`rapid phone` to another Mac:** the other Mac's copy of the script is found under its own home folder (the `~` was expanded on the building Mac). Checked end to end: Dice AI's newest `main` built on the Mac mini and installed on the iPhone plugged into the MacBook.

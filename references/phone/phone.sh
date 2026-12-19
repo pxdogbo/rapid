@@ -79,6 +79,34 @@ local_files() {
   (( $#got )) && say "With this Mac's own files for the project: ${(j:, :)got}"
 }
 
+# The folder of the repo the app is in, relative to the top ("" = the top itself): the folder
+# this was run from or one above it, else the only app folder one or two levels down.
+is_app() { local -a x; x=( $1/*.xcworkspace $1/ios/*.xcworkspace $1/*.xcodeproj $1/ios/*.xcodeproj ); (( $#x )) || (cd $1 && is_expo); }
+appdir() {
+  local top=$1 rel=${2#/} d; local -a hits
+  while :; do
+    is_app $top/$rel && { print -r -- $rel; return 0; }
+    [[ -z $rel ]] && break
+    [[ $rel == */* ]] && rel=${rel:h} || rel=
+  done
+  for d in $top/*(/) $top/*/*(/); do
+    [[ ${d:t} == (node_modules|Pods|build|dist|.*) || $d == */node_modules/* || $d == */ios || $d == */android ]] && continue
+    is_app $d && hits+=(${d#$top/})
+  done
+  (( $#hits == 1 )) && { print -r -- $hits[1]; return 0; }
+  return 1
+}
+
+# The Apple team to sign with: team= in ~/.rapid/phone.conf, else the app's appleTeamId, else
+# the team of this Mac's Apple Development certificate.
+team_id() {
+  local t
+  [[ -r $CONF ]] && t=$(sed -n 's/^team=//p' $CONF | tail -1)
+  [[ -z $t && -f app.json ]] && t=$(python3 -c 'import json;print(json.load(open("app.json")).get("expo",{}).get("ios",{}).get("appleTeamId",""))' 2>/dev/null)
+  [[ -z $t ]] && t=$(security find-certificate -c "Apple Development" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU *= *\([A-Z0-9]*\).*/\1/p')
+  [[ -n $t ]] && print -r -- $t
+}
+
 # An Expo app: package.json depends on expo.
 is_expo() { [[ -f package.json ]] && grep -q '"expo"[[:space:]]*:' package.json; }
 
@@ -106,8 +134,20 @@ prepare() {
     say "Making the iPhone project for this Expo app (expo prebuild)…"
     CI=1 npx --yes expo prebuild --platform ios >> $log 2>&1 || { tail -15 $log; die "expo prebuild failed. Log: $log"; }
   fi
+  # A phone build is the app itself, the kind TestFlight gets, so in the build copy an Expo app
+  # leaves out its development client (expo-dev-client): it does nothing in a Release build,
+  # and it can need a newer Xcode than the app does. The user's own folder is never changed.
+  local nodev=0
+  if [[ $PWD == $BOX/* ]] && is_expo && grep -q '"expo-dev-client"' package.json; then
+    node -e '
+      const fs = require("fs"), p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+      const a = ((p.expo ||= {}).autolinking ||= {});
+      a.exclude = [...new Set([...(a.exclude || []), "expo-dev-client", "expo-dev-launcher", "expo-dev-menu", "expo-dev-menu-interface"])];
+      fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");' >> $log 2>&1 && nodev=1
+  fi
   local d; for d in ios .; do
     [[ -f $d/Podfile ]] || continue
+    if (( nodev )) && [[ ! -e $d/.rapid-phone-nodev ]]; then rm -f $d/Pods/Manifest.lock; : > $d/.rapid-phone-nodev; fi
     if [[ ! -d $d/Pods ]] || ! cmp -s $d/Podfile.lock $d/Pods/Manifest.lock; then
       say "Installing the iPhone pods…"
       (cd $d && pod install) >> $log 2>&1 || { tail -15 $log; die "pod install failed. Log: $log"; }
@@ -159,8 +199,13 @@ build() {
   done
   [[ -d $XCODE ]] || die "This Mac has no Xcode, so it cannot build."
   (( here )) && [[ -n $branch ]] && die "--here and --branch cannot go together."
-  local top=$(git rev-parse --show-toplevel 2>/dev/null)
-  [[ -n $top ]] && cd $top
+  local top=$(git rev-parse --show-toplevel 2>/dev/null) app=
+  if [[ -n $top ]]; then
+    # The app may sit in a folder of the repo (app/, mobile/): where this was run, a folder
+    # above it, or the one app folder found below the top.
+    app=$(appdir $top ${PWD#$top}) || die "No iPhone app here: no Xcode project (or ios/ folder) and no Expo app, in this folder, above it, or in one folder of the repo. Run rapid phone inside the app's folder."
+    cd $top/$app
+  fi
   local -a found schemes
   found=( *.xcworkspace ios/*.xcworkspace *.xcodeproj ios/*.xcodeproj )
   (( $#found )) || is_expo || die "No Xcode project in this folder (or in its ios/ folder), and it is not an Expo app. Run rapid phone inside the project."
@@ -214,7 +259,7 @@ build() {
     }
     git -C $src clean -qfd          # ignored folders (packages, a made native project) stay, so the next build is quick
     local_files $top $src
-    cd $src
+    cd $src/$app
   fi
   prepare || exit 1
   found=( *.xcworkspace ios/*.xcworkspace *.xcodeproj ios/*.xcodeproj )
@@ -228,8 +273,13 @@ build() {
   say "Building $scheme ($config): $what"
   say "This takes 2 to 6 minutes. Log: ${log/#$HOME/~}"
   local had=0 built=0; [[ -d $dd/Build ]] && had=1
+  # A project with no signing team (a freshly made Expo project) gets this Mac's.
+  local -a teamflag; local tm
+  if ! grep -q 'DEVELOPMENT_TEAM = [A-Z0-9]' ${proj:r}.xcodeproj/project.pbxproj 2>/dev/null && tm=$(team_id); then
+    teamflag=(DEVELOPMENT_TEAM=$tm CODE_SIGN_STYLE=Automatic); say "Signing with team $tm"
+  fi
   xcb() { xcodebuild $flag $proj -scheme $scheme -configuration $config -destination 'generic/platform=iOS' \
-            -derivedDataPath $dd -clonedSourcePackagesDirPath $pkgs -allowProvisioningUpdates ${=PHONE_XCODE_FLAGS} build > $log 2>&1; }
+            -derivedDataPath $dd -clonedSourcePackagesDirPath $pkgs -allowProvisioningUpdates $teamflag ${=PHONE_XCODE_FLAGS} build > $log 2>&1; }
   xcb && built=1
   # Leftovers from building different code (another branch, older packages) can break a
   # build that is fine. Those errors look like this; then it is built once more from clean.
@@ -240,7 +290,9 @@ build() {
     xcb && built=1
   fi
   if (( ! built )); then
-    grep -E 'error:|is not installed' $log | sort -u | head -12
+    # the compiler's errors, and the message of a build script that failed (just above its exit line)
+    { grep -E '^[^ |].*: error: |^error: |is not installed' $log
+      grep -B8 'Command PhaseScriptExecution failed' $log | grep -E 'Error|error' ; } | sort -u | head -12
     grep -qE 'errSecInternalComponent|User interaction is not allowed' $log \
       && die "Signing needs this Mac's Keychain, which is locked over SSH. Run phone from a terminal or a Claude session on the Mac itself."
     die "The build failed. Full log: $log"

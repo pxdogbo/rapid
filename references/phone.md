@@ -26,7 +26,11 @@ the phone. Without a command it is `rapid phone`.
   of the repo (nobody's folder changes), Release, signed for development, and
   installs it on the phone with Apple's `devicectl`. An Expo app gets its
   packages installed and, when it has no native project, `expo prebuild`
-  first; pods are installed when missing or stale. The phone can be plugged
+  first; pods are installed when missing or stale. The app can sit in a
+  folder of the repo (`app/`, `mobile/`): it is found from where the command
+  runs, or as the one app folder in the repo. A freshly made project with no
+  signing team is signed with `team=` from `~/.rapid/phone.conf`, the app's
+  `appleTeamId`, or this Mac's Apple Development certificate. The phone can be plugged
   into this Mac or into another Mac reachable by ssh (`host=<ssh name>` in
   `~/.rapid/phone.conf`): the app is sent there and that Mac installs it.
   `rapid phone watch on` on the phone's Mac installs a build when it arrives,
