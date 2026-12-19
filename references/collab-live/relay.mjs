@@ -58,6 +58,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
 import { mux, myPane, myServer, rexBin, namePane } from './mux.mjs';
+import { addMail, readMail, format as formatMail, isLong, subjectOf } from '../inbox.mjs';
 
 import { pin, inviteLine } from './invite-pane.mjs';
 
@@ -497,7 +498,38 @@ async function doSend(to, message) {
 
 // Deliver to a session that lives on THIS machine. `from` is the sender's slug,
 // or `slug@host` for a message that arrived over the tailnet.
+// Is `slug` a driver (its doc names itself as the driver, or leads a room)?
+function isDriver(slug) {
+  try {
+    const body = readFileSync(docPathForSlug(slug), 'utf8');
+    const own = body.match(/^\*\*Driver:\*\*.*?rapid\/([\w-]+)/m)?.[1];
+    const room = body.match(/^\*\*Room\*\*.*?(?:driver|lead): rapid\/([\w-]+)/im)?.[1];
+    return own === slug || room === slug;
+  } catch { return false; }
+}
+
+// A long message to a driver is filed in its inbox, and only a one-line ping
+// goes into its chat; the driver reads it with inbox_read when it has a moment.
+function fileForDriver(from, to, message) {
+  if (!isLong(message)) return null;
+  let senderDriver = null;
+  try { senderDriver = readFileSync(docPathForSlug(from.split('@')[0]), 'utf8').match(/^\*\*Driver:\*\*.*?rapid\/([\w-]+)/m)?.[1]; } catch {}
+  if (senderDriver !== to && !isDriver(to)) return null;
+  try {
+    const id = addMail(to, from, message);
+    return { id, ping: `📬 ${id} from rapid/${from}: ${subjectOf(message)} (in your inbox; read it with inbox_read ${id})` };
+  } catch { return null; }
+}
+
 function deliverLocal(from, to, message) {
+  const filed = fileForDriver(from, to, message);
+  if (filed) message = filed.ping;
+  const note = filed ? ` It was long, so the full text is in rapid/${to}'s inbox as ${filed.id} and its chat got a one-line ping.` : '';
+  const res = deliverPing(from, to, message);
+  return note && res.ok ? { ...res, msg: res.msg + note } : res;
+}
+
+function deliverPing(from, to, message) {
   const line = `- [${hhmm()}] rapid/${from} → rapid/${to}: ${message}`;
 
   // Poke the peer if it's registered live and we can reach its pane.
@@ -1165,7 +1197,7 @@ const TOOLS = [
   {
     name: 'collab_send',
     description:
-      "Send a message to a peer rapid session in real time: types your message directly into the peer's tmux or Rex pane (tagged `[collab from rapid/<you> to rapid/<peer>]` for reply routing) so it sees and answers immediately — no 'go read the room' step. Works across machines over Tailscale: a peer on another computer (tag reads `rapid/<slug>@<machine>`) is reached by its slug, or `slug@machine` to be explicit — reply to exactly the name in the tag. A successful live send writes NOTHING to the doc — live mode is chat-only. Pass the RAW message only; the relay does the signing/tagging (do NOT prefix it yourself). Falls back to doc-only delivery (writes the signed line to the peer's `## Collab` and asks the user to relay) only if the peer isn't registered for live mode, is on another host, or the pane injection fails.",
+      "Send a message to a peer rapid session in real time: types your message directly into the peer's tmux or Rex pane (tagged `[collab from rapid/<you> to rapid/<peer>]` for reply routing) so it sees and answers immediately — no 'go read the room' step. Works across machines over Tailscale: a peer on another computer (tag reads `rapid/<slug>@<machine>`) is reached by its slug, or `slug@machine` to be explicit — reply to exactly the name in the tag. A successful live send writes NOTHING to the doc — live mode is chat-only — except a long message (over ~280 characters or 3 lines) to a driver: that is filed in the driver's inbox and its chat gets a one-line ping with the subject, so start a long report with a short first line; it becomes the subject. Pass the RAW message only; the relay does the signing/tagging (do NOT prefix it yourself). Falls back to doc-only delivery (writes the signed line to the peer's `## Collab` and asks the user to relay) only if the peer isn't registered for live mode, is on another host, or the pane injection fails.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -1188,6 +1220,15 @@ const TOOLS = [
         wait: { type: 'number', description: 'Seconds to wait for it to finish before returning (default 90, max 600). A sign-in that waits on the browser keeps running after this.' },
       },
       required: ['to', 'command'],
+    },
+  },
+  {
+    name: 'inbox_read',
+    description:
+      "Read a message another session left in this session's inbox, and mark it read. Long messages to a driver arrive as a one-line ping (`📬 M3 from rapid/<rider>: <subject>`); call this with that id to get the full text. No id: every unread message.",
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'The message id from the ping, e.g. "M3". Leave out for every unread message.' } },
     },
   },
   {
@@ -1265,6 +1306,18 @@ function runMcp() {
           res = await doRun(args.to, args.command, { for: args.for, wait: args.wait });
         } catch (e) {
           res = { ok: false, msg: `collab_run failed: ${e.message}` };
+        }
+      }
+      else if (name === 'inbox_read') {
+        try {
+          const slug = mySlug();
+          if (!slug) res = { ok: false, msg: "Can't tell which session this chat is; run `node <skill-dir>/references/inbox.mjs read <your-slug> [id]` instead." };
+          else {
+            const got = readMail(slug, args.id);
+            res = { ok: true, msg: got.length ? got.map(formatMail).join('\n\n') : args.id ? `No message ${args.id} in rapid/${slug}'s inbox.` : 'Inbox clear.' };
+          }
+        } catch (e) {
+          res = { ok: false, msg: `inbox_read failed: ${e.message}` };
         }
       }
       else if (name === 'collab_register') res = doRegister();

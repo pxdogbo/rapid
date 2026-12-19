@@ -1,6 +1,43 @@
 // The complete file stays available alongside the task-oriented sections.
 // Never interpret Markdown links, shell snippets or inbox messages as actions.
+import { parseInbox } from '../inbox.mjs';
 export const pages = ['Overview', 'Notes', 'Inbox', 'Collab', 'Pushes', 'Full doc'];
+
+// Inbox messages, newest first, from a parsed document.
+export function inboxEntries(doc) {
+  return doc?.raw ? parseInbox(doc.raw.join('\n')).reverse() : [];
+}
+
+// The Inbox page: a list (who, subject, time) or one opened message.
+export function mailLines(doc, mail, add, c) {
+  const list = inboxEntries(doc);
+  if (!list.length) return add('Inbox empty. Messages other agents leave for this session show up here.', c.muted);
+  const index = Math.min(mail?.index || 0, list.length - 1);
+  if (mail?.open) {
+    const e = list[index];
+    add('From ' + e.from + '   ·   ' + e.time + (e.id ? '   ·   ' + e.id : '') + (e.unread ? '   ·   unread' : '   ·   read'), c.muted);
+    add('');
+    // A body that starts with the subject shows it once, as the heading.
+    const body = e.body[0]?.startsWith(e.subject) ? e.body : [e.subject, ...(e.body.length ? [''] : []), ...e.body];
+    add(body[0], c.white, true);
+    for (const l of body.slice(1)) add(l || ' ');
+    if (!e.body.length) { add(''); add('That line is the whole message.', c.muted); }
+    add('');
+    add('Esc  back to the inbox', c.accent);
+    return;
+  }
+  const unread = list.filter(e => e.unread).length;
+  add('Inbox   ·   ' + (unread ? unread + ' unread' : 'all read') + '   ·   ' + list.length + ' message' + (list.length === 1 ? '' : 's'), c.muted);
+  add('');
+  list.forEach((e, i) => {
+    const focus = i === index;
+    const who = e.from.split('@')[0];
+    add((focus ? '▸ ' : '') + (e.unread ? '● ' : '○ ') + who + '  ·  ' + e.subject + (e.time ? '   ' + e.time : ''),
+      focus ? c.accent : e.unread ? c.white : c.muted, focus || e.unread, { mail: i });
+  });
+  add('');
+  add('↑↓ choose   Enter open   (reading here doesn’t mark it read)', c.muted);
+}
 
 export function sessionPages(body) {
   const raw = body.replace(/\r\n?/g, '\n').split('\n');

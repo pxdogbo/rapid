@@ -1,7 +1,7 @@
 // The same data and filters drive snapshots and the Ink application. Only
 // the interactive app subscribes to changes or starts a refresh timer.
 import { rooms, act } from '../collab-live/invite.mjs';
-import { pages, sessionPages } from './session-view.mjs';
+import { inboxEntries, pages, sessionPages } from './session-view.mjs';
 import { themes, activeTheme } from './themes.mjs';
 import { readTheme, saveTheme, moveSession, openDocument, cleanup, scanDisk, scanWorktrees, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { groupCards, moveCard, filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
@@ -137,6 +137,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     request = undefined;
     state.expanded = false;
     state.document = null;
+    state.mail = null;
   }
 
   async function fetchDocument(row) {
@@ -479,9 +480,31 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     }
     if (state.expanded && !state.help) {
       if (key === 'r') { void fetchDocument(current); return publish(); }
+      // The Inbox page is a list: ↑↓ choose a message, Enter opens it, Esc goes back.
+      if (state.page === 2 && state.document?.content) {
+        const count = inboxEntries(state.document.content).length;
+        const mail = state.mail ||= { index: 0, open: false };
+        if (mail.open && ['escape', 'leftArrow', 'h', 'return'].includes(key)) {
+          state.mail = { ...mail, open: false };
+          state.scroll = Math.max(0, mail.index * 2 - 6);
+          return publish();
+        }
+        const move = key === 'downArrow' || key === 'j' ? 1 : key === 'upArrow' || key === 'k' ? -1 : 0;
+        if (!mail.open && count && move) {
+          state.mail = { index: Math.min(count - 1, Math.max(0, mail.index + move)), open: false };
+          state.scroll = Math.max(0, state.mail.index * 2 - 6);
+          return publish();
+        }
+        if (!mail.open && count && (key === 'return' || key === 'l')) {
+          state.mail = { ...mail, open: true };
+          state.scroll = 0;
+          return publish();
+        }
+      }
       if (key === 'tab' || key === 'rightArrow' || /^[1-6]$/.test(key) || key === 'i') {
         state.page = key === 'i' ? 2 : /^[1-6]$/.test(key) ? Number(key) - 1 : (state.page + 1) % pages.length;
         state.scroll = 0;
+        state.mail = null;
         return publish();
       }
     }
@@ -647,6 +670,12 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
       if (state.kanban) return press(action.delta < 0 ? 'upArrow' : 'downArrow');
       state.index = Math.max(0,state.index + action.delta);
       return publish(false);
+    }
+    if (action.mail !== undefined) {
+      if (!state.expanded || state.page !== 2) return;
+      state.mail = { index: action.mail, open: true };
+      state.scroll = 0;
+      return publish();
     }
     if (action.entry !== undefined) {
       if (state.sidebar || state.expanded) return;

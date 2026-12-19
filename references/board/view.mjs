@@ -2,7 +2,7 @@ import { createContext, useContext, createElement as h, memo, useEffect, useRef 
 import { Box, Text, useAnimation } from 'ink';
 import stringWidth from 'string-width';
 import wrap from 'wrap-ansi';
-import { overview, pages, sectionLines } from './session-view.mjs';
+import { mailLines, overview, pages, sectionLines } from './session-view.mjs';
 import { queue, sorts, states, views } from './model.mjs';
 import { age, clean, displayStatus, machineStatus, plain } from './format.mjs';
 import { mobileTabs } from './mobile.mjs';
@@ -321,9 +321,9 @@ export function documentLines(data, width, limit = Infinity) {
   const { current: row, state, peers } = data;
   const { c, statusColors, priorityColors } = styles.get(activeTheme(state));
   const lines = [];
-  const add = (value, color = c.ink, bold = false) => {
+  const add = (value, color = c.ink, bold = false, target) => {
     const parts = wrap(clean(value), Math.max(1, width - 4), { hard: true }).split('\n');
-    for (const part of parts) lines.push({ value: part, color, bold });
+    for (const part of parts) lines.push({ value: part, color, bold, target });
   };
   if (state.disk) {
     const { machine, project, result, pending } = state.disk;
@@ -398,10 +398,12 @@ export function documentLines(data, width, limit = Infinity) {
     } else {
       const page = state.page || 0;
       const cached = wrappedPages.get(content);
-      if (cached?.width === width && cached.page === page && cached.row === row && cached.c === c) return cached.lines;
+      const mail = JSON.stringify(state.mail || null);
+      if (cached?.width === width && cached.page === page && cached.row === row && cached.c === c && cached.mail === mail) return cached.lines;
       if (page === 0) overview(content, row, add, c);
+      else if (page === 2) mailLines(content, state.mail, add, c);
       else sectionLines(content, page, add, c);
-      wrappedPages.set(content, {width, page, row, lines, c});
+      wrappedPages.set(content, {width, page, row, lines, c, mail});
       return lines;
     }
   }
@@ -449,11 +451,12 @@ function SessionHeader({ data, width }) {
       line({}, fluid(label((page+1) + '/6  ' + pages[page], c.accent, true)), muted('Tab next')));
 }
 
-function Document({ lines, scroll, width, height }) {
+function Document({ lines, scroll, width, height, targets }) {
   const { c, label } = useContext(Theme);
   const start = Math.min(scroll, Math.max(0, lines.length - height));
   return block({ width, height, flexShrink: 0, backgroundColor: c.rail, paddingX: 2 },
-    lines.slice(start, start + height).map(({ value, color, bold }, key) => line({ key }, label(value, color, bold))));
+    lines.slice(start, start + height).map(({ value, color, bold, target }, key) =>
+      line({ key, ref: target ? hit(targets, target) : undefined }, label(value, color, bold))));
 }
 
 function Collab({ data, width, height }) {
@@ -697,7 +700,7 @@ export function Dashboard({ data, columns, rows, targets, sizes = layout(data, c
     state.disk ? (state.disk.result || state.disk.pending ?
     h(Document, { lines, scroll: state.scroll, width, height }) : h(Storage, { data, width, height })) :
     state.palette ? h(Palette, { data, width, height }) :
-    state.help || state.expanded ? h(Document, { lines, scroll: state.scroll, width, height }) :
+    state.help || state.expanded ? h(Document, { lines, scroll: state.scroll, width, height, targets }) :
     state.kanban && !drawer ? h(Kanban, {data,width,height,style,target:id => hit(targets,{entry:id})}) :
     state.race && !drawer ? h(Race, { data, width, height, style, rowTarget:id => hit(targets,{entry:id}) }) :
     h(Box, { width, height, flexShrink: 0 },
