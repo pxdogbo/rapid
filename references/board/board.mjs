@@ -12,13 +12,14 @@ import { createWorkspace } from './workspace.mjs';
 import { age, clean, displayStatus, machineStatus } from './format.mjs';
 
 const help = `rapid                         This project in Dash
-rapid dash [--global] --open [--rex]
-rapid dash [--global] [--all | --stopped | --history | --archive] [--local | --host NAME ...] [--once | --json]
+rapid dash all                This project's Dash shows every project instead
+rapid dash [all] --open [--rex]
+rapid dash [all] [--all | --stopped | --history | --archive] [--local | --host NAME ...] [--once | --json]
 
   Inside a project, Dash opens on that project (its sessions on every machine,
   and sessions in other projects that work with them). Press g for every
-  project. Press : for actions or ? for keys.
-  --global      Start with every project
+  project (rapid dash all starts there). Press : for actions or ? for keys.
+  all           Start with every project (also --global)
   --open        Open beside the chat in Rex, or in a terminal outside Rex
   --rex         Require a Rex split with --open, even if the chat lost its pane ID
   --here        Start with the current Git project (the default inside one)
@@ -37,6 +38,8 @@ Interactive Dash uses Node 22+ and installs its locked UI packages on first use.
 Snapshots need only Node 18+.`;
 
 function options(args) {
+  // `rapid dash all` (the word, any case; also global, everywhere) = every project.
+  args = args.map(a => /^(all|global|everywhere|everything)$/i.test(a) ? '--global' : a);
   if (args[0] === '--scope' && args.length === 2) return { hosts: [], scope: parseScope(args[1]) };
   if (args.includes('--open')) {
     const global = ['--global','--everywhere','--all-projects'];

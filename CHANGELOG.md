@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.87.1 — 2026-12-19
+
+- **`rapid dash all`** (the plain word, any case) starts Dash on every project; `--global` still works. `--all` keeps its old meaning (include finished sessions).
+
 ## 1.87.0 — 2026-12-19
 
 - **Dash opens on your project.** “Rapid dash” in a chat and `rapid dash` in a terminal now start on the project you're in (it used to be every project unless `--here`). **g** still switches to every project; “Rapid dash all” / “global dash” or `rapid dash --global` start there. Outside Git it is every project, and `--once`/`--json` snapshots stay global unless `--here`.
