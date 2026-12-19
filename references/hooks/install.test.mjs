@@ -23,8 +23,14 @@ test('installs into every harness, keeps foreign hooks, is idempotent, and remov
   const old = { type: 'command', command: 'node ~/.claude/skills/rapid/references/hooks/mark-pushed.mjs' };
   writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [foreign] }], PostToolUse: [{ matcher: 'Bash', hooks: [old] }], Stop: [{ hooks: [{ type: 'prompt', prompt: "You are rapid's refusal check. old" }] }] } }));
 
+  writeFileSync(join(home, '.zshrc'), 'export A=1\nalias rapid=/x/rapid\nalias Rapid=rapid RAPID=rapid\nalias rapid-kill=\'rapid kill\'\n');
+  writeFileSync(join(home, '.bashrc'), 'export B=1\n');
   assert.equal(run(home, '--check').code, 1);
   run(home);
+  const zsh = readFileSync(join(home, '.zshrc'), 'utf8');
+  assert.equal((zsh.match(/Rabbit=rapid/g) || []).length, 1, 'spoken spellings added once');
+  assert.match(zsh, /alias rapid=\/x\/rapid\nalias Rapid=rapid RAPID=rapid rabbit=rapid Rabbit=rapid RABBIT=rapid/);
+  assert.equal(readFileSync(join(home, '.bashrc'), 'utf8'), 'export B=1\n', 'no alias added where rapid has none');
   const claude = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf8'));
   assert.equal(claude.theme, 'dark');
   const cmds = JSON.stringify(claude.hooks);

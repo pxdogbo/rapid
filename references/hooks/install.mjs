@@ -330,6 +330,33 @@ export function stale() {
   } catch { return true; }
 }
 
+// ── Spoken spellings of the `rapid` shell command ─────────────────────────
+// Dictation writes "Rapid" or "Rabbit". Where the user already said yes to the
+// `rapid` shell alias (setup asks first), keep one line of extra names right
+// after it, so every install and update gets them. Never adds the first alias.
+const SPOKEN = ['Rapid', 'RAPID', 'rabbit', 'Rabbit', 'RABBIT'];
+export const SPOKEN_LINE = `alias ${SPOKEN.map((n) => `${n}=rapid`).join(' ')}  # rapid: how dictation spells it`;
+const SPOKEN_OLD = new RegExp(`^alias (?:${SPOKEN.join('|')})=rapid\\b.*$`);
+
+function syncSpoken(mode, lines) {
+  for (const name of ['.zshrc', '.bashrc', '.bash_profile']) {
+    let rc = join(HOME, name);
+    if (!existsSync(rc)) continue;
+    try { rc = realpathSync(rc); } catch {}
+    const text = readFileSync(rc, 'utf8');
+    const anchor = text.match(/^alias rapid=.*$/m)?.[0];
+    if (!anchor) continue;
+    const kept = text.split('\n').filter((l) => !SPOKEN_OLD.test(l));
+    kept.splice(kept.indexOf(anchor) + 1, 0, SPOKEN_LINE);
+    const next = kept.join('\n');
+    if (next === text || mode === 'remove') continue;
+    if (mode === 'check') { lines.push(`Shell: spoken spellings of rapid missing (${tilde(join(HOME, name))})`); continue; }
+    backup(rc);
+    writeAtomic(rc, next);
+    lines.push(`Shell: ${SPOKEN.join(', ')} now also run rapid (${tilde(join(HOME, name))}; open a new terminal to use them)`);
+  }
+}
+
 export function run({ mode = 'install', only = null } = {}) {
   const keys = Object.keys(HARNESSES).filter((k) => (!only || only.includes(k)) && HARNESSES[k].found());
   const lines = [];
@@ -351,6 +378,7 @@ export function run({ mode = 'install', only = null } = {}) {
     const trust = key === 'codex' && mode !== 'remove' ? ' (Codex asks you to trust changed hooks once: /hooks)' : '';
     lines.push(`${h.name}: rapid hooks ${verb} ${tilde(h.file)}${trust}`);
   }
+  if (!only) { try { syncSpoken(mode, lines); } catch {} }
   if (mode !== 'check') { try { mkdirSync(dirname(STAMP()), { recursive: true }); writeFileSync(STAMP(), JSON.stringify({ at: new Date().toISOString(), skill: SKILL_DIR, harnesses: keys }) + '\n'); } catch {} }
   if (!keys.length && mode !== 'ensure') lines.push('No agent harness found (looked for Claude Code, Codex and OpenCode).');
   return lines;

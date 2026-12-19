@@ -282,7 +282,9 @@ Steps:
      - zsh/bash: `alias rapid=<skill-dir>/references/collab-live/rapid`, then
        `alias Rapid=rapid RAPID=rapid rabbit=rapid Rabbit=rapid RABBIT=rapid`
        (dictation capitalizes the first word and often hears "rabbit"; the
-       command itself takes its words in any case), then
+       command itself takes its words in any case). `install.mjs` keeps this
+       line current on every install and update wherever an `alias rapid=`
+       line exists, so you may leave it to the installer. Then
        `alias rapid-start='rapid start'` and the same for `rapid-new`/`rapid-lead`
        (→ `rapid start`), `rapid-rider`, `rapid-open`, `rapid-resume`, `rapid-kill`;
        keep `alias rapid-collab=<skill-dir>/references/collab-live/collab-start`
