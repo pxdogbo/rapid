@@ -454,12 +454,20 @@ collab.
    → reply that spin-up needs a git repo and stop.
 3. **Mint the missing sessions.** This chat has a session → `rapid add-rider
    --lead <this-slug> --count <riders>` (section above) does steps 3 and 5 in one
-   go; add `--no-open` when this chat isn't in a collab window, and print its
-   launch line. No session here → run Step 2b (SKILL.md) for each, off
+   go. **This chat runs in Rex or tmux** (`$REX_BLOCK` or `$TMUX_PANE` is
+   set) → the riders open as panes **beside this chat, in its own tab**, even
+   when it isn't a `rapid start` collab; never a new tab or session. Only a
+   chat outside Rex and tmux gets `--no-open` and a printed launch line. No session here → run Step 2b (SKILL.md) for each, off
    `origin/main`. Do **not** bind this chat to any of the new ones.
 4. **Live-mode readiness.** If live mode isn't set up, append a one-liner to the
    printout: `(first run \`/rapid collab setup\` to enable real-time mode)`.
-5. **Already mid-collab? Add to it — don't make the user fiddle with tmux.**
+5. **A chat in Rex or tmux always gets its riders beside it** (step 3):
+   `collab-start --add --lead <this-slug>` finds this chat's own pane (from
+   the pane registry, else `$TMUX_PANE` / `$REX_BLOCK`) and splits its tab,
+   arranges only that tab, and the watcher later closes finished riders there.
+   The rest of this step is for a `rapid start` collab and chats outside Rex
+   and tmux.
+   **Already mid-collab? Add to it — don't make the user fiddle with tmux.**
    The collab tmux is named **per repo** — `rapid-collab-<repo>` (repo =
    `basename` of `git rev-parse --show-toplevel` for the current repo). Check
    `tmux has-session -t rapid-collab-<repo>`:

@@ -173,7 +173,7 @@ bind_when_ready() { # <pane> <slug> <agent>
 # riders.mjs puts it beside the others once the screen is wide.
 new_pane() { # <session> <dir>
   local lead w pane=""
-  lead="$(lead_pane "$1")"
+  lead="${LEADPANE:-$(lead_pane "$1")}"
   w="$(tmux list-clients -t "$1" -F '#{client_activity} #{client_width}' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)"
   if [ "${w:-999}" -ge 100 ]; then
     tmux select-layout -t "$lead" even-horizontal >/dev/null 2>&1 || true
@@ -668,11 +668,31 @@ else
   SESS="$(sess_for "$REPO")"
 fi
 
+# A driver that is an ordinary chat (a Rex tab or tmux pane that ran /rapid,
+# not a `rapid start` collab): its riders open as panes beside it, in the same
+# tab, not in a separate collab session. LEADPANE is that chat's pane.
+LEADPANE=""
+if [ "$ADD" = "1" ] && [ -n "$LEAD" ] && [ -z "$NAME" ]; then
+  LP="$(node -e '
+const fs=require("fs"),os=require("os");
+try{const r=JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/collab-panes.json","utf8"))[process.argv[1]];
+  if(r&&r.pane&&(!r.host||r.host===os.hostname()))process.stdout.write(r.pane);}catch{}' "$LEAD")"
+  # This shell is the driver's own (it runs `add-rider`), so its pane works too.
+  for cand in "$LP" "${TMUX_PANE:-}" "$(case "${REX_BLOCK:-}" in block:*) printf %s "$REX_BLOCK";; esac)"; do
+    [ -n "$cand" ] || continue
+    LS="$(tmux display-message -p -t "$cand" '#{session_name}' 2>/dev/null || true)"
+    [ -n "$LS" ] || continue
+    if [ "$LS" != "$SESS" ]; then SESS="$LS"; LEADPANE="$cand"; fi
+    break
+  done
+fi
+
 # Fill in the agent for every slug that didn't name one. The driver is the first
 # slug of a fresh start, or the first pane of the collab being added to.
 if [ "$ADD" = "1" ]; then
   DRIVER_AGENT=claude
-  ! tmux has-session -t "=$SESS" 2>/dev/null || DRIVER_AGENT="$(pane_agent "$(lead_pane "$SESS")")"
+  if [ -n "$LEADPANE" ]; then DRIVER_AGENT="$(pane_agent "$LEADPANE")"
+  elif tmux has-session -t "=$SESS" 2>/dev/null; then DRIVER_AGENT="$(pane_agent "$(lead_pane "$SESS")")"; fi
 else
   DRIVER_AGENT="${AGENTS[0]:-claude}"
   AGENTS[0]="$DRIVER_AGENT"
@@ -688,7 +708,9 @@ check_agents "${AGENTS[@]}"
 # panes already in the session.
 MAX="${RAPID_COLLAB_MAX:-8}"
 EXIST=0
-if [ "$ADD" = "1" ] && tmux has-session -t "$SESS" 2>/dev/null; then
+if [ -n "$LEADPANE" ]; then
+  EXIST=$(tmux list-panes -t "$LEADPANE" -F '#{pane_id}' 2>/dev/null | wc -l | tr -d ' ')
+elif [ "$ADD" = "1" ] && tmux has-session -t "$SESS" 2>/dev/null; then
   EXIST=$(tmux list-panes -s -t "$SESS" -F '#{window_index} #{@rapid_tab}' 2>/dev/null | awk 'NR==1{w=$1} $1==w||$2==1{n++} END{print n+0}')
 fi
 if [ "$(( EXIST + ${#SLUGS[@]} ))" -gt "$MAX" ]; then
@@ -725,14 +747,19 @@ if [ "$ADD" = "1" ]; then
   for i in "${!SLUGS[@]}"; do
     NEW+=("$(new_pane "$SESS" "${WTS[$i]}")")
   done
-  tile_panes "$SESS"
+  if [ -n "$LEADPANE" ]; then
+    node "$(dirname "$RELAY")/riders.mjs" tile --pane "$LEADPANE" || true
+  else
+    tile_panes "$SESS"
+  fi
   if [ -n "$LEAD" ]; then
     # Run from the lead's own pane (a `solo` chat adding its first riders): name
     # that pane the lead, write the roster, and keep the lead in the saved set.
     node "$RELAY" bind "$LEAD" >/dev/null 2>&1 \
       || echo "collab-start: couldn't bind this pane to '$LEAD' — run --add --lead from the lead's own tmux pane." >&2
     write_roster 1 "$SROOT" "$LEAD" "${SLUGS[@]}"
-    save_composition 1 "$SESS" "$NAME" "$LEAD:$DRIVER_AGENT" "${TOKENS[@]}"
+    # A driver in an ordinary tab isn't a collab `resume` can recreate.
+    [ -n "$LEADPANE" ] || save_composition 1 "$SESS" "$NAME" "$LEAD:$DRIVER_AGENT" "${TOKENS[@]}"
   else
     save_composition 1 "$SESS" "$NAME" "${TOKENS[@]}"
   fi
