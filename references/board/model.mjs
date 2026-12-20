@@ -55,8 +55,9 @@ function memberships(r) {
 export function visible(rows, state, machines = []) {
   const terms = state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const counts = views.map(() => 0);
-  // The masthead describes the workspace. Only the tab counts and list
-  // follow the current search, machine, project and note filters.
+  // The masthead describes the workspace: every project, or in one project
+  // that project and the projects working with it. Only the tab counts and
+  // list follow the current search, machine and note filters.
   const totals = { open: 0, working: 0, attention: 0, projects: 0 };
   // The project columns are workspace-wide, even when the session list
   // is showing one machine, a search, or an archive-only tab.
@@ -68,7 +69,7 @@ export function visible(rows, state, machines = []) {
   // is gone. Their documents remain available through History and Archived.
   for (const host of machines) {
     for (const name of host.inventory?.projects || []) {
-      if (trees(name)) projects.set(name,0);
+      if (trees(name) && !state.project) projects.set(name,0);
     }
   }
   // In one project, sessions of other projects that work with it show too: a
@@ -83,9 +84,12 @@ export function visible(rows, state, machines = []) {
       if (mine.some(m => (m.links || []).some(l => names(r, l)) || (r.links || []).some(l => names(m, l)))) linked.add(r.slug);
     }
   }
+  const inScope = r => !state.project || r.project === state.project || linked.has(r.slug);
   const list = [];
+  let allOpen = 0;
   for (const r of rows) {
-    if (!r.archived) {
+    if (!r.archived && r.open) allOpen++;
+    if (!r.archived && inScope(r)) {
       projects.set(r.project, (projects.get(r.project) || 0) + Number(r.open));
       if (r.open) totals.open++;
       if (r.working) totals.working++;
@@ -99,7 +103,7 @@ export function visible(rows, state, machines = []) {
       if (!terms.every(term => text.includes(term))) continue;
     }
     const inView = memberships(r);
-    const scoped = !state.project || state.project === r.project || linked.has(r.slug);
+    const scoped = inScope(r);
     if (scoped) inView.forEach((yes, i) => { if (yes) counts[i]++; });
     if (inView[state.view] && scoped) list.push(r);
   }
@@ -122,9 +126,10 @@ export function visible(rows, state, machines = []) {
   }
   const projectRows = folders.map(([project,count]) => ({label:project, project, count, trees:trees(project), packageTime:packageTimes.get(project)}));
   const nav = [...views.map((label, view) => ({ label, view, count: counts[view] })),
-    { label: 'All projects', project: '', count: totals.open, trees:projectRows.reduce((n,item) => n + item.trees,0) },
+    { label: 'All projects', project: '', count: allOpen,
+      trees: machines.reduce((n,host) => n + [...(host.inventory?.counts?.values?.() || [])].reduce((a,b) => a + b, 0), 0) },
     ...projectRows];
-  return { list, counts, totals, folders, nav, pending, stale, packageTimes };
+  return { list, counts, totals, folders, nav, pending, stale, packageTimes, scope: state.project || '' };
 }
 
 // Keep the flat list intact for CLI consumers. Only the interactive view
