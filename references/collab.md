@@ -800,8 +800,10 @@ Hands-on verification is lane work, and lane work belongs to the riders.
   flow to drive, what a pass looks like, and that the verdict comes back in
   the `references/test.md` report shape —
   `collab_send(<rider>, "[test] <instructions>")`. The lead QCs by reading the
-  rider's verdict + evidence (screenshot, log, URL it tested against), not by
-  running the flow itself.
+  rider's verdict + evidence (what it checked, in words: log lines, values
+  read from the page, the URL it tested against), not by running the flow
+  itself. **Never ask a rider for screenshots** unless the user asked to see
+  the change; the rider then sends them to the user, not into a saved folder.
 - **The user's `test` / `testdrive` lands on the lead, but the lead
   delegates it.** Receiving the bare word does NOT mean run
   `references/test.md` yourself — compose the instructions, send them to the
