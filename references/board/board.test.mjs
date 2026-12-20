@@ -245,18 +245,18 @@ test('project startup works before the first session and respects edits', () => 
   assert.equal(ui.snapshot().state.project, 'studio');
 });
 
-test('workspace header stays global when a project or search has no active work', () => {
+test('in one project the header counts that project, whatever the search or filter', () => {
   const other = { ...row, project: 'finished', slug: 'old', notes: [{status:'shipped', text:'Closed'}], unread:0 };
   const work = sessions([...machines, { name:'mini', rows:[other, { ...row, project:'past', archived:true }] }], new Set());
   const scoped = { ...state, project:'finished', view:3 };
   for (const filters of [{}, {query:'nothing here'}, {host:'mini'}, {filter:'working'}]) {
     const selection = { ...scoped, ...filters };
     const view = visible(work, selection);
-    assert.deepEqual(view.totals, {open:2, working:2, attention:2, projects:2});
+    assert.deepEqual(view.totals, {open:0, working:0, attention:0, projects:1});
     assert.equal(view.counts[0], 0);
     assert.ok(view.list.every(item => item.project === 'finished'));
     const output = screen(selection, machines, view, 80, 36).map(stripVTControlCharacters).join('\n');
-    assert.match(output, /2 open\s+2 in progress\s+2 need you/);
+    assert.match(output, /0 open\s+0 in progress\s+0 need you/);
     assert.match(output, /Filtered sessions/);
   }
 });
@@ -448,7 +448,10 @@ test('project totals are independent of session tabs, history and filters', () =
   for (let view = 0; view < 8; view++) {
     const data = visible(work,{...state,view,query:'no match',host:'desk',project:'other'},hosts);
     assert.deepEqual(data.list,[]);
+    // In one project the list holds All projects (global counts) and that project only.
     assert.deepEqual(data.nav.slice(8).map(p => [p.project,p.count,p.trees]),
+      [['',2,4],['other',0,0]]);
+    assert.deepEqual(visible(work,{...state,view,query:'no match',host:'desk'},hosts).nav.slice(8).map(p => [p.project,p.count,p.trees]),
       [['',2,4],['other',0,0],['shop',2,4]]);
   }
   assert.equal(visible(work,state,[{}]).pending,true);

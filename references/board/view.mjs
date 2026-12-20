@@ -102,7 +102,7 @@ function TabBar({tabs,width,targets}) {
     }));
 }
 
-function Masthead({ peers, totals, width, height, targets, paging, message, step }) {
+function Masthead({ peers, totals, scope, width, height, targets, paging, message, step }) {
   const { c, label, muted, colorful } = useContext(Theme);
   const machineWidth = peers.reduce((n, s) => n + stringWidth(s.name) + stringWidth(diskLabel(s, true)) + 4, 0);
   const roomy = width >= 100 && height >= 3 && machineWidth <= width - 78;
@@ -131,7 +131,7 @@ function Masthead({ peers, totals, width, height, targets, paging, message, step
     metric(totals.attention, totals.attention === 1 ? 'needs you' : 'need you', c.pink));
   const brand = line({}, label(' /rapid dash ', c.page, true, { backgroundColor: c.accent, italic: true }));
   return block({ height, justifyContent: 'center', backgroundColor: c.rail, flexShrink: 0, paddingX: width >= 45 ? 2 : 1 },
-    line({}, brand, fluid(showProjects && muted('   All projects · ' + totals.projects)),
+    line({}, brand, fluid(showProjects && muted(scope ? '   ' + scope + (totals.projects > 1 ? ' + ' + (totals.projects - 1) + ' linked' : '') : '   All projects · ' + totals.projects)),
       roomy && stats, roomy && label('    '), machines),
     !roomy && height > 1 && stats);
 }
@@ -709,7 +709,7 @@ export function Dashboard({ data, columns, rows, targets, sizes = layout(data, c
       !drawer && h(Browser, { data, width: width - left - right, height, filtered: bar, targets }),
       right > 0 && h(Document, { lines, scroll: 0, width: right, height }));
   return h(Theme.Provider, {value:style}, block({ width, height: rows, backgroundColor: c.page },
-    h(Masthead, { peers, totals: view.totals, width, height: header, targets, paging,
+    h(Masthead, { peers, totals: view.totals, scope: view.scope, width, height: header, targets, paging,
       step:Math.max(1,Math.floor((height-2)/(state.race ? 2 : 3))),
       message:tabs.length && (state.notice || state.confirmation) }),
     bar && line({ paddingX: 1, backgroundColor: c.selected },

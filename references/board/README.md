@@ -173,7 +173,10 @@ The launcher never types into an existing chat or terminal.
 
 ## Views
 
-The header always counts sessions across all projects and configured machines.
+In one project, the header and the Projects list show only that project (and
+projects whose sessions work with it); **All projects** stays at the top of the
+list with its own count. In the all-projects view the header counts every
+project on every configured machine.
 Selecting a project, searching or filtering changes the tab counts and
 session list. Press **g** from a project to see all open sessions.
 

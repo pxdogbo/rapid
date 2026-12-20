@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.87.3 — 2026-12-19
+
+- **A project's Dash is only that project.** The header shows the project's name and its own open / in progress / need you counts, and the Projects list shows only that project and any linked ones, with **All projects** (and its count) at the top to switch. **g** or `rapid all` for every project.
+
 ## 1.87.2 — 2026-12-19
 
 - **`rapid all`** opens Dash on every project (`-all`, `--all` and any case work too), and `rapid help` lists it; the old “browse all projects” line for `rapid dash` now says it opens on this project.
