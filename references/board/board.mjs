@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Run from anywhere. No git, multiplexer, agent or page service needed.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { currentProject, listenForScope, parseScope } from './scope.mjs';
-import { readConfig } from '../sessions.mjs';
+import { rapidHome, readConfig, sessionsDir } from '../sessions.mjs';
 import { sources } from './sources.mjs';
 import { states, views } from './model.mjs';
 import { createWorkspace } from './workspace.mjs';
 import { age, clean, displayStatus, machineStatus } from './format.mjs';
 
 const help = `rapid                         This project in Dash
-rapid dash all                This project's Dash shows every project instead
+rapid dash all                Every project
+rapid dash PROJECT            That project, from anywhere (rapid dash dice, rapid dash maistro)
 rapid dash [all] --open [--rex]
 rapid dash [all] [--all | --stopped | --history | --archive] [--local | --host NAME ...] [--once | --json]
 
@@ -38,12 +39,61 @@ Interactive Dash uses Node 22+ and installs its locked UI packages on first use.
 Snapshots need only Node 18+.`;
 
 function options(args) {
-  // `rapid dash all` (the word, any case; also global, everywhere) = every project.
+  if (args[0] === '--scope') return parse(args);
+  // `rapid dash all` (the word, any case; also global, everywhere) = every project;
+  // `rapid dash <project>` = that project's Dash from anywhere.
   args = args.map(a => /^(all|global|everywhere|everything)$/i.test(a) ? '--global' : a);
+  const named = args.filter(a => !a.startsWith('-') && args[args.indexOf(a) - 1] !== '--host');
+  if (named.length > 1) throw new Error('Name one project: rapid dash <project>');
+  let project;
+  if (named.length) {
+    project = findProject(named[0]);
+    args = args.filter(a => a !== named[0]);
+  }
+  const opts = parse(args);
+  if (opts && project) { opts.project = project; delete opts.global; }
+  return opts;
+}
+
+// A project by the name the user says: case, spaces and dashes don't matter
+// ("dice" → DiceAI, "character studio" → character-studio). Exact, then start,
+// then anywhere in the name; more than one match lists them.
+function findProject(said) {
+  const key = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const names = projectNames();
+  const want = key(said);
+  for (const test of [n => key(n) === want, n => key(n).startsWith(want), n => key(n).includes(want)]) {
+    const hits = names.filter(test);
+    if (hits.length === 1) return hits[0];
+    if (hits.length > 1) throw new Error('"' + said + '" could be ' + hits.join(', ') + '. Say one of those.');
+  }
+  throw new Error('No project called "' + said + '". Projects: ' + names.join(', '));
+}
+
+// Every project rapid knows on this machine: the repos of session documents
+// (open and archived) and the personal project rules files.
+function projectNames() {
+  const names = new Set();
+  const dir = sessionsDir();
+  for (const d of [dir, join(dir, 'archive')]) {
+    let files = [];
+    try { files = readdirSync(d).filter(f => f.endsWith('.md')); } catch {}
+    for (const f of files) {
+      try {
+        const repo = readFileSync(join(d, f), 'utf8').match(/^\*\*Repo:\*\*\s*(\/\S+|~\/\S+)/m)?.[1];
+        if (repo) names.add(basename(repo.replace(/[),;.]+$/, '').replace(/\/+$/, '')));
+      } catch {}
+    }
+  }
+  try { readdirSync(join(rapidHome(), 'projects')).filter(f => f.endsWith('.md')).forEach(f => names.add(f.slice(0, -3))); } catch {}
+  return [...names].filter(Boolean).sort((a, b) => a.localeCompare(b));
+}
+
+function parse(args) {
   if (args[0] === '--scope' && args.length === 2) return { hosts: [], scope: parseScope(args[1]) };
   if (args.includes('--open')) {
     const global = ['--global','--everywhere','--all-projects'];
-    if (args.some(arg => !['--open','--rex','--here',...global].includes(arg))) throw new Error('Use rapid dash [--global] --open [--rex].');
+    if (args.some(arg => !['--open','--rex','--here',...global].includes(arg))) throw new Error('Use rapid dash [all | <project>] --open [--rex].');
     return { hosts: [], open: true, here: args.includes('--here'), rex: args.includes('--rex'), global: args.some(a => global.includes(a)) };
   }
   const opts = { hosts: [] };
@@ -100,7 +150,7 @@ async function main() {
   const interactive = !opts.once && !opts.json && process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== 'dumb';
   // Inside a project, Dash opens on it; --global (or g in Dash) shows every project.
   // A snapshot (--once, --json) stays global unless --here asks for the project.
-  const home = opts.here || opts.open || interactive ? currentProject() : '';
+  const home = opts.project || (opts.here || opts.open || interactive ? currentProject() : '');
   const scope = opts.scope || { home, focus: !!home && !opts.global };
   const project = scope.focus ? scope.home : '';
   const config = readConfig();

@@ -6,7 +6,9 @@ Git project's sessions on every machine, its worktrees included. Sessions in
 other projects that work with it (a collab room, a driver, an inbox message
 or a hand-off that names one of its sessions) show too, under their own
 project. **g** switches to every project and back. **“Rapid dash all”** in a
-chat or **`rapid all`** (or `rapid dash all`) in a terminal starts with every project. Outside Git the
+chat or **`rapid dash all`** in a terminal starts with every project, and
+**`rapid dash <project>`** (“Rapid dash maistro” in a chat) opens that
+project's Dash from anywhere; case, spaces and dashes in the name don't matter. Outside Git the
 default is every project.
 
 Say **“Rapid dash”** in chat or type **`/rapid dash`**. Rapid opens a
