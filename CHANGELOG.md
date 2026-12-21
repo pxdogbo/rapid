@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.88.2 — 2026-12-21
+
+- **`rapid start <project>`** starts that project from any folder (`rapid start maistro`, `rapid start character studio`, `rapid start codex dice`), with the same name matching as `rapid dash <project>`. Outside a project, an unknown name lists the projects; inside one, words that aren't a project still go to the agent as before.
+
 ## 1.88.1 — 2026-12-21
 
 - **Riders run the same agent as the chat that asked**, in Rex too. A Codex or OpenCode driver in a Rex tab used to get Claude Code riders, because Rex can't say what runs in a pane and the fallback was Claude. The launcher now asks the process tree which agent ran it (and, when a sandbox hides processes, the variables Codex, OpenCode and Claude Code set). Naming an agent (`rider 2 codex`) or the `riderAgent` setting still wins. Checked from inside Claude Code, Codex and OpenCode.

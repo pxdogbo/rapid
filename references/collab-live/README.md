@@ -159,6 +159,7 @@ still work.
 ```sh
 cd <your repo> && rapid start           # one Claude lead, inside the rapid tmux
 rapid start codex                       # the lead runs Codex instead (or: opencode)
+rapid start maistro                     # from anywhere: that project's folder (rapid start codex dice)
 rapid start --continue                  # arguments go to the agent
 rapid rider                             # from any folder of the project: ask its open driver for a rider
                                         # (a `rapid start` lead, or any chat that ran /rapid; types `rider 1` into it)
