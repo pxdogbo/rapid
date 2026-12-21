@@ -96,6 +96,38 @@ pane_agent() {
   case "$cmd" in codex*) printf codex ;; opencode*) printf opencode ;; *) printf claude ;; esac
 }
 
+# Which agent ran this command: the nearest Claude Code, Codex or OpenCode above
+# this process (a chat runs `rapid add-rider` from its own shell). Empty when a
+# person ran it from a plain terminal. Rex can't say what runs in a pane, so this
+# is what makes a Codex driver in Rex get Codex riders.
+caller_agent() {
+  # Match the program each ancestor runs (its executable, or for a script run by
+  # node/bun its script), never the rest of a command line, which can mention
+  # any agent's name.
+  local pid=$$ exe first i=0
+  while [ "$pid" -gt 1 ] && [ $i -lt 30 ]; do
+    exe="$(ps -o comm= -p "$pid" 2>/dev/null || true)"
+    case "${exe##*/}" in node|bun|deno) first="$(ps -o args= -p "$pid" 2>/dev/null | awk '{print $2}')"; exe="${first:-$exe}" ;; esac
+    case "$exe" in
+      */claude/versions/*) printf claude; return 0 ;;
+    esac
+    case "${exe##*/}" in
+      codex|codex-*) printf codex; return 0 ;;
+      opencode|opencode-*) printf opencode; return 0 ;;
+      claude) printf claude; return 0 ;;
+    esac
+    pid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')"; [ -n "$pid" ] || break
+    i=$((i+1))
+  done
+  # A sandbox can hide the other processes (Codex's does); then the variables each
+  # agent sets for its commands. Codex first: only it hides processes, and an agent
+  # started from another agent's shell inherits that one's variables too.
+  if [ -n "${CODEX_THREAD_ID:-}${CODEX_SESSION_ID:-}" ]; then printf codex; return 0; fi
+  if [ -n "${OPENCODE:-}${OPENCODE_SESSION_ID:-}" ]; then printf opencode; return 0; fi
+  if [ -n "${CLAUDECODE:-}" ]; then printf claude; return 0; fi
+  return 1
+}
+
 # Codex CLI: $RAPID_CODEX, else `codex` on PATH, else the copy the desktop apps bundle.
 codex_bin() {
   local c
@@ -691,7 +723,10 @@ fi
 # slug of a fresh start, or the first pane of the collab being added to.
 if [ "$ADD" = "1" ]; then
   DRIVER_AGENT=claude
-  if [ -n "$LEADPANE" ]; then DRIVER_AGENT="$(pane_agent "$LEADPANE")"
+  # The chat asking for riders is the driver: its own agent first (a person at a
+  # plain terminal has none), then what its pane shows.
+  if CALLER="$(caller_agent)"; then DRIVER_AGENT="$CALLER"
+  elif [ -n "$LEADPANE" ]; then DRIVER_AGENT="$(pane_agent "$LEADPANE")"
   elif tmux has-session -t "=$SESS" 2>/dev/null; then DRIVER_AGENT="$(pane_agent "$(lead_pane "$SESS")")"; fi
 else
   DRIVER_AGENT="${AGENTS[0]:-claude}"
