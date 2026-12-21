@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.88.1 — 2026-12-21
+
+- **Riders run the same agent as the chat that asked**, in Rex too. A Codex or OpenCode driver in a Rex tab used to get Claude Code riders, because Rex can't say what runs in a pane and the fallback was Claude. The launcher now asks the process tree which agent ran it (and, when a sandbox hides processes, the variables Codex, OpenCode and Claude Code set). Naming an agent (`rider 2 codex`) or the `riderAgent` setting still wins. Checked from inside Claude Code, Codex and OpenCode.
+- Dash's project names come from one shared finder (`references/projects.mjs`).
+
 ## 1.88.0 — 2026-12-20
 
 - **`rapid dash <project>`** opens that project's Dash from anywhere (“Rapid dash maistro” in a chat). Case, spaces and dashes in the name don't matter, a start of the name is enough when only one project matches, and a wrong name lists the projects. `rapid dash all` is every project. The bare `rapid all` from 1.87.2 is gone.

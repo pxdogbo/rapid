@@ -373,7 +373,11 @@ A rider runs Claude Code, Codex CLI or OpenCode. In order:
    codex`) → put it on the slug: `<slug>:claude`, `<slug>:codex`, `<slug>:opencode`.
 2. **Their setting** — `riderAgent` in `~/.rapid/config.json`, set with
    `rapid rider-agent <agent>`.
-3. **The same agent as the driver.** A Codex driver gets Codex riders.
+3. **The same agent as the driver** (the default): ask Claude Code for a rider
+   and you get Claude Code, ask Codex and you get Codex, ask OpenCode and you
+   get OpenCode. The launcher reads which agent is asking from the chat that ran
+   it (its process, or the variables the agent sets when a sandbox hides
+   processes), so it works in Rex too, where a pane can't say what runs in it.
 
 The launcher does 2 and 3 itself, so **pass a bare slug unless the user named an
 agent**; never pick one for them, and never write `:claude` just because the
