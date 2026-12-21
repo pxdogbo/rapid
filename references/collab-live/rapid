@@ -2,7 +2,7 @@
 # rapid — browse sessions and manage agents from the shell.
 #
 #   rapid                             open Dash for this project (g switches to every project)
-#   rapid start [agent] [agent args]   one lead in tmux at this repo (also: new, lead, driver)
+#   rapid start [agent] [project]      one lead in tmux at this repo, or that project from anywhere (also: new, lead, driver)
 #   rapid rider [N] [agent]            ask this repo's open driver for N riders (default 1)
 #   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
 #   rapid add-rider --lead <slug> [--agent <a>] [--count N] [--on mini|macbook]
@@ -62,7 +62,32 @@ case "$VERB" in
   dash|board|tui)
     exec node "$HERE/../board/board.mjs" "$@" ;;
   start|new|lead|driver)
-    exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} solo "$@" ;;
+    # `rapid start maistro` (or `rapid start codex maistro`): a project's name
+    # starts it in that project's folder, from anywhere. Case, spaces and dashes
+    # don't matter; a start of the name is enough when only one project matches.
+    ARGS=("$@"); i=0
+    case "$(printf %s "${ARGS[0]:-}" | tr "[:upper:]" "[:lower:]")" in
+      claude|codex|opencode) ARGS[0]="$(printf %s "${ARGS[0]}" | tr "[:upper:]" "[:lower:]")"; i=1 ;;
+    esac
+    # The words after the agent, up to the first option, may be a project's name
+    # ("character studio" is two words); the whole run is tried, then the first.
+    WORDS=(); j=$i
+    while [ $j -lt ${#ARGS[@]} ] && [ "${ARGS[$j]#-}" = "${ARGS[$j]}" ]; do WORDS+=("${ARGS[$j]}"); j=$((j+1)); done
+    if [ ${#WORDS[@]} -gt 0 ]; then
+      if DIR="$(node "$HERE/../projects.mjs" find "${WORDS[*]}" 2>&1)"; then USED=${#WORDS[@]}
+      elif [ ${#WORDS[@]} -gt 1 ] && DIR="$(node "$HERE/../projects.mjs" find "${WORDS[0]}" 2>&1)"; then USED=1
+      else USED=0; fi
+      if [ "$USED" -gt 0 ]; then
+        cd "$DIR" || exit 2
+        echo "rapid: starting in $DIR"
+        ARGS=("${ARGS[@]:0:$i}" "${ARGS[@]:$((i+USED))}")
+      elif ! git rev-parse --git-dir >/dev/null 2>&1; then
+        # Inside a project an unknown word goes to the agent as before; outside
+        # one there is nothing to start, so say which projects there are.
+        echo "rapid start: $DIR" >&2; exit 2
+      fi
+    fi
+    exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} solo ${ARGS[@]+"${ARGS[@]}"} ;;
   open|resume|kill)
     exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} "$VERB" ;;
   rider|riders|writer|writers) # voice typing hears "rider" as "writer"
