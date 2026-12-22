@@ -9,6 +9,7 @@
 //   mux.mjs <tmux arguments…>     run one, in whichever of the two owns the target
 //   mux.mjs which [session]       tmux | rex: where this collab is, or would open
 //   mux.mjs show <session>        bring a Rex collab to the front in the Rex app
+//   mux.mjs goto <block>          bring one Rex pane to the front
 //
 // WHERE A NEW COLLAB OPENS: in Rex when started from a Rex pane, else in tmux.
 // RAPID_MUX=tmux|rex, or "collabMux" in ~/.rapid/config.json, overrides that.
@@ -369,11 +370,35 @@ function show(name) {
   if (apps.length === 1) console.log("(To have it come to the front by itself, turn on Remote Control in Rex's settings.)");
 }
 
+// Bring one Rex pane to the front: its session (when the app lets us), then its
+// tab and the pane itself. Says where it is when the app can't be moved.
+function goto(pane) {
+  const b = rexJson(['block', 'inspect', pane, '-s', pane]);
+  const here = myPane();
+  const mine = isRexPane(here) ? rexJson(['block', 'inspect', here, '-s', here]).session_id : null;
+  let shown = mine === b.session_id;
+  if (!shown) {
+    let apps = [];
+    try { apps = rexJson(['client', 'ls']).clients.filter((c) => c.info?.kind === 'app'); } catch {}
+    for (const c of apps.length === 1 ? apps : []) {
+      try { rex(['-C', c.client_id, 'do', 'session.select', `session_id=${b.session_id}`]); shown = true; } catch {}
+    }
+  }
+  try { rex(['focus', b.block.window_id, '-s', pane]); } catch {}
+  try { rex(['focus', pane, '-s', pane]); } catch {}
+  if (!shown) {
+    const s = rexSessions().find((x) => x.session_id === b.session_id);
+    console.log(`It's in the Rex session "${s?.label || b.session_id}"${b.block.label ? `, the pane "${b.block.label}"` : ''}: pick it in the Rex sidebar.`);
+    console.log("(To have it come to the front by itself, turn on Remote Control in Rex's settings.)");
+  }
+}
+
 const real = (p) => { try { return realpathSync(p); } catch { return p; } };
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const argv = process.argv.slice(2);
   if (argv[0] === 'which') { console.log(which(argv[1])); process.exit(0); }
   if (argv[0] === 'show') { show(argv[1]); process.exit(0); }
+  if (argv[0] === 'goto') { goto(argv[1]); process.exit(0); }
   if ((rexBin() ? owner(argv) : 'tmux') === 'tmux') {
     if (!tmuxInstalled()) { console.error('tmux not found (brew install tmux).'); process.exit(127); }
     const r = spawnSync('tmux', argv, { stdio: 'inherit' });

@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# rapid-driver — start Claude as a collab driver: one Claude inside the collab
-# tmux, at the current repo. Ask that chat for riders (`rider 2`) and they open
-# as panes beside it. Arguments go to claude (`rapid-driver --continue`);
-# `-n <name>` first for a second collab in the same repo.
-# Same as `collab-start solo`.
+# rapid-driver — the same as `rapid driver`: back to this project's open
+# driver, or a new one. Arguments go along (`rapid-driver codex`,
+# `rapid-driver -n <name>` for a second collab in the same repo).
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="$0"; [ -L "$SCRIPT" ] && SCRIPT="$(realpath "$SCRIPT")"
+HERE="$(cd "$(dirname "$SCRIPT")" && pwd)"
 if [ "${1:-}" = "-n" ] || [ "${1:-}" = "--name" ]; then
   [ "$#" -ge 2 ] || { echo "rapid-driver: -n needs a name." >&2; exit 2; }
   n="$2"; shift 2
-  exec "$HERE/collab-start" -n "$n" solo "$@"
+  exec "$HERE/rapid" -n "$n" driver "$@"
 fi
-exec "$HERE/collab-start" solo "$@"
+exec "$HERE/rapid" driver "$@"

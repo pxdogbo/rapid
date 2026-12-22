@@ -132,8 +132,7 @@ in each. **The first slug is the driver/lead** (pane 0):
 ```sh
 ~/.claude/skills/rapid/references/collab-live/collab-start <driver> <riderB> [riderC ...]
 # tip: alias rapid-collab=~/.claude/skills/rapid/references/collab-live/collab-start
-#      alias rapid-driver=~/.claude/skills/rapid/references/collab-live/rapid-driver
-#      (rapid-start and rapid-new: same alias, same command)
+#      (rapid-start, rapid-new, rapid-driver: links beside `rapid`, made when it first runs)
 ```
 
 It resolves each slug's worktree from its session doc, **pre-writes the
@@ -152,13 +151,23 @@ must already be a rapid session with a worktree.)
 ### Start in tmux from the beginning — `rapid start`
 
 The `rapid` command starts, grows and stops a session. Each verb also has a
-hyphen alias (`rapid-start`, `rapid-new`, `rapid-lead`, `rapid-rider`,
-`rapid-open`, `rapid-resume`, `rapid-kill`). `rapid-driver` and `rapid-collab`
-still work.
+hyphen form (`rapid-start`, `rapid-new`, `rapid-lead`, `rapid-driver`,
+`rapid-rider`, `rapid-open`, `rapid-resume`, `rapid-kill`, `rapid-dash`), made
+as links beside `rapid` on the PATH, so any capitalization works.
+
+**Every way of asking for a driver does the same thing** — `rapid start`,
+`new`, `lead`, `driver`, `resume`, `open`, and `rapid rider` when none is open:
+if this project's driver is open, you go back to it (in Rex the pane comes to
+the front); if not, a new one starts in the default agent. Typed in a Rex or
+tmux pane, the new driver opens **right in that pane**; from a plain terminal
+it gets a `rapid-collab-<repo>` tmux of its own. Any folder works, git or not
+(not the home folder). `rapid rider` with no driver starts one and asks it for
+the riders once it's up.
 
 ```sh
-cd <your repo> && rapid start           # one Claude lead, inside the rapid tmux
-rapid start codex                       # the lead runs Codex instead (or: opencode)
+cd <your project> && rapid start        # this project's driver: back to it, or a new one here
+rapid agent codex                       # the agent new drivers open (picked at install; claude, codex, opencode)
+rapid start codex                       # this once in Codex (a new chat unless the open driver is Codex)
 rapid start maistro                     # from anywhere: that project's folder (rapid start codex dice)
 rapid start --continue                  # arguments go to the agent
 rapid rider                             # from any folder of the project: ask its open driver for a rider
@@ -173,13 +182,14 @@ rapid close                             # close every finished rider now (they a
 rapid close <slug> --anyway             # close one with work left; its worktree and branch are kept
 rapid layout main-left                  # driver big on the left, riders stacked (columns, main-top, rows, grid)
                                         # (on a phone-width screen: one tab per chat, tap a name in the bottom bar)
-rapid kill                              # shut it down (docs, worktrees, branches kept)
+rapid kill                              # shut this project's collab tab down (docs, worktrees, branches kept)
+rapid resume --riders                   # bring a killed collab tab back with its riders
 ```
 
-If this repo's session is already up, `rapid start` goes to it. When the agent
-there has quit and only a shell prompt is left, it starts the agent in that lead
-pane (from inside the session or from any other terminal), so there's no need to
-`rapid kill` first.
+A collab tab whose agent has quit, with only a shell prompt left, gets the
+agent started again in its lead pane when `rapid start` runs from a plain
+terminal. `open`, `kill` and `which` only ever act on the collab of the folder
+they're typed in; from the home folder `kill` needs `-n <name>`.
 
 The chat knows it's the driver from the start: the launcher sets
 `RAPID_ROLE=driver` on it and types `/rapid driver` in at boot, which opens its
@@ -223,21 +233,21 @@ Start the second with `-n <name>` (→ `rapid-collab-<name>`).
 
 ```sh
 rapid-collab --add <slug> [...]   # drop more agents in (≤8 panes total); repo resolved from the new slug
-rapid open                        # reattach — closing the terminal window only DETACHES tmux
-rapid resume                      # reattach, or RECREATE the collab after a kill/reboot (same slugs)
+rapid open                        # back to this project's driver (or a new one) — closing the window only DETACHES tmux
+rapid resume --riders             # RECREATE a killed collab with its riders (same slugs)
 rapid kill                        # shut it down: panes + agents killed, relay registry pruned
 rapid -n <name> <verb>            # target a named collab (a 2nd one in the same repo)
 ```
 
 `open`/`resume`/`kill` resolve **which** collab from where you run them: the
-current repo's (run from inside a pane or anywhere in the repo), or — if you're
-outside any repo and several are running — they list the collabs and ask for
-`-n <name>`.
+current project's (run from inside a pane or anywhere in the project), never
+another project's. From the home folder `open` takes the only one running;
+otherwise they list the collabs and ask for `-n <name>`.
 
 `kill` ends the *processes*, not the work: session docs, worktrees, and
 branches are untouched, and it removes the killed panes from
 `~/.rapid/collab-panes.json` so a stale entry can't misroute a later live send.
-Reopen anytime with `rapid-collab resume` — every start/`--add` saves the
+Reopen anytime with `rapid resume --riders` — every start/`--add` saves the
 collab's composition (slugs + name) to `~/.rapid/collab-last.json`, and `resume`
 recreates the same panes from it (or just reattaches if it's still running).
 

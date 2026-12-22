@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.89.0 — 2026-12-22
+
+- **Every rapid start command starts a session.** `rapid start`, `new`, `lead`, `driver`, `resume`, `open`, and `rapid rider` with no driver open now all do the same thing: take you back to this project's open driver, or start a new one. Typed in a Rex or tmux pane, the new driver opens right in that pane instead of in a separate tab you had to find in the sidebar. Any folder works, git or not. `rapid rider` with no driver starts one and asks it for the riders once it's up.
+- **One default agent.** Install picks the harness doing the install, and `rapid agent codex` changes it. Without a setting, the first one installed is picked and remembered.
+- **Any capitalization works.** `Rapid-Start`, `Rapid-New` and the other hyphen commands are now real commands next to `rapid`, made the first time it runs. Before, only the lowercase aliases worked.
+- **`rapid kill` only ends this project's collab.** It used to fall back to "the only collab running", so a `kill` typed in a folder with no collab could close another project's.
+- `rapid resume --riders` brings back a killed collab with its riders (what `rapid resume` used to do).
+
 ## 1.88.7 — 2026-12-22
 
 - **The refusal check gets in the way less.** It now judges only what your latest message asks for. It no longer sends back: an honest answer to a question ("not yet", "here's why"); a side remark about something carried over from earlier, like a Slack app still waiting on you; a report on another agent's message or a finished task; work a rider in the session is doing; asking your OK before something private or irreversible; or a step that needs your hands on your own phone (unlock it, plug it in, try it). Replayed on the last 30 replies it sent back, 22 now pass. Real refusals ("I can't post to Slack, please do it yourself" with nothing tried) are still sent back.
