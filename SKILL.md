@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.88.6
+version: 1.88.7
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -422,7 +422,12 @@ laptop?".
   every reply: is it a refusal, was the checklist really done, does it list
   what was tried? Elsewhere a quicker word check does the same. If any answer is no, the reply comes
   back to you with the checklist, once per turn. Do the checklist then;
-  don't just add a list.
+  don't just add a list. It judges only what the user's latest message
+  asks for. Not refusals: answering a question honestly ("not yet", "here's
+  why"), a side remark about something carried over from earlier, a report
+  on another agent's message, work a rider in the session is doing, asking
+  the user's OK before something private or irreversible, and a step that
+  needs their hands on their own phone.
 - **Proper routes only, not hacks.** An alternative is another real way to
   do the same job. Your connections are meant to be used: an ssh to the
   user's own machine, a signed-in CLI or account, or their own browser is a
