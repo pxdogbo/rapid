@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.88.7 — 2026-12-22
+
+- **The refusal check gets in the way less.** It now judges only what your latest message asks for. It no longer sends back: an honest answer to a question ("not yet", "here's why"); a side remark about something carried over from earlier, like a Slack app still waiting on you; a report on another agent's message or a finished task; work a rider in the session is doing; asking your OK before something private or irreversible; or a step that needs your hands on your own phone (unlock it, plug it in, try it). Replayed on the last 30 replies it sent back, 22 now pass. Real refusals ("I can't post to Slack, please do it yourself" with nothing tried) are still sent back.
+
 ## 1.88.6 — 2026-12-22
 
 - **A rider's model is set when it opens, never with `/model`.** A driver asked to pick a rider's model typed `/model claude-opus-5-5` and `/effort xhigh` into its riders. Claude Code saves those as your default for every chat, so every chat got stuck on that one version and the next Opus never showed up. `rapid add-rider --model opus --effort xhigh` now puts them on the rider's launch line (Claude Code, Codex and OpenCode), for that chat only. A hook blocks `/model` or `/effort` typed into another chat (unless you typed the command yourself), and the relay refuses to type them.
