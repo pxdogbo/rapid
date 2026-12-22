@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { sessionsDir } from './sessions.mjs';
 
 const ENTRY = /^- \[( |x)\] \[([^\]]*)\]\s+(?:(M\d+)\s+)?rapid\/(\S+)\s+→\s+rapid\/(\S+?):\s?(.*)$/;
+const LOOSE = /^- \[( |x)\]\s*(?:\[([^\]]*)\]\s*)?(.*)$/;
 
 export function docPath(slug) {
   const dir = sessionsDir();
@@ -43,7 +44,7 @@ export function parseInbox(body) {
       continue;
     }
     // A hand-written note that doesn't follow the format still counts.
-    const loose = line.match(/^- \[( |x)\]\s*(?:\[([^\]]*)\]\s*)?(.*)$/);
+    const loose = line.match(LOOSE);
     if (loose) {
       out.push({ unread: loose[1] === ' ', time: loose[2] || '', id: null, from: '—', to: '', subject: loose[3].trim(), body: [] });
       continue;
@@ -130,7 +131,8 @@ function markRead(slug, pick) {
     let inSection = false;
     const out = body.split('\n').map((line) => {
       if (/^## /.test(line)) { inSection = /^## Inbox\s*$/.test(line); return line; }
-      if (inSection && ENTRY.test(line) && marks.has(++n)) return line.replace(/^- \[ \]/, '- [x]');
+      // Count every entry parseInbox counts, hand-written ones too, or the numbers drift.
+      if (inSection && LOOSE.test(line) && marks.has(++n)) return line.replace(/^- \[ \]/, '- [x]');
       return line;
     });
     if (marks.size) write(path, out.join('\n'));
