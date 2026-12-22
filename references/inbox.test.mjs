@@ -42,3 +42,16 @@ test('inbox: answering a peer marks only its unread messages read', async () => 
   assert.deepEqual(markFrom('drv2', 'rid'), []);
   assert.deepEqual(markFrom('nobody', 'rid'), []);
 });
+
+test('inbox: a hand-written note above a message does not shift which line gets marked', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'rapid-inbox-'));
+  mkdirSync(join(home, 'sessions'));
+  process.env.RAPID_HOME = home;
+  const doc = join(home, 'sessions', 'drv3.md');
+  writeFileSync(doc, '# rapid/drv3\n## Inbox\n- [ ] an idea, waiting on owner\n- [ ] [09:00] M1 rapid/rid → rapid/drv3: one\n- [ ] [09:01] M2 rapid/rid → rapid/drv3: two\n');
+  const { readMail, parseInbox } = await import('./inbox.mjs');
+  readMail('drv3', 'M2');
+  assert.deepEqual(parseInbox(readFileSync(doc, 'utf8')).map((e) => e.unread), [true, true, false]);
+  readMail('drv3');
+  assert.deepEqual(parseInbox(readFileSync(doc, 'utf8')).map((e) => e.unread), [false, false, false]);
+});

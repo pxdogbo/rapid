@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.88.5 — 2026-12-21
+
+- **Marking a message read marks the right one.** In an inbox that also holds hand-written notes (`- [ ] an idea…`), reading a message could tick the wrong line or none at all, so old messages stayed unread. The marker now counts entries the same way the reader does.
+
 ## 1.88.4 — 2026-12-21
 
 - **The driver's inbox stays up to date.** Answering a rider (`collab_send` or `collab_run` to it) marks every unread message from that rider read, so Rapid Dash no longer shows handled reports as new. Drivers read each `📬` ping with `inbox_read` even when they already know the result; `inbox.mjs done <slug> <rider>` marks one handled without a reply.
