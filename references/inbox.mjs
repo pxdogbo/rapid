@@ -10,6 +10,7 @@
 //   node <skill-dir>/references/inbox.mjs read <slug> [M3]   print it (all unread
 //                                                            without an id), mark read
 //   node <skill-dir>/references/inbox.mjs send <to> <from> [subject] < body
+//   node <skill-dir>/references/inbox.mjs done <slug> <peer>   mark everything from <peer> read
 //
 // Doc format (append-only; [ ] unread, [x] read):
 //   - [ ] [14:32] M3 rapid/sonic-jet → rapid/warp-shuttle: Lane 2 done, PR #41
@@ -105,11 +106,24 @@ export function addMail(to, from, message, subject = subjectOf(message)) {
 
 // Read messages (by id, or every unread one) and mark them read.
 export function readMail(slug, id) {
+  return markRead(slug, (entries) => id ? entries.filter((e) => e.id === id.toUpperCase() || String(e.n) === String(id)) : entries.filter((e) => e.unread));
+}
+
+// Answering a peer counts as reading what it left: mark every unread message
+// from that peer read (the relay calls this after a collab_send or collab_run
+// to it). Returns the ids marked.
+export function markFrom(slug, peer) {
+  const base = String(peer).split('@')[0];
+  if (!docPath(slug)) return [];
+  return markRead(slug, (entries) => entries.filter((e) => e.unread && e.from.split('@')[0] === base)).map((e) => e.id || '#' + e.n);
+}
+
+function markRead(slug, pick) {
   const path = docPath(slug);
   if (!path) throw new Error(`no session doc for "${slug}"`);
   const body = readFileSync(path, 'utf8');
   const entries = parseInbox(body);
-  const want = id ? entries.filter((e) => e.id === id.toUpperCase() || String(e.n) === String(id)) : entries.filter((e) => e.unread);
+  const want = pick(entries);
   if (want.length) {
     const marks = new Set(want.filter((e) => e.unread).map((e) => e.n));
     let n = 0;
@@ -144,11 +158,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     } else if (cmd === 'read' && a) {
       const got = readMail(a, b);
       console.log(got.length ? got.map(format).join('\n\n') : b ? `No message ${b}.` : 'Inbox clear.');
+    } else if (cmd === 'done' && a && b) {
+      const ids = markFrom(a, b);
+      console.log(ids.length ? `Marked read: ${ids.join(', ')}` : 'Nothing unread from ' + b + '.');
     } else if (cmd === 'send' && a && b) {
       const text = await stdin();
       console.log(addMail(a, b, text, c || undefined));
     } else {
-      console.error('usage: inbox.mjs list <slug> | read <slug> [M3] | send <to> <from> [subject] < body');
+      console.error('usage: inbox.mjs list <slug> | read <slug> [M3] | done <slug> <peer> | send <to> <from> [subject] < body');
       process.exit(2);
     }
   } catch (e) {

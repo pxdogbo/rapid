@@ -35,6 +35,11 @@ with walls of text the user had to scroll past. Now:
    line in a harness without the relay tools. That marks it read. Then act
    on it (review the PR, assign the next lane) and tell the user what
    matters in a line or two. Never ask the user to open the inbox for you.
+   **Keep the inbox true: nothing you have read or handled stays unread.**
+   Read every ping with `inbox_read`, even when you already know the result
+   from git or the rider's branch. Answering the rider (`collab_send` or
+   `collab_run` to it) marks all of its unread messages read by itself. One you
+   handled without either: `node <skill-dir>/references/inbox.mjs done <your-slug> <rider>`.
 4. **The user sees the trail in Rapid Dash:** open the session, press 3
    (Inbox): who left what and the subject, newest first; Enter opens a
    message. Reading in Dash doesn't mark it read; only the driver does.
