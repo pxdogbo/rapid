@@ -18,6 +18,17 @@
 // `rapid add-rider`) are allowed. So is a launch when the user's latest message
 // asks for a new tab or window in their own words.
 //
+// ── /model and /effort typed into another chat ──
+// WHY: Claude Code saves /model and /effort as the user's default for EVERY
+// chat on the Mac, not just the one it is typed in. Observed: a driver typed
+// `/model claude-opus-5-5` and `/effort xhigh` into its riders with `rex send`,
+// which pinned every chat to that one version, so the next Opus never showed
+// up. A rider's model goes on its launch line instead: `rapid add-rider
+// --model opus --effort xhigh`. Blocked in any chat (the harm is the same
+// everywhere) unless the user's latest message types the command itself.
+// The check lives in this file, so installs that run this hook get it with no
+// settings change.
+//
 // SAFETY: read-only; fails OPEN on any error.
 
 import { readPayload, toolCommand, toolCwd, sessionForCwd, block } from './_shared.mjs';
@@ -36,6 +47,14 @@ const AGENT = /(?<![\w./-])(?:claude|codex|opencode)(?![\w./-])/i;
 const OURS = /collab-live\/|(?<![\/\w-])rapid(?:-driver)?\s+(?:add-rider|rider|riders|writer|writers|start|collab)\b/i;
 const USER_ASKED = /\bnew\s+(?:tab|window)\b|\bseparate\s+(?:tab|window)\b|\bits\s+own\s+(?:tab|window)\b/i;
 
+// Typing into another pane: rex send/type, tmux send-keys, the relay's `type`.
+const TYPES = /\brex\b[^|;&\n]*\s(?:send|type|paste|input)\b|\btmux\b[^|;&\n]*\ssend(?:-keys)?\b|relay\.mjs['"]?\s+type\b/i;
+const SETS_DEFAULT = /(?:^|["'\s])\/(?:model|effort)\b/i;
+export function typesModelSwitch(cmd) {
+  const c = String(cmd || '');
+  return c.split(/\|\||&&|[;\n]/).some((seg) => TYPES.test(seg) && SETS_DEFAULT.test(seg.replace(TYPES, ' ')));
+}
+
 // True when one segment of the command opens something and then starts an
 // agent CLI in it (the agent word comes after the opener).
 export function opensAgentChat(cmd) {
@@ -53,6 +72,20 @@ export function opensAgentChat(cmd) {
 async function main() {
   const payload = await readPayload();
   const cmd = toolCommand(payload);
+  if (typesModelSwitch(cmd)) {
+    const last = readTranscript(payload?.transcript_path).last || '';
+    if (/(?:^|\s)\/(?:model|effort)\b/i.test(last)) return; // the user typed the command themselves
+    block(
+      `rapid guard: don't type /model or /effort into another chat.\n` +
+      `Claude Code saves them as the user's default for EVERY chat on this Mac, not just that one.\n` +
+      `  • Pick a rider's model when you open it, for that chat only:\n` +
+      `      <skill-dir>/references/collab-live/rapid add-rider --lead <your-slug> --model opus --effort xhigh\n` +
+      `    Use the family name (opus, sonnet) so it keeps up with new versions, unless the user named a version.\n` +
+      `  • A rider already running on the wrong model: close it (\`rapid close <slug>\`) and open a new one with --model.\n` +
+      `See SKILL.md → "A rider's model".`
+    );
+    return;
+  }
   if (!opensAgentChat(cmd)) return;
 
   const sess = sessionForCwd(toolCwd(payload));

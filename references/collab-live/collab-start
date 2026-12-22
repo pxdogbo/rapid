@@ -162,12 +162,23 @@ claude_names() {
 
 # The command typed into a pane to start its agent: launch_cmd <agent> [prompt] [name]
 # The name is the pane's label (pane_label); only Claude Code takes one at launch.
+# RAPID_RIDER_MODEL / RAPID_RIDER_EFFORT (set by `rapid add-rider --model/--effort`)
+# go on the launch line, so they hold for that chat only. Typing /model or
+# /effort into a chat instead saves it as the user's default for every chat.
 launch_cmd() {
+  local m="${RAPID_RIDER_MODEL:-}" e="${RAPID_RIDER_EFFORT:-}"
   case "$1" in
-    codex) printf '%q' "$(codex_bin)"; [ -z "${2:-}" ] || printf ' %q' "$2" ;;
-    opencode) printf '%q' "$(opencode_bin)"; [ -z "${2:-}" ] || printf ' --prompt %q' "$2" ;;
+    codex) printf '%q' "$(codex_bin)"
+       [ -z "$m" ] || printf ' -m %q' "$m"
+       [ -z "$e" ] || { [ "$e" = max ] && e=xhigh; printf ' -c %q' "model_reasoning_effort=\"$e\""; }
+       [ -z "${2:-}" ] || printf ' %q' "$2" ;;
+    opencode) printf '%q' "$(opencode_bin)"
+       [ -z "$m" ] || printf ' --model %q' "$m"
+       [ -z "${2:-}" ] || printf ' --prompt %q' "$2" ;;
     *) printf 'claude'
        if [ -n "${3:-}" ] && claude_names; then printf ' --name %q' "$3"; fi
+       [ -z "$m" ] || printf ' --model %q' "$m"
+       [ -z "$e" ] || printf ' --effort %q' "$e"
        [ -z "${2:-}" ] || printf ' %q' "$2" ;;
   esac
 }

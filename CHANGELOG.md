@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.88.6 — 2026-12-22
+
+- **A rider's model is set when it opens, never with `/model`.** A driver asked to pick a rider's model typed `/model claude-opus-5-5` and `/effort xhigh` into its riders. Claude Code saves those as your default for every chat, so every chat got stuck on that one version and the next Opus never showed up. `rapid add-rider --model opus --effort xhigh` now puts them on the rider's launch line (Claude Code, Codex and OpenCode), for that chat only. A hook blocks `/model` or `/effort` typed into another chat (unless you typed the command yourself), and the relay refuses to type them.
+
 ## 1.88.5 — 2026-12-21
 
 - **Marking a message read marks the right one.** In an inbox that also holds hand-written notes (`- [ ] an idea…`), reading a message could tick the wrong line or none at all, so old messages stayed unread. The marker now counts entries the same way the reader does.

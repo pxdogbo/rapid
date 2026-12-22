@@ -387,6 +387,16 @@ slug when it isn't Claude (`rapid-collab <this-slug>:codex <new>`), since that p
 takes this chat over. Say which agent in the line you report (`Added rapid/<slug>
 (Codex) for <lane>`).
 
+### Which model a rider runs
+
+Name it at launch: `rapid add-rider --lead <slug> --model opus --effort xhigh`
+(effort: low, medium, high, xhigh, max). It holds for that chat only. **Never
+type `/model` or `/effort` into a rider** or tell it to run them: Claude Code
+saves those as the user's default for every chat on the Mac. Use the family name
+(`opus`, `sonnet`) unless the user named a version; with no model asked for, add
+no flag. A rider on the wrong model is closed and reopened with `--model`. See
+SKILL.md → "A rider's model".
+
 **Codex and OpenCode riders join by themselves.** They have no `/rapid` command (a
 leading `/` opens their own menu), so the launcher gives them the instruction in
 words as their first message, waits until each is up, and registers its pane.

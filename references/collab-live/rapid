@@ -5,7 +5,7 @@
 #   rapid start [agent] [project]      one lead in tmux at this repo, or that project from anywhere (also: new, lead, driver)
 #   rapid rider [N] [agent]            ask this repo's open driver for N riders (default 1)
 #   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
-#   rapid add-rider --lead <slug> [--agent <a>] [--count N] [--on mini|macbook]
+#   rapid add-rider --lead <slug> [--agent <a>] [--model <m>] [--effort <e>] [--count N] [--on mini|macbook]
 #                                      open riders from the driver's current code, here or on another Mac
 #   rapid invite help                  how connecting with a friend's agent works, step by step
 #   rapid invite [--session SLUG]      make a one-time link for another agent
