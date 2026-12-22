@@ -134,6 +134,7 @@ function fill(format, p) {
       case 'pane_current_command': return pr().cmd;
       case 'pane_current_path': return pr().dir;
       case 'pane_tty': return ttyOf(pr().pid);
+      case 'pane_width': return p.rect ? String(Math.round(p.rect[2] * 1000)) : '';
       case 'pane_in_mode': return '0'; // scrolling back in Rex never swallows typing
       default: return '';
     }
@@ -187,16 +188,40 @@ export function layoutRects(ids, layout) {
   }
   return at;
 }
+const inPlace = (panes, layout) => {
+  const want = layoutRects(panes.map((p) => p.pane), layout);
+  return panes.every((p) => want[p.pane].every((v, i) => Math.abs(v - p.rect[i]) < 0.03));
+};
 function arrange(target, layout) {
   const panes = siblings(find(target)).filter((p) => p.rect);
   const ids = panes.map((p) => p.pane);
   if (ids.length < 2) return;
-  const want = layoutRects(ids, layout);
-  if (panes.every((p) => want[p.pane].every((v, i) => Math.abs(v - p.rect[i]) < 0.03))) return;
+  if (inPlace(panes, layout)) return;
   const front = panes.find((p) => p.focused)?.pane;
   const active = panes.some((p) => p.active);
   for (const [id, dir, anchor, pct] of layoutMoves(ids, layout)) rex(['move', id, dir, anchor, '--ratio', String(pct), '-s', anchor]);
   if (front && active) rex(['focus', front, '-s', front]);
+}
+
+// Is the tab with this pane (or window) still laid out the way rapid left it?
+// A tab with one pane counts as yes. Rapid re-arranges a tab, when a rider
+// comes or goes, only on a yes: panes the user moved stay where they put them.
+// tmux can't say this without trying, so the layout is applied and, when that
+// changed anything, the user's own is put straight back.
+export function arranged(target, layout) {
+  try {
+    if (rexBin() && owner(['select-layout', '-t', target]) === 'rex') {
+      const panes = siblings(find(target)).filter((p) => p.rect);
+      return panes.length < 2 || inPlace(panes, layout);
+    }
+    const t = (...a) => execFileSync('tmux', a, PIPE).toString().trim();
+    if (t('list-panes', '-t', target).split('\n').length < 2) return true;
+    const before = t('display-message', '-p', '-t', target, '#{window_layout}');
+    t('select-layout', '-t', target, layout);
+    if (t('display-message', '-p', '-t', target, '#{window_layout}') === before) return true;
+    t('select-layout', '-t', target, before);
+    return false;
+  } catch { return true; }
 }
 
 // ── The tmux commands rapid uses, answered by Rex ───────────────────────────

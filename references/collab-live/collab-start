@@ -203,14 +203,20 @@ bind_when_ready() { # <pane> <slug> <agent>
 # Open a pane for a rider beside the driver. On a narrow screen (a phone), or
 # when the window has no room left, it gets a window of its own, marked so that
 # riders.mjs puts it beside the others once the screen is wide.
+# KEEP_LAYOUT=1 (the user arranged the tab): split its widest pane, move no other.
 new_pane() { # <session> <dir>
-  local lead w pane=""
+  local lead w at pane=""
   lead="${LEADPANE:-$(lead_pane "$1")}"
   w="$(tmux list-clients -t "$1" -F '#{client_activity} #{client_width}' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)"
   if [ "${w:-999}" -ge 100 ]; then
-    tmux select-layout -t "$lead" even-horizontal >/dev/null 2>&1 || true
-    # Split the last pane, so riders line up in the order they were added.
-    pane="$(tmux split-window -h -t "$(tmux list-panes -t "$lead" -F '#{pane_id}' | tail -1)" -c "$2" -P -F '#{pane_id}' 2>/dev/null || true)"
+    if [ -n "${KEEP_LAYOUT:-}" ]; then
+      at="$(tmux list-panes -t "$lead" -F '#{pane_width} #{pane_id}' | sort -rn | head -1 | cut -d' ' -f2)"
+    else
+      tmux select-layout -t "$lead" even-horizontal >/dev/null 2>&1 || true
+      # Split the last pane, so riders line up in the order they were added.
+      at="$(tmux list-panes -t "$lead" -F '#{pane_id}' | tail -1)"
+    fi
+    pane="$(tmux split-window -h -t "$at" -c "$2" -P -F '#{pane_id}' 2>/dev/null || true)"
   fi
   if [ -z "$pane" ]; then
     pane="$(tmux new-window -d -t "$1:" -c "$2" -P -F '#{pane_id}')"
@@ -536,7 +542,8 @@ case "$VERB" in
       echo "  rapid resume   (or start fresh: rapid start)" >&2
       exit 1
     fi
-    tile_panes "$SESS"
+    # Only the phone/wide-screen fit: a layout the user made stays as it is.
+    node "$(dirname "$RELAY")/riders.mjs" fit --session "$SESS" || true
     watch_riders "$SESS"
     attach_to "$SESS"
     ;;
@@ -778,11 +785,19 @@ if [ "$ADD" = "1" ]; then
     done < <(tmux list-panes -s -t "$SESS" -F '#{pane_id} #{pane_current_path}')
   done
   maybe_codex_relay "${AGENTS[@]}"
+  # A tab the user arranged keeps their layout; one still in rapid's is re-tiled.
+  KEEP_LAYOUT=""
+  if [ -n "$LEADPANE" ]; then
+    node "$(dirname "$RELAY")/riders.mjs" tidy --pane "$LEADPANE" || KEEP_LAYOUT=1
+  else
+    node "$(dirname "$RELAY")/riders.mjs" tidy --session "$SESS" || KEEP_LAYOUT=1
+  fi
   NEW=()
   for i in "${!SLUGS[@]}"; do
     NEW+=("$(new_pane "$SESS" "${WTS[$i]}")")
   done
-  if [ -n "$LEADPANE" ]; then
+  if [ -n "$KEEP_LAYOUT" ]; then :
+  elif [ -n "$LEADPANE" ]; then
     node "$(dirname "$RELAY")/riders.mjs" tile --pane "$LEADPANE" || true
   else
     tile_panes "$SESS"

@@ -420,7 +420,11 @@ Riders pile up: each is a running agent, a window and a worktree on disk. So:
 ### How the panes are arranged
 
 Columns side by side by default. The user's choice (`rapid layout main-left`, …)
-is kept in the config and re-applied whenever a rider comes or goes. **On a
+is kept in the config and re-applied whenever a rider comes or goes, **but only
+to a tab still laid out that way**. A tab the user arranged by hand keeps their
+arrangement: a new rider splits its widest pane, a closed rider's space goes to
+its neighbour, and nothing else moves (`riders.mjs tidy` tells the two apart).
+`rapid layout <name>` re-arranges it on purpose. **On a
 narrow screen (under 100 columns, a phone) each chat becomes its own tmux window**,
 listed as tabs in the bottom bar, and they are joined again on a wide one; tmux
 hooks run `riders.mjs fit` for this. So a rider may be in another window of the

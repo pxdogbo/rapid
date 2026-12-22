@@ -28,7 +28,7 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFile
 import { homedir, hostname, networkInterfaces, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mux, rexBin } from './mux.mjs';
+import { mux, rexBin, arranged } from './mux.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RELAY = join(HERE, 'relay.mjs');
@@ -252,8 +252,9 @@ function open({ slug, lead, driverHost, path, agent, took }) {
   try {
     mux(['has-session', '-t', sess]);
     const last = mux(['list-panes', '-t', sess, '-F', '#{pane_id}']).trim().split('\n').pop();
+    const keep = !arranged(last, 'even-horizontal'); // the user arranged this tab: leave it
     pane = mux(['split-window', '-h', '-t', last, '-c', wt, '-P', '-F', '#{pane_id}']).trim();
-    mux(['select-layout', '-t', pane, 'even-horizontal']);
+    if (!keep) mux(['select-layout', '-t', pane, 'even-horizontal']);
   } catch {
     mux(['new-session', '-d', '-s', sess, '-c', wt]);
     pane = mux(['list-panes', '-t', sess, '-F', '#{pane_id}']).trim().split('\n')[0];
