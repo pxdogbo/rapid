@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.88.3 — 2026-12-21
+
+- **Adding or closing a rider keeps a tab you arranged.** Rapid re-tiles a tab only while it is still in rapid's layout. In a tab you laid out yourself, a new rider splits the widest pane, a closed rider's space goes to its neighbour, and nothing else moves (tmux and Rex). `rapid open` no longer re-tiles either; `rapid layout <name>` still does, on purpose.
+
 ## 1.88.2 — 2026-12-21
 
 - **`rapid start <project>`** starts that project from any folder (`rapid start maistro`, `rapid start character studio`, `rapid start codex dice`), with the same name matching as `rapid dash <project>`. Outside a project, an unknown name lists the projects; inside one, words that aren't a project still go to the agent as before.

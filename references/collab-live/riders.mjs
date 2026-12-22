@@ -24,6 +24,7 @@
 //   riders.mjs layout [columns|main-left|main-top|rows|grid] [--session <tmux>]
 //                                                     arrange the panes, and keep it that way
 //   riders.mjs tile   --session <tmux>                arrange them again (after a pane came or went)
+//   riders.mjs tidy   --session <tmux> | --pane <id>  exit 0 if that tab is still in rapid's layout (else the user arranged it)
 //   riders.mjs fit    --session <tmux>                one tab per chat on a narrow screen (a phone),
 //                                                     side by side again on a wide one
 //   riders.mjs ensure --session <tmux>                start the watcher if it isn't running
@@ -38,7 +39,7 @@ import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mux } from './mux.mjs';
+import { mux, arranged } from './mux.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RELAY = join(HERE, 'relay.mjs');
@@ -148,18 +149,31 @@ function holdReason(r) {
   return plan.kept?.[0]?.why || plan.error || 'its folder is not a worktree rapid can clear';
 }
 
-// How the panes are arranged. Re-applied whenever a rider comes or goes.
+// How the panes are arranged. Re-applied whenever a rider comes or goes, but
+// only to a tab still laid out that way: one the user arranged is left alone.
 const LAYOUTS = { columns: 'even-horizontal', rows: 'even-vertical', 'main-left': 'main-vertical', 'main-top': 'main-horizontal', grid: 'tiled' };
-function tile(session, pane) {
-  const layout = LAYOUTS[readJson('config.json').collabLayout] || LAYOUTS.columns;
-  // A driver in an ordinary tab: arrange that tab only.
-  if (pane) { tmux('select-layout', '-t', pane, layout); return; }
+const layoutNow = () => LAYOUTS[readJson('config.json').collabLayout] || LAYOUTS.columns;
+// The tab to arrange: the pane's own (a driver in an ordinary tab), else the
+// collab's first window.
+function tabOf(session, pane) {
+  if (pane) return pane;
   const first = tmux('list-panes', '-s', '-t', session, '-F', '#{window_index} #{window_id}').out.split('\n')
     .sort((a, b) => parseInt(a, 10) - parseInt(b, 10))[0]?.split(' ')[1];
-  if (!first) return;
-  tmux('set-option', '-w', '-t', first, 'main-pane-width', '50%');
-  tmux('set-option', '-w', '-t', first, 'main-pane-height', '50%');
-  tmux('select-layout', '-t', first, layout);
+  if (first) {
+    tmux('set-option', '-w', '-t', first, 'main-pane-width', '50%');
+    tmux('set-option', '-w', '-t', first, 'main-pane-height', '50%');
+  }
+  return first;
+}
+function tile(session, pane) {
+  const tab = tabOf(session, pane);
+  if (tab) tmux('select-layout', '-t', tab, layoutNow());
+}
+// Yes when rapid may re-arrange the tab: it is still in rapid's layout. Ask
+// before a pane comes or goes, since after it no tab is.
+function tidy(session, pane) {
+  const tab = tabOf(session, pane);
+  return !tab || arranged(tab, layoutNow());
 }
 
 // ── Phones ─────────────────────────────────────────────────────────────────
@@ -282,10 +296,12 @@ function tellLeadDoc(session, slug, what) {
 
 function closeRider(session, r, { keepWork, why }) {
   // Re-arrange the tab the rider was in (a driver's own tab, or the collab's).
+  // A tab the user arranged keeps their layout: the closed pane's space goes to its neighbour.
   const sibling = tmux('list-panes', '-t', r.pane, '-F', '#{pane_id}').out.split('\n').find((p) => p && p !== r.pane);
+  const keep = sibling ? !tidy(null, r.pane) : false;
   const killed = tmux('kill-pane', '-t', r.pane);
   if (!killed.ok) return `rapid/${r.slug}: couldn't close its window (${killed.err})`;
-  if (sibling) tile(null, sibling); else tile(session);
+  if (!sibling) tile(session); else if (!keep) tile(null, sibling);
   forget(r.slug);
   let msg;
   if (keepWork) {
@@ -383,6 +399,7 @@ function main() {
   if (cmd === 'ensure') return ensure(session);
   if (cmd === 'tick') return console.log(tick(session));
   const pa = argv.indexOf('--pane');
+  if (cmd === 'tidy') process.exit(tidy(session, pa === -1 ? null : argv[pa + 1]) ? 0 : 1); // exit 0: rapid's layout, may re-arrange
   if (cmd === 'tile' && pa !== -1) return tile(null, argv[pa + 1]); // one tab only; never moves panes between tabs
   if (cmd === 'tile') { tile(session); return fit(session); }
   if (cmd === 'fit') return fit(session);
