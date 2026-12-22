@@ -55,6 +55,11 @@ the first-run onboarding and read at the start of every session. Schema:
   fires (`30s`, `2m`, `5m`). Default `2m`. Notes dropped inside the window
   join the same batch and restart it. See `references/autoship.md`.
 
+- `agent` — the agent `rapid start` (and every other way of starting a driver
+  from the shell) opens: `claude`, `codex` or `opencode`. Onboarding sets it to
+  the harness doing the install. Unset, the first `rapid start` picks the first
+  one installed (Claude Code, then Codex, then OpenCode) and saves it. The user
+  changes it with `rapid agent <x>`.
 - `riderAgent` — which agent new riders run when the user names none: `claude`,
   `codex`, `opencode`, or `same` (default: the driver's own). Set it with
   `rapid rider-agent <x>`.
@@ -120,7 +125,10 @@ exist. Run this BEFORE creating any directories, docs, or worktrees.
    - Custom paths → expand `~`, validate they're writable, and use them.
    - If the user asks questions, answer, then re-ask.
 3. **Create the directories** (`sessionsRoot`, `sessionsRoot/archive`)
-   and **write config.json** with `onboardedAt` set to now.
+   and **write config.json** with `onboardedAt` set to now and `agent` set to
+   the harness you are running in (`claude`, `codex` or `opencode`), so
+   `rapid start` opens the same one. Say so in the confirmation line, with
+   `rapid agent <name>` to change it.
    Then **install the hooks** in every harness on the machine:
    `node <skill-dir>/references/hooks/install.mjs` (see "Installing the
    hooks" below), and say in one line which harnesses got them.
@@ -296,7 +304,10 @@ Steps:
        `alias rapid-start='rapid start'` and the same for `rapid-new`/`rapid-lead`
        (→ `rapid start`), `rapid-rider`, `rapid-open`, `rapid-resume`, `rapid-kill`;
        keep `alias rapid-collab=<skill-dir>/references/collab-live/collab-start`
-       and `alias rapid-driver=<skill-dir>/references/collab-live/rapid-driver`
+       and `alias rapid-driver=<skill-dir>/references/collab-live/rapid-driver`.
+       `rapid` also makes `rapid-start`, `rapid-new`, `rapid-driver` … as links
+       beside itself on the PATH (`~/.local/bin`) the first time it runs, so
+       they work in any capitalization (`Rapid-Start`), which an alias can't.
      - fish: the same aliases in fish form (`alias rapid '<path>'`,
        `alias rapid-start 'rapid start'`, …)
    - Grep for an existing `alias rapid=` too; if only the old `rapid-collab`

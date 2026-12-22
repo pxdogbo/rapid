@@ -84,6 +84,38 @@ rider_agent() {
 process.stdout.write(["claude","codex","opencode"].includes(a)?a:process.argv[1])' "$1"
 }
 
+# default_agent → the agent a driver starts with when none was named: the
+# "agent" setting (picked at install, changed with `rapid agent <name>`), else
+# the first one installed of Claude Code, Codex and OpenCode, which is then
+# saved as the setting so it stays the same from then on.
+default_agent() {
+  local a
+  a="$(node -e 'const fs=require("fs"),os=require("os");try{process.stdout.write(JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/config.json","utf8")).agent||"")}catch{}')"
+  case "$a" in claude|codex|opencode) printf %s "$a"; return ;; esac
+  if command -v claude >/dev/null 2>&1; then a=claude
+  elif codex_bin >/dev/null 2>&1; then a=codex
+  elif opencode_bin >/dev/null 2>&1; then a=opencode
+  else printf claude; return; fi
+  node -e 'const fs=require("fs"),os=require("os");const d=os.homedir()+"/.rapid",f=d+"/config.json";let c={};try{c=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}
+c.agent=process.argv[1];fs.mkdirSync(d,{recursive:true});fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")' "$a" 2>/dev/null || true
+  echo "rapid: new chats start in $a (change it with: rapid agent <claude|codex|opencode>)" >&2
+  printf %s "$a"
+}
+
+# say_when_ready <pane> <text>: once the agent in <pane> shows its chat box,
+# type <text> into it, the same as the user saying it. Runs in the background,
+# so it outlives this script (which execs the agent or attaches to tmux).
+say_when_ready() {
+  [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 0
+  nohup bash -c '
+    for _ in $(seq 120); do
+      sleep 2
+      b="$(node "$0" box "$1" 2>&1)"; echo "box=$b"
+      case "$b" in busy|empty|typed) sleep 4; exec node "$0" type "$1" "$2" ;; gone) exit 1 ;; esac
+    done' "$RELAY" "$1" "$2" </dev/null >>"${RAPID_SAY_LOG:-/dev/null}" 2>&1 &
+  disown 2>/dev/null || true
+}
+
 # Which agent is running in a pane. (Claude Code's process is named after its
 # version number, so it is the fallback, not a match.)
 pane_agent() {
@@ -431,24 +463,24 @@ done
 
 # Resolve the target session for a LIFECYCLE verb (open/kill — no slugs given):
 #   1. -n <name>                  → rapid-collab-<name>            (explicit)
-#   2. cwd's repo has a session   → rapid-collab-<repo>           (the common case)
-#   3. exactly one collab running → that one  (covers a legacy plain `rapid-collab`)
-#   4. none running               → the cwd-derived candidate     (for a sane message)
-#   5. several running, no match  → list them and ask for -n      (ambiguous)
+#   2. inside a project folder    → rapid-collab-<repo or folder>, running or
+#                                   not: never another project's (a `kill`
+#                                   typed in one project must not end another's)
+#   3. home folder or /, one collab running → that one (open only, never kill)
+#   4. none running               → rapid-collab                  (for a sane message)
+#   5. several running            → list them and ask for -n      (ambiguous)
 # Prints the chosen session name on stdout; on ambiguity prints guidance to
 # stderr and returns 2.
 resolve_lifecycle_sess() {
   local running; running="$(running_collabs)"
   if [ -n "$NAME" ]; then sess_for "$NAME"; return 0; fi
-  local repo cand=""
-  if repo="$(repo_name "$PWD" 2>/dev/null)" && [ -n "$repo" ]; then
-    cand="$(sess_for "$repo")"
-    if printf '%s\n' "$running" | grep -qxF "$cand"; then printf '%s' "$cand"; return 0; fi
-  fi
+  local repo
+  if repo="$(repo_name "$PWD" 2>/dev/null)" && [ -n "$repo" ]; then sess_for "$repo"; return 0; fi
+  case "$(pwd -P)" in "$(cd ~ && pwd -P)"|/) ;; *) sess_for "$(basename "$PWD")"; return 0 ;; esac
   local n; n="$(printf '%s\n' "$running" | grep -c . || true)"
-  if [ "$n" = "1" ]; then printf '%s' "$running"; return 0; fi
-  if [ "$n" = "0" ]; then printf '%s' "${cand:-rapid-collab}"; return 0; fi
-  echo "collab-start: several collabs are running and none matches this repo:" >&2
+  if [ "$n" = "1" ] && [ "${VERB:-}" != kill ]; then printf '%s' "$running"; return 0; fi
+  if [ "$n" = "0" ]; then printf 'rapid-collab'; return 0; fi
+  echo "collab-start: this folder isn't a project, and these collabs are running:" >&2
   printf '%s\n' "$running" | sed 's/^/    /' >&2
   echo "  Say which with -n:  rapid -n <name> ${VERB:-open}" >&2
   echo "  (the name is the part after 'rapid-collab-')" >&2
@@ -465,9 +497,9 @@ elif { [ "${1:-}" = "-n" ] || [ "${1:-}" = "--name" ]; } && [ "${3:-}" = "solo" 
 fi
 if [ "$SOLO_AT" -gt 0 ]; then
   shift "$SOLO_AT"
-  SOLO_AGENT=claude
   case "${1:-}" in
     codex|claude|opencode) SOLO_AGENT="$1"; shift ;;
+    *) SOLO_AGENT="$(default_agent)" ;;
   esac
   check_agents "$SOLO_AGENT"
   maybe_codex_relay "$SOLO_AGENT"
@@ -475,10 +507,15 @@ if [ "$SOLO_AT" -gt 0 ]; then
   if [ -n "$NAME" ]; then
     SESS="$(sess_for "$NAME")"
   else
+    # A git repo is named after its main checkout; any other folder after
+    # itself. Only the home folder and / are too broad to be a project.
     REPO="$(repo_name "$PWD" 2>/dev/null || true)"
     if [ -z "$REPO" ]; then
-      echo "collab-start: start needs a git repo (run it from inside one), or a name: rapid -n <name> start" >&2
-      exit 1
+      case "$(pwd -P)" in "$(cd ~ && pwd -P)"|/)
+        echo "collab-start: start a session from a project's folder (cd into it first), or name the project: rapid start <project>" >&2
+        exit 1 ;;
+      esac
+      REPO="$(basename "$PWD")"
     fi
     SESS="$(sess_for "$REPO")"
   fi
@@ -497,6 +534,13 @@ if [ "$SOLO_AT" -gt 0 ]; then
   [ "$#" -eq 0 ] || PRIME=""
   CMD="RAPID_ROLE=driver $(launch_cmd "$SOLO_AGENT" "$PRIME")"
   for a in "$@"; do CMD="$CMD $(printf '%q' "$a")"; done
+  # RAPID_START_HERE=1: the driver opens in the pane this was typed in (a Rex
+  # or tmux pane the user already has), not in a collab tab of its own.
+  if [ "${RAPID_START_HERE:-}" = 1 ]; then
+    say_when_ready "${TMUX_PANE:-${REX_BLOCK:-}}" "${RAPID_START_SAY:-}"
+    unset RAPID_START_HERE RAPID_START_SAY
+    eval "exec env $CMD"
+  fi
   if ! tmux has-session -t "=$SESS" 2>/dev/null; then
     tmux new-session -d -s "$SESS" -c "$PWD"
     tmux send-keys -t "$SESS" "$CMD" Enter
@@ -510,6 +554,7 @@ if [ "$SOLO_AT" -gt 0 ]; then
       # Typed at the lead's own prompt. The shell reads this once we exit.
       echo "No agent was running in '$SESS' — starting $SOLO_AGENT here."
       tmux send-keys -t "$LEAD_PANE" "$CMD" Enter
+      say_when_ready "$LEAD_PANE" "${RAPID_START_SAY:-}"
       watch_riders "$SESS"
       exit 0
     elif pane_at_prompt "$LEAD_PANE"; then
@@ -529,6 +574,7 @@ if [ "$SOLO_AT" -gt 0 ]; then
     tmux select-pane -t "$LEAD_PANE"
     watch_riders "$SESS"
   fi
+  say_when_ready "$(lead_pane "$SESS")" "${RAPID_START_SAY:-}"
   attach_to "$SESS"
 fi
 
@@ -550,7 +596,7 @@ case "$VERB" in
     SESS="$(resolve_lifecycle_sess)" || exit 2
     if ! tmux has-session -t "$SESS" 2>/dev/null; then
       echo "collab-start: no '$SESS' session running. Bring back the last one:" >&2
-      echo "  rapid resume   (or start fresh: rapid start)" >&2
+      echo "  rapid resume --riders   (or start fresh: rapid start)" >&2
       exit 1
     fi
     # Only the phone/wide-screen fit: a layout the user made stays as it is.
@@ -628,7 +674,7 @@ try{const d=JSON.parse(fs.readFileSync(f,"utf8"));
   if(changed) fs.writeFileSync(f,JSON.stringify(d,null,2)+"\n");}catch{}' "$KILLED_PANES"
     echo "Killed '$SESS' — $N agent pane(s) closed${KILLED_SLUGS:+ ($KILLED_SLUGS)}."
     echo "Session docs, worktrees, and branches are untouched — this ends the"
-    echo "processes, not the work. Reopen anytime:  rapid resume"
+    echo "processes, not the work. Reopen anytime:  rapid resume --riders"
     exit 0
     ;;
 esac

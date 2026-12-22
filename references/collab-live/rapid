@@ -2,8 +2,11 @@
 # rapid — browse sessions and manage agents from the shell.
 #
 #   rapid                             open Dash for this project (g switches to every project)
-#   rapid start [agent] [project]      one lead in tmux at this repo, or that project from anywhere (also: new, lead, driver)
-#   rapid rider [N] [agent]            ask this repo's open driver for N riders (default 1)
+#   rapid start [agent] [project]      this project's driver: back to it if it's open, else a new one
+#                                      (right here in a Rex or tmux pane); a project's name works from
+#                                      anywhere. Also: new, lead, driver, resume, open
+#   rapid agent [claude|codex|opencode] the agent rapid start opens (picked at install)
+#   rapid rider [N] [agent]            ask this project's driver for N riders (starts one if none is open)
 #   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
 #   rapid add-rider --lead <slug> [--agent <a>] [--model <m>] [--effort <e>] [--count N] [--on mini|macbook]
 #                                      open riders from the driver's current code, here or on another Mac
@@ -24,17 +27,36 @@
 #   rapid list                         this repo's riders, and why each one is still open
 #   rapid close [slug] [--anyway]      close finished riders now (they also close by themselves)
 #   rapid layout [name]                arrange the chats: columns, main-left, main-top, rows, grid
-#   rapid open                         reattach (closing the window only detaches)
-#   rapid resume                       reattach, or recreate it after kill/reboot
-#   rapid kill                         shut it down (docs, worktrees, branches kept)
+#   rapid resume --riders              bring back a killed collab tab with its riders
+#   rapid kill                         shut this project's collab tab down (docs, worktrees, branches kept)
 #
 # agent = claude, codex or opencode.
 # `-n <name>` before the verb targets a second session in the same repo.
-# Shell aliases: rapid-start, rapid-new, rapid-lead, rapid-rider, rapid-open,
-# rapid-resume, rapid-kill (each is `rapid <verb>`). `rapid-collab` and
-# `rapid-driver` keep working.
+# rapid-start, rapid-new, rapid-lead, rapid-driver, rapid-rider, rapid-open,
+# rapid-resume, rapid-kill and rapid-dash are each `rapid <verb>`, in any case
+# (Rapid-Start too): they're links to this file next to `rapid` on the PATH,
+# made the first time it runs. `rapid-collab` keeps working.
 set -euo pipefail
 SCRIPT="$0"
+# Called as rapid-<verb> (a link): the verb is in the name.
+case "$(basename "$0" | tr "[:upper:]" "[:lower:]")" in
+  rapid-start|rapid-new|rapid-lead|rapid-driver|rapid-rider|rapid-open|rapid-resume|rapid-kill|rapid-dash)
+    _v="$(basename "$0" | tr "[:upper:]" "[:lower:]")"; set -- "${_v#rapid-}" "$@" ;;
+esac
+# Make those links beside the `rapid` on the PATH, so they work in every shell
+# and in any capitalization (a macOS disk ignores case; an alias doesn't).
+_rapid_links() {
+  local bin target v
+  for bin in "$HOME/.local/bin/rapid" "$HOME/bin/rapid" "/usr/local/bin/rapid" "/opt/homebrew/bin/rapid"; do
+    [ -L "$bin" ] || [ -x "$bin" ] || continue
+    target="$bin"
+    for v in start new lead driver rider open resume kill dash; do
+      [ -e "${bin}-$v" ] || [ -L "${bin}-$v" ] || ln -s "$target" "${bin}-$v" 2>/dev/null || true
+    done
+    return 0
+  done
+}
+_rapid_links
 if [ -L "$SCRIPT" ]; then SCRIPT="$(realpath "$SCRIPT")"; fi
 HERE="$(cd "$(dirname "$SCRIPT")" && pwd)"
 CS="$HERE/collab-start"
@@ -51,6 +73,72 @@ usage() {
   sed -n '1d; /^#/!q; s/^# \{0,1\}//p' "$SCRIPT"
 }
 
+# ── Starting a driver ────────────────────────────────────────────────────────
+# Every way of asking for one (start, new, lead, driver, resume, open, and
+# rider when none is open) comes here: go to this project's open driver if
+# there is one, else start one in the default agent (`rapid agent`).
+
+# This folder's collab tab name: rapid-collab-<repo>, or -<folder> outside git,
+# or -<name> with `-n`. Never another project's.
+here_sess() {
+  local n="${NAMEARGS[1]:-}" common
+  if [ -z "$n" ]; then
+    if common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then n="$(basename "$(cd "$common/.." && pwd)")"
+    else n="$(basename "$PWD")"; fi
+  fi
+  printf 'rapid-collab-%s' "$(printf %s "$n" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-' | sed -E 's/-+/-/g; s/^-+//; s/-+$//')"
+}
+
+# The pane of this project's open driver: the lead of its collab tab, or any
+# chat here that ran /rapid. Only one with an agent in it counts.
+open_driver() {
+  local sess lead found
+  sess="$(here_sess)"
+  if tmux has-session -t "=$sess" 2>/dev/null; then
+    lead="$(tmux list-panes -s -t "$sess" -F '#{window_index} #{pane_index} #{pane_id}' 2>/dev/null | sort -n -k1,1 -k2,2 | head -1 | cut -d' ' -f3)"
+    case "$(node "$HERE/relay.mjs" box "$lead" 2>/dev/null)" in busy|empty|typed) echo "$lead"; return 0 ;; esac
+  fi
+  [ ${#NAMEARGS[@]} -eq 0 ] || return 1
+  found="$(node "$HERE/find-driver.mjs" 2>/dev/null)" || return 1
+  echo "${found#* }"
+}
+
+# Which agent a pane runs. (Claude Code's process is named after its version.)
+agent_in() {
+  case "$(tmux display-message -p -t "$1" '#{pane_current_command}' 2>/dev/null)" in
+    *codex*) echo codex ;; *opencode*) echo opencode ;; *) echo claude ;;
+  esac
+}
+
+# Bring a pane to the front: a Rex pane in the Rex app, a tmux pane by attaching.
+goto_pane() {
+  case "$1" in
+    block:*) node "$MUX" goto "$1" ;;
+    *) local s; s="$(tmux display-message -p -t "$1" '#{session_name}')"
+       tmux select-window -t "$1"; tmux select-pane -t "$1"
+       if [ -n "${TMUX:-}" ]; then exec tmux switch-client -t "$s"; else exec tmux attach -t "$s"; fi ;;
+  esac
+}
+
+# start_driver <text to say once it's up, or ""> [agent] [agent args…]
+start_driver() {
+  local say="$1" pane; shift
+  # Gave the agent arguments (--continue), or named a different agent from the
+  # open driver's: that's a new chat.
+  if pane="$(open_driver)" && { [ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = "$(agent_in "$pane")" ]; }; }; then
+    if [ -n "$say" ]; then node "$HERE/relay.mjs" type "$pane" "$say" >/dev/null || exit 1; fi
+    echo "rapid: this project's driver is already open, so you're back in it.${say:+ Asked it: $say}"
+    goto_pane "$pane"; exit 0
+  fi
+  export RAPID_START_SAY="$say"
+  # Typed in a Rex or tmux pane: the driver opens right here. From a plain
+  # terminal (or with -n) it gets a collab tab of its own.
+  if [ ${#NAMEARGS[@]} -eq 0 ] && [ -n "${TMUX_PANE:-${REX_BLOCK:-}}" ] && [ -t 0 ] && [ -t 1 ]; then
+    export RAPID_START_HERE=1
+  fi
+  exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} solo "$@"
+}
+
 # Dictation capitalizes ("Rapid Rider"), so words match in any case.
 VERB="$(printf %s "${1:-}" | tr "[:upper:]" "[:lower:]")"
 [ "$#" -gt 0 ] && shift
@@ -61,7 +149,9 @@ case "$VERB" in
   build|builds|phone) exec zsh "$HERE/../build/build.sh" "$@" ;;
   dash|board|tui)
     exec node "$HERE/../board/board.mjs" "$@" ;;
-  start|new|lead|driver)
+  start|new|lead|driver|resume|open)
+    # `rapid resume --riders`: bring back a killed collab tab with its riders.
+    if [ "$VERB" = resume ] && [ "${1:-}" = --riders ]; then exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} resume; fi
     # `rapid start maistro` (or `rapid start codex maistro`): a project's name
     # starts it in that project's folder, from anywhere. Case, spaces and dashes
     # don't matter; a start of the name is enough when only one project matches.
@@ -79,7 +169,7 @@ case "$VERB" in
       else USED=0; fi
       if [ "$USED" -gt 0 ]; then
         cd "$DIR" || exit 2
-        echo "rapid: starting in $DIR"
+        echo "rapid: $(basename "$DIR")"
         ARGS=("${ARGS[@]:0:$i}" "${ARGS[@]:$((i+USED))}")
       elif ! git rev-parse --git-dir >/dev/null 2>&1; then
         # Inside a project an unknown word goes to the agent as before; outside
@@ -87,12 +177,24 @@ case "$VERB" in
         echo "rapid start: $DIR" >&2; exit 2
       fi
     fi
-    exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} solo ${ARGS[@]+"${ARGS[@]}"} ;;
-  open|resume|kill)
-    exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} "$VERB" ;;
+    start_driver "" ${ARGS[@]+"${ARGS[@]}"} ;;
+  kill)
+    exec "$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} kill ;;
+  agent|agents|harness)
+    # The agent new drivers start in: picked at install, changed here.
+    if [ -n "${1:-}" ]; then
+      WANT="$(printf %s "$1" | tr "[:upper:]" "[:lower:]")"
+      case "$WANT" in claude|codex|opencode) ;; *) echo "rapid agent: use claude, codex or opencode." >&2; exit 2 ;; esac
+      node -e 'const fs=require("fs"),os=require("os");const d=os.homedir()+"/.rapid",f=d+"/config.json";let c={};try{c=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}
+c.agent=process.argv[1];fs.mkdirSync(d,{recursive:true});fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")' "$WANT"
+    fi
+    A="$(node -e 'const fs=require("fs"),os=require("os");try{process.stdout.write(JSON.parse(fs.readFileSync(os.homedir()+"/.rapid/config.json","utf8")).agent||"")}catch{}')"
+    if [ -n "$A" ]; then echo "rapid start opens $A. Change it with: rapid agent <claude|codex|opencode>"
+    else echo "No agent picked yet: rapid start opens the first one installed of claude, codex and opencode, and remembers it."; fi ;;
   rider|riders|writer|writers) # voice typing hears "rider" as "writer"
     # Riders are minted by the lead (it opens their sessions and worktrees), so
     # this types `rider N [codex]` into the lead's pane, the same as saying it.
+    # With no driver open, one starts first and is asked once it's up.
     N=1; AGENT=""
     for a in "$@"; do
       a="$(printf %s "$a" | tr "[:upper:]" "[:lower:]")"
@@ -102,26 +204,12 @@ case "$VERB" in
         *) echo "rapid rider: unknown argument '$a' (use a number 1-8 and/or claude, codex, opencode)." >&2; exit 2 ;;
       esac
     done
-    # 1) A lead started with `rapid start` (its own tmux session for this repo).
-    SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which 2>/dev/null || true)"
-    if [ -n "$SESS" ] && command -v tmux >/dev/null && tmux has-session -t "$SESS" 2>/dev/null; then
-      LEAD="$(tmux list-panes -s -t "$SESS" -F '#{window_index} #{pane_index} #{pane_id}' | sort -n -k1,1 -k2,2 | head -1 | cut -d' ' -f3)"
-      if [ "$(node "$HERE/relay.mjs" box "$LEAD")" != "unknown" ]; then
-        node "$HERE/relay.mjs" type "$LEAD" "rider $N$AGENT" >/dev/null || exit 1
-        echo "Asked the lead in '$SESS' for $N rider(s)${AGENT:+ (${AGENT# })}."
-        exit 0
-      fi
-    fi
-    # 2) Any open driver chat for this repo (a Rex tab or tmux pane that ran /rapid).
-    if FOUND="$(node "$HERE/find-driver.mjs")"; then
-      DSLUG="${FOUND%% *}"; DPANE="${FOUND#* }"
-      node "$HERE/relay.mjs" type "$DPANE" "rider $N$AGENT" >/dev/null || exit 1
-      echo "Asked rapid/$DSLUG for $N rider(s)${AGENT:+ (${AGENT# })}."
+    if PANE="$(open_driver)"; then
+      node "$HERE/relay.mjs" type "$PANE" "rider $N$AGENT" >/dev/null || exit 1
+      echo "Asked this project's driver for $N rider(s)${AGENT:+ (${AGENT# })}."
       exit 0
     fi
-    echo "rapid: no driver is open for this project. Start one with  rapid start  (or run /rapid in a chat here), then  rapid rider." >&2
-    exit 1
-    ;;
+    start_driver "rider $N$AGENT" ;;
   layout)
     SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which 2>/dev/null || true)"
     exec node "$HERE/riders.mjs" layout "$@" ${SESS:+--session "$SESS"} ;;
