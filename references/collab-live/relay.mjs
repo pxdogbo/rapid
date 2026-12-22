@@ -58,7 +58,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
 import { mux, myPane, myServer, rexBin, namePane } from './mux.mjs';
-import { addMail, readMail, format as formatMail, isLong, subjectOf } from '../inbox.mjs';
+import { addMail, readMail, markFrom, format as formatMail, isLong, subjectOf } from '../inbox.mjs';
 
 import { pin, inviteLine } from './invite-pane.mjs';
 
@@ -506,6 +506,16 @@ function isDriver(slug) {
     const room = body.match(/^\*\*Room\*\*.*?(?:driver|lead): rapid\/([\w-]+)/im)?.[1];
     return own === slug || room === slug;
   } catch { return false; }
+}
+
+// Writing to a peer answers what it left in this chat's inbox: mark those read,
+// so the inbox (and Rapid Dash) never shows handled messages as new.
+function answered(to, res) {
+  const me = mySlug();
+  if (!me || !to || /^invite:/.test(to)) return res;
+  let ids = [];
+  try { ids = markFrom(me, to); } catch {}
+  return ids.length ? { ...res, msg: `${res.msg} (Inbox: ${ids.join(', ')} from rapid/${String(to).split('@')[0]} marked read.)` } : res;
 }
 
 // A long message to a driver is filed in its inbox, and only a one-line ping
@@ -1297,6 +1307,7 @@ function runMcp() {
       if (name === 'collab_send') {
         try {
           res = await doSend(args.to, args.message);
+          if (res?.ok) res = answered(args.to, res);
         } catch (e) {
           res = { ok: false, msg: `collab_send failed: ${e.message}` };
         }
@@ -1304,6 +1315,7 @@ function runMcp() {
       else if (name === 'collab_run') {
         try {
           res = await doRun(args.to, args.command, { for: args.for, wait: args.wait });
+          if (res?.ok) res = answered(args.to, res);
         } catch (e) {
           res = { ok: false, msg: `collab_run failed: ${e.message}` };
         }

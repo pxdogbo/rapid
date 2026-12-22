@@ -27,3 +27,18 @@ test('inbox: file a long message, list it, read it once, keep old notes', async 
   assert.equal(readMail('drv').length, 0);
   assert.match(readFileSync(doc, 'utf8'), /## Collab\n$/);
 });
+
+test('inbox: answering a peer marks only its unread messages read', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'rapid-inbox-'));
+  mkdirSync(join(home, 'sessions'));
+  process.env.RAPID_HOME = home;
+  const doc = join(home, 'sessions', 'drv2.md');
+  writeFileSync(doc, '# rapid/drv2\n## Inbox\n- [ ] [09:00] rapid/other → rapid/drv2: hi\n\n## Collab\n');
+  const { addMail, markFrom, parseInbox } = await import('./inbox.mjs');
+  addMail('drv2', 'rid', 'Subject: One\nbody');
+  addMail('drv2', 'rid@macbook', 'Subject: Two\nbody');
+  assert.deepEqual(markFrom('drv2', 'rid'), ['M1', 'M2']);
+  assert.deepEqual(parseInbox(readFileSync(doc, 'utf8')).map((e) => e.unread), [true, false, false]);
+  assert.deepEqual(markFrom('drv2', 'rid'), []);
+  assert.deepEqual(markFrom('nobody', 'rid'), []);
+});

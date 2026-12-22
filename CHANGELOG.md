@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.88.4 — 2026-12-21
+
+- **The driver's inbox stays up to date.** Answering a rider (`collab_send` or `collab_run` to it) marks every unread message from that rider read, so Rapid Dash no longer shows handled reports as new. Drivers read each `📬` ping with `inbox_read` even when they already know the result; `inbox.mjs done <slug> <rider>` marks one handled without a reply.
+
 ## 1.88.3 — 2026-12-21
 
 - **Adding or closing a rider keeps a tab you arranged.** Rapid re-tiles a tab only while it is still in rapid's layout. In a tab you laid out yourself, a new rider splits the widest pane, a closed rider's space goes to its neighbour, and nothing else moves (tmux and Rex). `rapid open` no longer re-tiles either; `rapid layout <name>` still does, on purpose.
