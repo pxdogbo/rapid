@@ -35,3 +35,20 @@ test('allowed: the user asked for a new tab, a chat without rapid, rapid launche
   assert.equal(run('~/.claude/skills/rapid/references/collab-live/rapid add-rider --lead x --agent claude', 'rider 1').code, 0);
   assert.equal(run('rex tabs list | grep claude', 'what is open?').code, 0);
 });
+
+test('typing /model or /effort into another chat is blocked: it changes the default for every chat', () => {
+  const sent = 'sleep 25; rex send -b block:01a2995b "/model claude-opus-5-5" 2>&1|tail -1; rex send -b block:01a2995b --enter';
+  const r = run(sent, 'use the best model for it');
+  assert.equal(r.code, 2);
+  assert.match(r.err, /--model opus --effort xhigh/);
+  assert.equal(run('rex send -b block:x "/effort xhigh"', 'go', false).code, 2);
+  assert.equal(run("tmux send-keys -t %3 '/model opus' Enter", 'go').code, 2);
+  assert.equal(run('node relay.mjs type %3 /model sonnet', 'go').code, 2);
+});
+
+test('allowed: the user typed /model themselves, text that only mentions it, launch flags', () => {
+  assert.equal(run('rex send -b block:x "/model opus"', 'send /model opus to that pane').code, 0);
+  assert.equal(run('rex send -b block:x "check src/model/index.ts"', 'go').code, 0);
+  assert.equal(run('grep -rn "/model" docs', 'go').code, 0);
+  assert.equal(run('~/.claude/skills/rapid/references/collab-live/rapid add-rider --lead x --model opus --effort xhigh', 'rider 1 on opus').code, 0);
+});

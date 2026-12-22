@@ -241,8 +241,25 @@ function prep({ origin }) {
 }
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 // Their side: make the session from the base that was just sent, open its chat.
-function open({ slug, lead, driverHost, path, agent, took }) {
+// A rider's model and effort go on its launch line, for that chat only.
+// Never type /model or /effort into a chat: Claude Code saves those as the
+// user's default for every chat on the Mac (observed: a driver pinned every
+// chat to one Opus version, so the next one never showed up).
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+function checkModel(model, effort) {
+  if (model && !/^[\w.:\/\[\]-]{1,80}$/.test(model)) throw new Error('--model is a model name such as opus, sonnet or gpt-5.5.');
+  if (effort && !EFFORTS.includes(effort)) throw new Error(`--effort is one of ${EFFORTS.join(', ')}.`);
+}
+function modelArgs(agent, model, effort) {
+  const a = [];
+  if (agent === 'codex') { if (model) a.push('-m', model); if (effort) a.push('-c', `model_reasoning_effort="${effort === 'max' ? 'xhigh' : effort}"`); }
+  else if (agent === 'opencode') { if (model) a.push('--model', model); }
+  else { if (model) a.push('--model', model); if (effort) a.push('--effort', effort); }
+  return a;
+}
+function open({ slug, lead, driverHost, path, agent, took, model, effort }) {
   if (!SLUG.test(slug) || !SLUG.test(lead) || !AGENTS.includes(agent)) throw new Error('bad request');
+  checkModel(model, effort);
   if (docPath(slug)) throw new Error(`rapid/${slug} already exists here`);
   if (!rexBin()) throw new Error('Rex is not installed here');
   process.env.RAPID_MUX = 'rex';
@@ -260,7 +277,8 @@ function open({ slug, lead, driverHost, path, agent, took }) {
     pane = mux(['list-panes', '-t', sess, '-F', '#{pane_id}']).trim().split('\n')[0];
   }
   const say = `Use the rapid skill: you are a rider, session rapid/${slug}, already bound to this folder. Your driver is rapid/${lead} on another Mac. Join: collab_send "joined, ready" to ${lead}, then wait for the job.`;
-  mux(['send-keys', '-t', pane, agent === 'opencode' ? `opencode --prompt ${shq(say)}` : `${agent} ${shq(say)}`, 'Enter']);
+  const flags = modelArgs(agent, model, effort).map(shq).join(' ');
+  mux(['send-keys', '-t', pane, `${agent}${flags ? ` ${flags}` : ''} ${agent === 'opencode' ? '--prompt ' : ''}${shq(say)}`, 'Enter']);
   let state = '';
   for (let i = 0; i < 60; i++) {
     sleep(1000);
@@ -306,13 +324,15 @@ function add(o) {
   if (o.agent && !AGENTS.includes(o.agent)) die('--agent is claude, codex or opencode.');
   const n = Number(o.count || 1);
   if (!(n >= 1 && n <= 7)) die('--count is 1 to 7.');
+  try { checkModel(o.model, o.effort); } catch (e) { die(e.message); }
   const root = rootOf(o.lead);
   const host = o.on ? resolveHost(o.on) : null;
   const slugs = []; for (let i = 0; i < n; i++) slugs.push(freshSlug(root, slugs));
   if (!host) {
     for (const s of slugs) { const b = buildBase(root, o.lead, s); makeSession(root, s, b, o.lead); if (s === slugs[0]) console.log(sayBase(b)); }
     if (o.closed) return console.log(`Made ${slugs.map((s) => `rapid/${s}`).join(', ')}. Open with: rapid-collab ${o.lead} ${slugs.map((s) => (o.agent ? `${s}:${o.agent}` : s)).join(' ')}`);
-    const r = spawnSync(join(HERE, 'collab-start'), ['--add', '--lead', o.lead, ...slugs.map((s) => (o.agent ? `${s}:${o.agent}` : s))], { stdio: 'inherit' });
+    const env = { ...process.env, RAPID_RIDER_MODEL: o.model || '', RAPID_RIDER_EFFORT: o.effort || '' };
+    const r = spawnSync(join(HERE, 'collab-start'), ['--add', '--lead', o.lead, ...slugs.map((s) => (o.agent ? `${s}:${o.agent}` : s))], { stdio: 'inherit', env });
     if (r.status !== 0) { console.log(`Made ${slugs.map((s) => `rapid/${s}`).join(', ')}, but no window opened (see above). Open them with: rapid-collab ${o.lead} ${slugs.join(' ')}`); process.exit(1); }
     // Codex and OpenCode join by themselves; a Claude chat is told to.
     for (const s of slugs) {
@@ -336,7 +356,7 @@ function add(o) {
     const a = { host, path: p.path, root, lead: o.lead, agent };
     sendBase(root, a, slug);
     if (slug === slugs[0]) console.log(sayBase(b));
-    const r = there(host, 'away-open', { slug, lead: o.lead, driverHost: ip ? `${userInfo().username}@${ip}` : '', path: p.path, agent, took: b.took }, 120_000);
+    const r = there(host, 'away-open', { slug, lead: o.lead, driverHost: ip ? `${userInfo().username}@${ip}` : '', path: p.path, agent, took: b.took, model: o.model, effort: o.effort }, 120_000);
     writeJson(AWAY, { ...readJson(AWAY), [slug]: a });
     noteRoster(o.lead, slug, host);
     console.log(r.ready
@@ -386,7 +406,7 @@ function fetchRider(slug) {
 
 const [cmd, ...argv] = process.argv.slice(2);
 const o = { _: [] };
-for (let i = 0; i < argv.length; i++) { if (argv[i] === '--anyway') o.anyway = true; else if (argv[i] === '--no-open') o.closed = true; else if (/^--(lead|on|agent|count)$/.test(argv[i])) o[argv[i].slice(2)] = argv[++i]; else o._.push(argv[i].replace(/^rapid\//, '')); }
+for (let i = 0; i < argv.length; i++) { if (argv[i] === '--anyway') o.anyway = true; else if (argv[i] === '--no-open') o.closed = true; else if (/^--(lead|on|agent|count|model|effort)$/.test(argv[i])) o[argv[i].slice(2)] = argv[++i]; else o._.push(argv[i].replace(/^rapid\//, '')); }
 const remote = { 'away-prep': prep, 'away-open': open, 'away-shut': shut, 'away-peek': ({ slug }) => ({ screen: paneOf(slug) ? tail(paneOf(slug), 30) : 'its window is closed' }), 'away-sync': ({ slug }) => ({ msg: SLUG.test(slug) && readJson(AWAY)[slug] ? sync(slug) : (() => { throw new Error(`no away rider ${slug}`); })() }) };
 if (remote[cmd]) {
   let out; try { out = remote[cmd](JSON.parse(Buffer.from(argv[0] || '', 'base64').toString())); } catch (e) { out = { error: e.message }; }
@@ -396,7 +416,7 @@ if (remote[cmd]) {
   try {
     if (cmd === 'add') add(o);
     else if (cmd === 'list') { const all = Object.entries(readJson(AWAY)); console.log(all.map(([s, a]) => `rapid/${s}: ${a.agent} on ${a.host} (driver rapid/${a.lead})`).join('\n') || 'No riders on other Macs.'); }
-    else if (!one || !SLUG.test(one)) { console.error('usage: crew.mjs add --lead <slug> [--count N] [--agent <a>] [--on <machine>] | base|sync|fetch|peek|close <rider> | list'); process.exit(2); }
+    else if (!one || !SLUG.test(one)) { console.error('usage: crew.mjs add --lead <slug> [--count N] [--agent <a>] [--model <m>] [--effort <e>] [--on <machine>] | base|sync|fetch|peek|close <rider> | list'); process.exit(2); }
     else if (cmd === 'base') base(one);
     else if (cmd === 'sync') console.log(sync(one));
     else if (cmd === 'fetch') fetchRider(one);

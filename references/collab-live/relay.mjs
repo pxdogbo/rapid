@@ -271,6 +271,11 @@ function boxHolds(lines, text) {
 // sits in the box, which nobody can tell from silence. So: wait, press Enter,
 // look at the box, and press again until the text has left it.
 function typeInto(target, text) {
+  // Claude Code saves /model and /effort as the default for every chat on the
+  // Mac. A rider's model goes on its launch line (`rapid add-rider --model`).
+  if (/^\s*\/(?:model|effort)\b/i.test(text)) {
+    throw new Error("/model and /effort change the user's default for every chat; open the rider with `rapid add-rider --model <m> --effort <e>` instead");
+  }
   const t = typist(target);
   if (t.screen().slice(-14).some((l) => /enter to (confirm|select)|enter (confirm|continue)\b|esc to cancel|△\s*(permission|question)/i.test(l))) {
     throw new Error('it is showing a question, and Enter would answer it');
