@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.89.1 — 2026-12-24
+
+- **`rapid start` in another Rex session says what's actually wrong.** With the project's driver open in a different Rex session, `rapid start` (and `new`, `open`, `resume`) said "you're back in it" even when the Rex app hadn't moved, then buried the fix in brackets. It now says the app didn't switch, leads with the one fix (turn on Remote Control once in Rex → Settings → General; rapid can't turn it on for you), then names the session and pane to pick. It also asks every open Rex app to switch, not only when exactly one is open, so it still works with Rex open on a second Mac or a phone.
+
 ## 1.89.0 — 2026-12-22
 
 - **Every rapid start command starts a session.** `rapid start`, `new`, `lead`, `driver`, `resume`, `open`, and `rapid rider` with no driver open now all do the same thing: take you back to this project's open driver, or start a new one. Typed in a Rex or tmux pane, the new driver opens right in that pane instead of in a separate tab you had to find in the sidebar. Any folder works, git or not. `rapid rider` with no driver starts one and asks it for the riders once it's up.

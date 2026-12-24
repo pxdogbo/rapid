@@ -110,14 +110,11 @@ agent_in() {
   esac
 }
 
-# Bring a pane to the front: a Rex pane in the Rex app, a tmux pane by attaching.
+# Bring a tmux pane to the front by attaching. (Rex panes: mux.mjs goto.)
 goto_pane() {
-  case "$1" in
-    block:*) node "$MUX" goto "$1" ;;
-    *) local s; s="$(tmux display-message -p -t "$1" '#{session_name}')"
-       tmux select-window -t "$1"; tmux select-pane -t "$1"
-       if [ -n "${TMUX:-}" ]; then exec tmux switch-client -t "$s"; else exec tmux attach -t "$s"; fi ;;
-  esac
+  local s; s="$(tmux display-message -p -t "$1" '#{session_name}')"
+  tmux select-window -t "$1"; tmux select-pane -t "$1"
+  if [ -n "${TMUX:-}" ]; then exec tmux switch-client -t "$s"; else exec tmux attach -t "$s"; fi
 }
 
 # start_driver <text to say once it's up, or ""> [agent] [agent args…]
@@ -127,6 +124,17 @@ start_driver() {
   # open driver's: that's a new chat.
   if pane="$(open_driver)" && { [ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = "$(agent_in "$pane")" ]; }; }; then
     if [ -n "$say" ]; then node "$HERE/relay.mjs" type "$pane" "$say" >/dev/null || exit 1; fi
+    case "$pane" in
+      block:*) # Rex: only say "you're back in it" once the app really switched.
+        local where
+        if where="$(node "$MUX" goto "$pane")"; then
+          echo "rapid: this project's driver is already open, so you're back in it.${say:+ Asked it: $say}"
+        else
+          echo "rapid: this project's driver is already open, in another Rex session.${say:+ Asked it: $say}"
+          [ -n "$where" ] && printf '%s\n' "$where"
+        fi
+        exit 0 ;;
+    esac
     echo "rapid: this project's driver is already open, so you're back in it.${say:+ Asked it: $say}"
     goto_pane "$pane"; exit 0
   fi
