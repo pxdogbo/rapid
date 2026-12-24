@@ -353,43 +353,55 @@ export function namePane(pane, name) {
   } catch { return false; }
 }
 
-// Bring a Rex collab to the front. The app only obeys when its Remote Control
-// setting is on (off by default), so say where to click when it doesn't.
+// Ask every open Rex app (this Mac's, a phone's) to show a session. An app only
+// obeys when its Remote Control setting is on, which is off by default and is
+// the user's to turn on, never rapid's. Returns 'shown', 'refused' (Remote
+// Control is off) or 'closed' (no Rex app open).
+function selectSession(sessionId) {
+  let apps = [];
+  try { apps = rexJson(['client', 'ls']).clients.filter((c) => c.info?.kind === 'app'); } catch {}
+  let out = 'closed';
+  for (const c of apps) {
+    try { rex(['-C', c.client_id, 'do', 'session.select', `session_id=${sessionId}`]); out = 'shown'; }
+    catch { if (out === 'closed') out = 'refused'; }
+  }
+  return out;
+}
+
+// What to say when the app didn't switch: the one setting that fixes it for
+// good first, then where to click this time.
+function notShown(result, where) {
+  if (result === 'refused') {
+    console.log("Rex didn't switch to it. Turn on Remote Control once (Rex → Settings → General) and rapid will take you there by itself.");
+    console.log(`For now, pick it in the Rex sidebar: ${where}.`);
+  } else console.log(`Open Rex and pick it in the sidebar: ${where}.`);
+}
+
+const mySession = () => {
+  const here = myPane();
+  return isRexPane(here) ? rexJson(['block', 'inspect', here, '-s', here]).session_id : null;
+};
+
+// Bring a Rex collab to the front, or say where it is.
 function show(name) {
   const s = rexSession(name);
   if (!s) { console.error(`No ${name} session in Rex.`); process.exit(1); }
-  let apps = [];
-  try { apps = rexJson(['client', 'ls']).clients.filter((c) => c.info?.kind === 'app'); } catch {}
-  const here = myPane();
-  const mine = isRexPane(here) ? rexJson(['block', 'inspect', here, '-s', here]).session_id : null;
-  if (mine === s.session_id) return;
-  for (const c of apps.length === 1 ? apps : []) {
-    try { rex(['-C', c.client_id, 'do', 'session.select', `session_id=${s.session_id}`]); return; } catch {}
-  }
-  console.log(`It's open in Rex as the session "${name}": pick it in the Rex sidebar.`);
-  if (apps.length === 1) console.log("(To have it come to the front by itself, turn on Remote Control in Rex's settings.)");
+  if (mySession() === s.session_id) return;
+  const r = selectSession(s.session_id);
+  if (r !== 'shown') notShown(r, `the session "${name}"`);
 }
 
 // Bring one Rex pane to the front: its session (when the app lets us), then its
-// tab and the pane itself. Says where it is when the app can't be moved.
+// tab and the pane itself. Exits 3, saying where it is, when the app didn't switch.
 function goto(pane) {
   const b = rexJson(['block', 'inspect', pane, '-s', pane]);
-  const here = myPane();
-  const mine = isRexPane(here) ? rexJson(['block', 'inspect', here, '-s', here]).session_id : null;
-  let shown = mine === b.session_id;
-  if (!shown) {
-    let apps = [];
-    try { apps = rexJson(['client', 'ls']).clients.filter((c) => c.info?.kind === 'app'); } catch {}
-    for (const c of apps.length === 1 ? apps : []) {
-      try { rex(['-C', c.client_id, 'do', 'session.select', `session_id=${b.session_id}`]); shown = true; } catch {}
-    }
-  }
+  const r = mySession() === b.session_id ? 'shown' : selectSession(b.session_id);
   try { rex(['focus', b.block.window_id, '-s', pane]); } catch {}
   try { rex(['focus', pane, '-s', pane]); } catch {}
-  if (!shown) {
+  if (r !== 'shown') {
     const s = rexSessions().find((x) => x.session_id === b.session_id);
-    console.log(`It's in the Rex session "${s?.label || b.session_id}"${b.block.label ? `, the pane "${b.block.label}"` : ''}: pick it in the Rex sidebar.`);
-    console.log("(To have it come to the front by itself, turn on Remote Control in Rex's settings.)");
+    notShown(r, `the session "${s?.label || b.session_id}"${b.block.label ? `, the pane "${b.block.label}"` : ''}`);
+    process.exit(3);
   }
 }
 

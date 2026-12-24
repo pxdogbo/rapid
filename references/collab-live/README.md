@@ -70,9 +70,11 @@ through the `rex` command. On a machine without Rex the shell scripts never
 call it.
 
 Different in Rex:
-- **Showing the collab.** `start`, `open` and `resume` bring it to the front only
-  if Remote Control is on in the Rex app (off by default). Otherwise they say
-  which session to pick in the sidebar.
+- **Showing the collab.** `start`, `open` and `resume` switch every open Rex app
+  (the Mac's, a phone's) to it, but only once Remote Control is on in Rex →
+  Settings → General (off by default, and only you can turn it on). Until then
+  they say so first, then which session and pane to pick in the sidebar, and
+  never claim you're back in the driver when the app didn't move.
 - **Phones.** The one-tab-per-chat layout on narrow screens is tmux only.
 
 ---
