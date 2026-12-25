@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.90.1 — 2026-12-25
+
+- **Riders that ship their own PR get compacted.** Only the driver's own push compacted riders, so a rider that merged its own lane kept all that context. Now the driver compacts a rider as soon as it reports a merged PR.
+- **"/compact" in the driver's chat compacts the riders.** A driver that got "/compact" as text told the user to type it themselves. In a live collab it now means compact every idle rider whose work is merged.
+
 ## 1.90.0 — 2026-12-25
 
 - **Rapid's rules never stop riders.** A driver asked to build an app tried to start helper agents, was blocked, told the user they had to say "sub agent", and did three jobs alone. Now the block hands the agent the exact command that opens riders for those jobs and tells it to run it right away, without asking. Any chat in Rex or tmux may open riders, not only one already in a collab, and "use riders as needed" means now, not at the end.

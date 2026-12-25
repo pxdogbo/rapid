@@ -924,6 +924,23 @@ automatically after the `gh pr create` (it prints what it compacted, skipped
 mid-turn, or found gone) — then your job is just to relay that summary, catch
 any skipped pane once it idles, and hand back the PR link.
 
+### A rider that ships its own PR gets compacted too — and "/compact" means the riders
+
+The post-push sweep above covers the lead's own push. Riders often ship their
+own lane (open, merge, report `[done] … Merged: <PR>`). **The moment a rider
+reports a merged PR, the driver checks it on GitHub, relays it, then compacts
+that rider** the same way (`relay.mjs box <pane>` → idle → `relay.mjs type
+<pane> '/compact'` → `box` again shows it busy). No ask, no waiting for the
+user; a rider with a merged lane is carrying context it no longer needs.
+
+**The user typing `/compact` (or "compact") in the driver's chat during a live
+collab means: compact the riders now.** It reached the driver as text, so the
+driver can't compact itself, and it must not answer "type /compact yourself".
+Compact every idle rider whose work is merged, catch busy ones when they idle,
+and say in one line which riders were compacted. Only when the collab has no
+riders does it mean this chat; then say once that a built-in command only runs
+typed on its own line.
+
 ### Workers don't plan at the user — a plan goes to the lead first
 
 A worker's default is to just DO its assigned lane; the lead already scoped
