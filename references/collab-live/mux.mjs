@@ -353,16 +353,18 @@ export function namePane(pane, name) {
   } catch { return false; }
 }
 
-// Ask every open Rex app (this Mac's, a phone's) to show a session. An app only
-// obeys when its Remote Control setting is on, which is off by default and is
+// Ask every open Rex app (this Mac's, a phone's) to show one tab of a session.
+// Each app keeps its own idea of which tab it shows: `rex focus` only moves the
+// server's, so the tab has to be named here, even within one session. (Which
+// pane has focus inside a tab does follow `rex focus`.) An app only obeys when its Remote Control setting is on, which is off by default and is
 // the user's to turn on, never rapid's. Returns 'shown', 'refused' (Remote
 // Control is off) or 'closed' (no Rex app open).
-function selectSession(sessionId) {
+function selectTab(sessionId, windowId) {
   let apps = [];
   try { apps = rexJson(['client', 'ls']).clients.filter((c) => c.info?.kind === 'app'); } catch {}
   let out = 'closed';
   for (const c of apps) {
-    try { rex(['-C', c.client_id, 'do', 'session.select', `session_id=${sessionId}`]); out = 'shown'; }
+    try { rex(['-C', c.client_id, 'do', 'session.select', `session_id=${sessionId}`, ...(windowId ? [`window_id=${windowId}`] : [])]); out = 'shown'; }
     catch { if (out === 'closed') out = 'refused'; }
   }
   return out;
@@ -377,27 +379,28 @@ function notShown(result, where) {
   } else console.log(`Open Rex and pick it in the sidebar: ${where}.`);
 }
 
-const mySession = () => {
+const myTab = () => {
   const here = myPane();
-  return isRexPane(here) ? rexJson(['block', 'inspect', here, '-s', here]).session_id : null;
+  return isRexPane(here) ? rexJson(['block', 'inspect', here, '-s', here]).block.window_id : null;
 };
 
-// Bring a Rex collab to the front, or say where it is.
+// Bring a Rex collab to the front, on the tab it was last on, or say where it is.
 function show(name) {
   const s = rexSession(name);
   if (!s) { console.error(`No ${name} session in Rex.`); process.exit(1); }
-  if (mySession() === s.session_id) return;
-  const r = selectSession(s.session_id);
+  const tab = rexJson(['session', 'inspect', s.session_id]).active_window_id;
+  if (tab && myTab() === tab) return;
+  const r = selectTab(s.session_id, tab);
   if (r !== 'shown') notShown(r, `the session "${name}"`);
 }
 
-// Bring one Rex pane to the front: its session (when the app lets us), then its
-// tab and the pane itself. Exits 3, saying where it is, when the app didn't switch.
+// Bring one Rex pane to the front: focus it, then have the app show its tab.
+// Exits 3, saying where it is, when the app didn't switch.
 function goto(pane) {
   const b = rexJson(['block', 'inspect', pane, '-s', pane]);
-  const r = mySession() === b.session_id ? 'shown' : selectSession(b.session_id);
-  try { rex(['focus', b.block.window_id, '-s', pane]); } catch {}
+  const tab = b.block.window_id;
   try { rex(['focus', pane, '-s', pane]); } catch {}
+  const r = myTab() === tab ? 'shown' : selectTab(b.session_id, tab);
   if (r !== 'shown') {
     const s = rexSessions().find((x) => x.session_id === b.session_id);
     notShown(r, `the session "${s?.label || b.session_id}"${b.block.label ? `, the pane "${b.block.label}"` : ''}`);
