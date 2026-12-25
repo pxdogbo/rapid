@@ -131,7 +131,7 @@ start_driver() {
         if where="$(node "$MUX" goto "$pane")"; then
           echo "rapid: this project's driver is already open, so you're back in it.${say:+ Asked it: $say}"
         else
-          echo "rapid: this project's driver is already open, in another Rex session.${say:+ Asked it: $say}"
+          echo "rapid: this project's driver is already open, in another Rex tab.${say:+ Asked it: $say}"
           [ -n "$where" ] && printf '%s\n' "$where"
         fi
         exit 0 ;;
