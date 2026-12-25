@@ -8,6 +8,7 @@
 #   rapid agent [claude|codex|opencode] the agent rapid start opens (picked at install)
 #   rapid rider [N] [agent]            ask this project's driver for N riders (starts one if none is open)
 #   rapid rider-agent [agent|same]     which agent riders run when you don't say (same = the driver's)
+#   rapid providers [on|off <name>…]   OpenCode's model providers: list them, hide one, bring it back
 #   rapid add-rider --lead <slug> [--agent <a>] [--model <m>] [--effort <e>] [--count N] [--on mini|macbook]
 #                                      open riders from the driver's current code, here or on another Mac
 #   rapid invite help                  how connecting with a friend's agent works, step by step
@@ -229,6 +230,7 @@ c.agent=process.argv[1];fs.mkdirSync(d,{recursive:true});fs.writeFileSync(f,JSON
     if [ "$VERB" = list ] && [ -s "$HOME/.rapid/away-riders.json" ]; then node "$HERE/crew.mjs" list; fi
     SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which)" || exit $?
     exec node "$HERE/riders.mjs" "$VERB" --session "$SESS" "$@" ;;
+  providers) exec node "$HERE/opencode.mjs" providers "$@" ;;
   rider-agent)
     exec node -e '
 const fs=require("fs"),os=require("os");

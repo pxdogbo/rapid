@@ -257,13 +257,19 @@ const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 // chat to one Opus version, so the next one never showed up).
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 function checkModel(model, effort) {
-  if (model && !/^[\w.:\/\[\]-]{1,80}$/.test(model)) throw new Error('--model is a model name such as opus, sonnet or gpt-5.5.');
+  if (model && !/^[\w.:\/\[\]#-]{1,120}$/.test(model)) throw new Error('--model is a model name such as opus, sonnet or gpt-5.5.');
   if (effort && !EFFORTS.includes(effort)) throw new Error(`--effort is one of ${EFFORTS.join(', ')}.`);
 }
-function modelArgs(agent, model, effort) {
+// OpenCode 2 has no --model flag: opencode.mjs puts the model in the chat itself.
+function opencode(cmd, dir, model, effort) {
+  const r = spawnSync(process.execPath, [join(HERE, 'opencode.mjs'), cmd, ...(dir ? [dir] : []), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error((r.stderr || '').trim().replace(/^rapid: /, '') || 'OpenCode did not answer');
+  return r.stdout.trim();
+}
+function modelArgs(agent, model, effort, dir) {
   const a = [];
   if (agent === 'codex') { if (model) a.push('-m', model); if (effort) a.push('-c', `model_reasoning_effort="${effort === 'max' ? 'xhigh' : effort}"`); }
-  else if (agent === 'opencode') { if (model) a.push('--model', model); }
+  else if (agent === 'opencode') { if (model) a.push(...opencode('args', dir, model, effort).split('\n').filter(Boolean)); }
   else { if (model) a.push('--model', model); if (effort) a.push('--effort', effort); }
   return a;
 }
@@ -287,7 +293,7 @@ function open({ slug, lead, driverHost, path, agent, took, model, effort }) {
     pane = mux(['list-panes', '-t', sess, '-F', '#{pane_id}']).trim().split('\n')[0];
   }
   const say = `Use the rapid skill: you are a rider, session rapid/${slug}, already bound to this folder. Your driver is rapid/${lead} on another Mac. Join: collab_send "joined, ready" to ${lead}, then wait for the job.`;
-  const flags = modelArgs(agent, model, effort).map(shq).join(' ');
+  const flags = modelArgs(agent, model, effort, wt).map(shq).join(' ');
   mux(['send-keys', '-t', pane, `${agent}${flags ? ` ${flags}` : ''} ${agent === 'opencode' ? '--prompt ' : ''}${shq(say)}`, 'Enter']);
   let state = '';
   for (let i = 0; i < 60; i++) {
@@ -342,6 +348,9 @@ function add(o) {
   try { checkModel(o.model, o.effort); } catch (e) { die(e.message); }
   const root = rootOf(o.lead);
   const host = o.on ? resolveHost(o.on) : null;
+  // A model that is off or misspelled is caught here, before any window opens.
+  const runs = o.agent || (AGENTS.includes(config().riderAgent) ? config().riderAgent : process.env.OPENCODE_SESSION_ID ? 'opencode' : '');
+  if (!host && runs === 'opencode' && (o.model || o.effort)) { try { opencode('pick', null, o.model, o.effort); } catch (e) { die(e.message); } }
   const slugs = []; for (let i = 0; i < n; i++) slugs.push(freshSlug(root, slugs));
   if (!host) {
     for (const s of slugs) { const b = buildBase(root, o.lead, s); makeSession(root, s, b, o.lead); if (s === slugs[0]) console.log(sayBase(b)); }

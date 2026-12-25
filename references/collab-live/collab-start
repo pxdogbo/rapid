@@ -192,20 +192,27 @@ claude_names() {
   [ "$CLAUDE_NAMES" = "1" ]
 }
 
-# The command typed into a pane to start its agent: launch_cmd <agent> [prompt] [name]
+# The command typed into a pane to start its agent: launch_cmd <agent> [prompt] [name] [dir]
 # The name is the pane's label (pane_label); only Claude Code takes one at launch.
 # RAPID_RIDER_MODEL / RAPID_RIDER_EFFORT (set by `rapid add-rider --model/--effort`)
 # go on the launch line, so they hold for that chat only. Typing /model or
 # /effort into a chat instead saves it as the user's default for every chat.
 launch_cmd() {
-  local m="${RAPID_RIDER_MODEL:-}" e="${RAPID_RIDER_EFFORT:-}"
+  local m="${RAPID_RIDER_MODEL:-}" e="${RAPID_RIDER_EFFORT:-}" a
   case "$1" in
     codex) printf '%q' "$(codex_bin)"
        [ -z "$m" ] || printf ' -m %q' "$m"
        [ -z "$e" ] || { [ "$e" = max ] && e=xhigh; printf ' -c %q' "model_reasoning_effort=\"$e\""; }
        [ -z "${2:-}" ] || printf ' %q' "$2" ;;
     opencode) printf '%q' "$(opencode_bin)"
-       [ -z "$m" ] || printf ' --model %q' "$m"
+       # A rider (it has a dir) runs the model named, else its driver's. OpenCode 2
+       # has no --model, so opencode.mjs makes the chat with the model in it.
+       if [ -n "${4:-}" ]; then
+         local f
+         if f="$(node "$(dirname "$RELAY")/opencode.mjs" args "$4" ${m:+--model "$m"} ${e:+--effort "$e"})"; then
+           [ -z "$f" ] || while IFS= read -r a; do printf ' %q' "$a"; done <<< "$f"
+         else echo "  (it opens on OpenCode's default model instead)" >&2; fi
+       fi
        [ -z "${2:-}" ] || printf ' --prompt %q' "$2" ;;
     *) printf 'claude'
        if [ -n "${3:-}" ] && claude_names; then printf ' --name %q' "$3"; fi
@@ -879,7 +886,7 @@ if [ "$ADD" = "1" ]; then
     LABEL="$(pane_label "${SLUGS[$i]}" "${NEW[$i]}")"
     case "${AGENTS[$i]}" in
       claude) tmux send-keys -t "${NEW[$i]}" "$(launch_cmd claude "" "$LABEL")" Enter ;;
-      *) tmux send-keys -t "${NEW[$i]}" "$(launch_cmd "${AGENTS[$i]}" "$JOIN_WORDS")" Enter ;;
+      *) tmux send-keys -t "${NEW[$i]}" "$(launch_cmd "${AGENTS[$i]}" "$JOIN_WORDS" "" "${WTS[$i]}")" Enter ;;
     esac
   done
   echo "Added ${#SLUGS[@]} pane(s) to '$SESS':"
@@ -942,7 +949,7 @@ for i in "${!PANES[@]}"; do
   LABEL="$(pane_label "${SLUGS[$i]}" "${PANES[$i]}")"
   case "${AGENTS[$i]}" in
     claude) tmux send-keys -t "${PANES[$i]}" "$(launch_cmd claude "" "$LABEL")" Enter ;;
-    *) tmux send-keys -t "${PANES[$i]}" "$(launch_cmd "${AGENTS[$i]}" "$JOIN_WORDS")" Enter
+    *) tmux send-keys -t "${PANES[$i]}" "$(launch_cmd "${AGENTS[$i]}" "$JOIN_WORDS" "" "${WTS[$i]}")" Enter
        (set +e; bind_when_ready "${PANES[$i]}" "${SLUGS[$i]}" "${AGENTS[$i]}") >/dev/null 2>&1 & ;;
   esac
 done

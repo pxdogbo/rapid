@@ -403,6 +403,12 @@ saves those as the user's default for every chat on the Mac. Use the family name
 no flag. A rider on the wrong model is closed and reopened with `--model`. See
 SKILL.md → "A rider's model".
 
+**OpenCode:** with no model named, a rider runs the model its driver is on. To
+name one, give `provider/model` (`--model openuncensored/glm-5.3-flash-uncensored`);
+`--effort` picks the model's variant. A model that is off or misspelled is
+refused before any window opens, with the closest names. The user turns whole
+providers off and on with `rapid providers off|on <name>`.
+
 **Codex and OpenCode riders join by themselves.** They have no `/rapid` command (a
 leading `/` opens their own menu), so the launcher gives them the instruction in
 words as their first message, waits until each is up, and registers its pane.
