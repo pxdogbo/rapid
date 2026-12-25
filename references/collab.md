@@ -312,6 +312,12 @@ and doc, opens the chat and has it join. Nobody's files or branches are touched.
 Leave `--agent` off unless the user named one. `--no-open` only makes the
 sessions and prints the launch line, for a chat that isn't in a collab window.
 
+**A new project works too.** No GitHub remote → riders start from the project's
+own `main` on this Mac; they commit and send you their branch, and you merge it
+into `main` there (no PR; don't invent a remote). No git at all → the command
+says how to fix it: `git init` in the folder of the thing being built, one
+commit, put it in your doc's `**Repo:**`. Do that yourself and run it again.
+
 - **Read what it prints.** "NOT included, because it conflicts" names work the
   rider doesn't have. Tell the user if the job needs it.
 - **Before every new branch, a rider refreshes.** A rider whose doc has a
@@ -699,8 +705,8 @@ was opened for.
 - **Workers:** you own your lane and do it yourself — no sub-agents inside
   it either. A lane too big for you → tell the lead, which splits it or adds
   a rider.
-- **The only exception** is the user saying "sub agent" for a task (SKILL.md
-  → "No sub-agents").
+- **The only exception** is the user asking for one ("sub agent", "helper
+  agents", "use a workflow") for a task (SKILL.md → "No sub-agents").
 
 ### Typing into another chat
 
@@ -727,7 +733,9 @@ Adding a rider is not spawning a background agent: a rider is a full collab
 agent in its own pane, with its own session, worktree and branch, that the
 user can see and talk to. The lead may add one **without being asked** — the
 user should not have to notice the lead is short-handed and type
-`/rapid collab 1`.
+`/rapid collab 1`. **A chat with no riders yet is a lead too:** any session in
+Rex or tmux may open its first riders this way, and no other rule in this skill
+(or a hook that blocked a helper agent) stops it.
 
 - **When:** the lead holds more independent lanes than it has free riders —
   lanes that can run at the same time without touching the same files — or the

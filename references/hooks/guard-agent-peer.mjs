@@ -22,19 +22,26 @@
 // GENERIC ROLE WORDS: "delegate this to the rider" names no slug, so the
 // slug/worktree match misses it — observed live in fresh collabs (the driver
 // spawned a subagent as its "rider"). When a live collab is ACTUALLY running
-// (this session AND at least one peer are registered in
-// ~/.rapid/collab-panes.json with their panes still alive in tmux), the words
+// (this session AND at least one agent of its own collab are registered in
+// ~/.rapid/collab-panes.json with their panes still alive), the words
 // rider/worker/peer/other-agent in a subagent prompt can only mean a live
-// peer, so they block too — with the real peer slugs named in the fix.
+// peer, so they block too — with the real peer slugs named in the fix. Only
+// this driver's own crew counts: chats of other projects are in that file too,
+// and the guard used to offer them as "riders".
 // Technical uses (web/service worker, worker thread, peer dependency/review)
 // are scrubbed first, and outside a running live collab the role words are
 // ignored entirely, so ordinary subagent use never trips it.
 //
 // NO SUB-AGENTS AT ALL (v1.47.0): in a chat that has a rapid session, every
-// Agent/Task/Workflow spawn is blocked unless the user's LATEST message says
-// "sub agent" (subagent / sub-agent). The user wants to see and steer every
-// agent in a session: big work goes to a rider (a visible tmux pane), the rest
-// is done inline. "A rapid chat" = the tool cwd is a session worktree, OR this
+// Agent/Task/Workflow spawn is blocked unless the user's LATEST message asks
+// for one in any usual words (sub agent, helper agent, background agent, a
+// workflow). The user wants to see and steer every agent in a session: big work
+// goes to a rider (a visible tmux or Rex pane), the rest is done inline.
+//
+// THE BLOCK MUST LEAD TO RIDERS (v1.90.0). Observed: a driver told to build an
+// app tried a workflow, was blocked, told the user "they need you to say sub
+// agent" and did three lanes alone. Riders never need permission, so the
+// message leads with the exact command that opens them. "A rapid chat" = the tool cwd is a session worktree, OR this
 // pane is in the collab registry, OR the transcript shows the rapid skill was
 // invoked (`/rapid…` slash command or Skill(rapid)) — so driver panes at the
 // repo root are covered too.
@@ -45,18 +52,22 @@
 
 import { readPayload, toolCwd, sessionForCwd, sessionsDir, rapidHome, expand, block } from './_shared.mjs';
 import { readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { mux, myPane } from '../collab-live/mux.mjs';
 
-const SUB_AGENT_WORD = /\bsub[\s-]?agents?\b/i;
+const RAPID = fileURLToPath(new URL('../collab-live/rapid', import.meta.url));
+
+// The ways the user asks for agents they won't see. "Workflow" alone is an
+// everyday word (a GitHub workflow), so it needs "use a workflow" around it.
+const SUB_AGENT_WORD = /\b(?:sub|helper|background)[\s-]?agents?\b|\b(?:use|run|start|launch|with) (?:a |the |some )?(?:multi-agent )?workflows?\b|\bultracode\b/i;
 const NEGATION = /\b(?:don'?t|doesn'?t|do not|no|never|not|unless|without|instead of|stop|avoid)\b/i;
 
-// The user asked for a sub-agent: some sentence of their latest message says
-// "sub agent" without a negation ("don't use sub agents unless I say sub
-// agent" grants nothing; "use a sub agent for the research" does).
-function asksForSubAgent(text) {
+// The user asked for a sub-agent: some sentence of their latest message names
+// one without a negation ("don't use sub agents unless I say sub agent" grants
+// nothing; "use riders and helper agents" does).
+export function asksForSubAgent(text) {
   return String(text || '')
     .split(/(?<=[.!?\n])\s+/)
     .some((sentence) => SUB_AGENT_WORD.test(sentence) && !NEGATION.test(sentence));
@@ -120,27 +131,40 @@ export function readTranscript(path) {
   return out;
 }
 
-// Peer slugs of a LIVE collab this session is in right now: both this session
-// and the peer are in the pane registry, and the peer's pane still exists in
-// tmux. Empty array = not in a running live collab (role words stay inert).
+function docBody(slug) {
+  for (const p of [join(sessionsDir(), `${slug}.md`), join(sessionsDir(), 'archive', `${slug}.md`)]) {
+    try { return readFileSync(p, 'utf8'); } catch {}
+  }
+  return '';
+}
+const driverIn = (body) => (body.match(/^\*\*Driver:\*\*\s*rapid\/([a-z0-9-]+)/m) || [])[1] || null;
+
+// Everyone in this session's own collab: its driver, the names on the driver's
+// Room line, and every session whose doc names that driver.
+function crewOf(ownSlug) {
+  const lead = driverIn(docBody(ownSlug)) || ownSlug;
+  const room = (docBody(lead).match(/^\*\*Room\*\* ·.*$/m) || [''])[0];
+  const crew = new Set([lead, ...[...room.matchAll(/rapid\/([a-z0-9-]+)/g)].map((m) => m[1])]);
+  for (const f of readdirSync(sessionsDir())) {
+    if (f.endsWith('.md') && driverIn(docBody(f.slice(0, -3))) === lead) crew.add(f.slice(0, -3));
+  }
+  crew.delete(ownSlug);
+  return crew;
+}
+
+// The agents of this session's own collab that are open right now: in the pane
+// registry, with the pane still alive. Empty = not in a running live collab
+// (role words stay inert).
 function liveCollabPeers(ownSlug) {
   try {
     const reg = JSON.parse(readFileSync(join(rapidHome(), 'collab-panes.json'), 'utf8'));
     if (!reg[ownSlug]?.pane) return [];
-    const others = Object.entries(reg).filter(([s]) => s !== ownSlug);
-    if (!others.length) return [];
-    let panes;
-    try {
-      panes = new Set(
-        mux(['list-panes', '-a', '-F', '#{pane_id}']).trim().split('\n')
-      );
-    } catch {
-      return []; // no tmux → nothing live right now
-    }
-    if (!panes.has(reg[ownSlug].pane)) return [];
-    return others.filter(([, i]) => i?.pane && panes.has(i.pane)).map(([s]) => s);
+    const crew = [...crewOf(ownSlug)].filter((s) => reg[s]?.pane);
+    if (!crew.length) return [];
+    const panes = new Set(mux(['list-panes', '-a', '-F', '#{pane_id}']).trim().split('\n'));
+    return panes.has(reg[ownSlug].pane) ? crew.filter((s) => panes.has(reg[s].pane)) : [];
   } catch {
-    return [];
+    return []; // no tmux or Rex → nothing live right now
   }
 }
 
@@ -228,15 +252,31 @@ async function main() {
 }
 
 function blockNoSubAgents(slug) {
+  const lead = slug && driverIn(docBody(slug));
+  const small = `A small job (a lookup, a read, a review) you just do yourself.\n`;
+  const quiet = `Don't stop, don't ask first and don't tell the user to say "sub agent": do the above and say in one line who is on what. See SKILL.md → "No sub-agents".`;
+  if (lead) {
+    block(
+      `rapid guard: hidden helper agents don't run in a rapid session. You are a rider, so your driver adds hands:\n` +
+      `  collab_send("${lead}", "<the lanes that could run at the same time>")   (it opens more riders)\n` +
+      `Meanwhile carry on with your own lane. ` + small + quiet
+    );
+  }
+  if (!myPane()) {
+    block(
+      `rapid guard: hidden helper agents don't run in a rapid session, and riders need Rex or tmux, which this chat isn't in.\n` +
+      `Do the work yourself, one lane at a time.\n` + quiet
+    );
+  }
   const live = slug ? liveCollabPeers(slug) : [];
   block(
-    `rapid guard: no sub-agents in a rapid session — the user hasn't said "sub agent".\n` +
-    `The user wants to see and steer every agent, so:\n` +
-    `  • do it yourself (reads, searches, reviews and fixes included), or\n` +
-    (live.length
-      ? `  • hand it to a rider: collab_send("${live[0]}", "<the lane>")  (riders: ${live.map((s) => 'rapid/' + s).join(', ')}), or add one with \`rider 1\`.\n`
-      : `  • in a live collab (tmux), hand it to a rider or add one with \`rider 1\`.\n`) +
-    `Only when the user's message says "sub agent" may you spawn one. See SKILL.md → "No sub-agents".`
+    `rapid guard: open riders for this instead. Riders are always allowed; hidden helper agents aren't.\n` +
+    `Do it now, one rider per lane that can run on its own:\n` +
+    (slug ? '' : `  0. This chat has no session yet: start one first (SKILL.md → Step 2b).\n`) +
+    `  1. ${RAPID} add-rider --lead ${slug || '<your-slug>'} --count <lanes>\n` +
+    `  2. collab_send("<rider>", "<its lane>") for each, and keep a lane for yourself.\n` +
+    (live.length ? `Already open in your collab: ${live.map((s) => 'rapid/' + s).join(', ')}. Use the free ones first.\n` : '') +
+    small + quiet
   );
 }
 
