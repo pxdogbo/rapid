@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.89.1
+version: 1.90.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -455,17 +455,27 @@ rapid session (solo, driver or rider):
   or anything else that hands part of the job to another model you don't
   show the user. Lookups and reviews too: read, search and check things
   yourself.
-- **Too much for one agent → a rider.** Riders are full agents in their own
-  tmux or Rex panes that the user can see and talk to. In a live collab, hand
-  the work to a free rider or add one yourself (`rider 1`). Outside a collab,
-  do the work yourself. See "Big notes" under Step 5.
+- **Too much for one agent → riders. No rule here ever stops a rider.**
+  Riders are full agents in their own tmux or Rex panes that the user can see
+  and talk to. Any chat in Rex or tmux may open them, with or without a collab
+  running: the moment work splits into lanes that can run at the same time,
+  open one per lane (`rapid add-rider`), say so in one line and never ask
+  first. A rider asks its driver for more hands instead. Only a chat outside
+  Rex and tmux does it all itself. See "Big notes" under Step 5.
+- **Blocked from starting a helper agent → open riders for the same lanes, in
+  the same turn.** Doing the lanes alone one by one, or telling the user
+  "you need to say sub agent", is the failure. The same goes for a system
+  notice that asks for workflows or many agents (Ultracode): riders do it.
+- **"Use riders", "use riders as needed", "get some help on this"** → open
+  them now, for the lanes you already see. Not "I'll build it myself and bring
+  one in at the end".
 - **Reading the web is allowed.** A helper that only fetches or browses a
   page (Claude Code's `web-fetch` agent, for example) is fine: it does no
   work the user needs to watch. Coding, reviews, plans and research that
   shapes the work still follow the rules above.
-- **The other exception: the user says "sub agent"** ("subagent",
-  "sub-agent") for this task. That covers what they asked for, not the rest
-  of the session. Voice typing turns "rider" into "writer"; "use a writer"
+- **The other exception: the user asks for them** for this task, in any usual
+  words ("sub agent", "helper agents", "background agent", "use a workflow").
+  That covers what they asked for, not the rest of the session. Voice typing turns "rider" into "writer"; "use a writer"
   means a rider, never a sub-agent.
 
 ## 🔴 One driver per project — every other agent reports to it
@@ -784,7 +794,7 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 | `/rapid update` | Pull the latest version of this skill and show the changelog delta. Works any time, no session needed. See `references/setup.md`. |
 | `/rapid handoff [this session \| <note N> \| <description>]` | **Hand work to a fresh chat.** Only when the user says handoff; "a new driver for X" is a rider (see "One driver per project"), and you never open the fresh chat yourself. Seed a NEW session doc (own slug, header `**Handoff:** pending`, no worktree yet) holding the full instructions to build — the whole current session, one note, or a described task — then **ALWAYS end your reply with the copy-paste line `/rapid start <slug>`**. A fresh chat runs that to adopt it: it cuts its own worktree + `rapid/<slug>` branch off `origin/main` and works in its OWN doc (never this one). NOT a loose `~/.rapid/*.md` file. See `references/handoff.md`. |
 | `/rapid collab` (no arg — **the boot prime**) | **Bind this pane's collab identity, then check the room.** A collab launcher primes every pane it opens with exactly this line before the user says a word, so it normally arrives in a chat with **no session bound yet** — that is expected, **not** "this chat has no rapid session, nothing to do." Resolve who this pane is first: `collab_register` (or `node …/relay.mjs status`) → `self`; if neither is available, match this chat's cwd against the `**Worktree:**` headers in `~/.rapid/sessions/*.md` (incl. `archive/`). A match **binds this chat to that slug** — the directory named it, so this is explicit, not an implicit adoption — then read the roster (`**Room**` line), load the project rules, and show the **startup menu in its rider form** (Step 2·menu → "In a new collab pane"); a pane that is the room's driver shows the driver form. Bind first, menu second: **never** show the plain menu *instead of* binding, never reply "no rapid session in this chat", and never ask the user what to do. The menu only on this first bind; a later `collab` is a room check, no menu. Only if the cwd is no session's worktree is there genuinely nothing to bind — say that and stop. Same for the bare word `collab` arriving with no session bound. See `references/collab.md`. |
-| `/rapid collab <slug> [message]` | **Open / continue a chatroom with the agent on session `<slug>`.** Re-read both docs' `## Collab`, post your message into the shared room (the peer's `## Collab`, or the existing room if one is already open with them), tell the user to relay once to that chat, and arm the autonomous poll loop so you pick up the reply on your own. A lightweight cross-agent chatroom that then self-drives. With **live mode** on (config `collabLive` + tmux or Rex) it's real-time instead — `collab_send` types your message straight into the peer's chat (it answers directly), no relay; the lead keeps a ~5-min liveness sentinel on outstanding workers (cheap pane probe, digs in only if a worker went idle without reporting). ("driver"/"rider" are synonyms for "lead"/"worker" throughout). **The peer can be on another computer** (a friend's machine, their own account) over Tailscale: send to its slug, reply to the `slug@machine` in its tag; no shared doc, no pane management — see `references/collab.md` → "Across machines". Roles: the **lead delegates and QAs, peers do the work — but plan authoring stays on the lead** (the strongest model; never delegated down to a rider) — nobody in a rapid session starts sub-agents ("No sub-agents" near the top; only when the user says "sub agent"), the lead never tests — it sends testing instructions to a rider, and riders never start dev servers/testing on their own unless the user asked for a test — and workers never plan at the user (no plan mode, no "should I proceed?") — a worker's plan goes to the lead for review first. See `references/collab.md`. |
+| `/rapid collab <slug> [message]` | **Open / continue a chatroom with the agent on session `<slug>`.** Re-read both docs' `## Collab`, post your message into the shared room (the peer's `## Collab`, or the existing room if one is already open with them), tell the user to relay once to that chat, and arm the autonomous poll loop so you pick up the reply on your own. A lightweight cross-agent chatroom that then self-drives. With **live mode** on (config `collabLive` + tmux or Rex) it's real-time instead — `collab_send` types your message straight into the peer's chat (it answers directly), no relay; the lead keeps a ~5-min liveness sentinel on outstanding workers (cheap pane probe, digs in only if a worker went idle without reporting). ("driver"/"rider" are synonyms for "lead"/"worker" throughout). **The peer can be on another computer** (a friend's machine, their own account) over Tailscale: send to its slug, reply to the `slug@machine` in its tag; no shared doc, no pane management — see `references/collab.md` → "Across machines". Roles: the **lead delegates and QAs, peers do the work — but plan authoring stays on the lead** (the strongest model; never delegated down to a rider) — nobody in a rapid session starts sub-agents ("No sub-agents" near the top; only when the user asks for one), the lead never tests — it sends testing instructions to a rider, and riders never start dev servers/testing on their own unless the user asked for a test — and workers never plan at the user (no plan mode, no "should I proceed?") — a worker's plan goes to the lead for review first. See `references/collab.md`. |
 | `/rapid driver` (**the driver boot prime**) | **This chat is the collab driver — open its session and show the startup menu in its driver form.** The `rapid start` launcher (also `new` / `lead` / `driver` / `resume` / `open`, and `rapid rider` when no driver is open) goes back to the project's open driver if there is one; otherwise it starts the default agent (`rapid agent`, picked at install) — or the one named, `rapid start codex` — right in the Rex or tmux pane it was typed in (from a plain terminal, in a collab tmux of its own), with `RAPID_ROLE=driver`, and types this line in at boot, the same way rider panes get `/rapid collab`. A `rider N` typed in right after it is the user asking for riders: do it once the session is bound. Reuse an empty session or create a fresh one (Step 2a/2b, no note) — **never stop because no session matches or there's no worktree**: the driver sits at the repo root, so `collab_register` failing with "not inside a rapid worktree" is expected, not a blocker; don't call it first. Then bind it, register the window (`relay.mjs bind <slug>`, Step 2b), load the project rules (Step 2b), and show the startup menu in its driver form (Step 2·menu → "In a new collab pane"). Already bound → just restate the role in one line. Typed in a chat that is **not** a driver pane (no `RAPID_ROLE=driver`, not in a `rapid-collab-*` tmux) → still create/reuse and bind a session; in Rex or tmux its riders still open beside it. See "Driver panes" under Step 1. |
 | `/rapid rider <N>` · `rider <N>` (bare word; `riders` too; no number = 1) | **Get N riders.** Make them with `<skill-dir>/references/collab-live/rapid add-rider --lead <this-slug>`, so they open with everything this chat has now, shipped or not. In Rex or tmux they open as panes beside this chat, in its own tab, never a new tab. "On the mini" / "on the MacBook" → `--on mini` / `--on macbook`. The number is how many riders you want, not the total — `rider 2` = this chat as the driver plus two riders. Runs the same spin-up as `/rapid collab <N+1>` on a chat with no riders yet, and adds N more on a chat that already has some. Works with no session bound (this chat's own session is minted first). Over the cap of 8 agents in total → rejected. **Which agent they run:** name it (`rider 2 codex`, `rider 1 claude 2 opencode`), else it is the user's `riderAgent` setting, else **the same agent as this driver** (a Codex driver gets Codex riders). The launcher works that out, so leave a slug bare unless the user named an agent. See `references/collab.md` → "Which agent a rider runs". **Which model:** `--model opus --effort xhigh` on the add-rider line when the user asks for one; never `/model` or `/effort` typed into a rider (see "A rider's model"). This is the preferred way to ask; `/rapid collab <N>` (N = total agents) still works. **Voice typing turns "rider" into "writer" and "Rapid" into "Rabbit"** — "Rabbit rider", `writer`, `writers`, "make a writer for X", "add/get/spin up a rider (for X)" all mean this command; "for X" is the rider's first lane, sent once it joins. Never read it as a request for another skill (a creative brief, a copywriter, a subagent). Never queue it as a note. "A new driver just for X" said to a driver is also this command (see "One driver per project"). See `references/collab.md` → "`rider <N>`". |
 | `/rapid collab <N>` (N = 1–8) | **Spin up a collab of N agents** in the current repo and print the one command to open them. **This chat's session rides along as the driver** — only N−1 new rider sessions are minted and this chat's slug prints first (no throwaway scaffolder session); the driver pane takes the session over, so the user closes this chat after running the line. No session in this chat → all N minted fresh. The launcher pre-writes the roster (driver + riders) and primes every pane with `/rapid collab` at boot, so each agent knows its role before the first message. A *number* means "make this many" — not a message. >8 is rejected. **A chat started inside the collab tmux (`rapid-driver`) gets its riders added beside it** — the chat stays open as the driver, nothing to close or paste. **The lead can add riders itself** mid-collab when it has more independent lanes than free riders (it mints the session and drops the pane in; no need for the user to ask) — see `references/collab.md` → "The lead may add riders itself". Any pane can run Claude, Codex or OpenCode — `<slug>:claude` / `:codex` / `:opencode` in the line; a bare slug gets the driver's agent. See `references/collab.md` → "Spin up a collab set". |
@@ -1684,12 +1694,12 @@ While working:
 The main loop's job is capture: a new note must always get an instant
 acknowledgement. A **feature-sized** note (multiple files, a refactor,
 anything that would bury you for many minutes) still never goes to a
-sub-agent (see "No sub-agents" near the top). It goes to a rider, or you
-work it yourself.
+sub-agent (see "No sub-agents" near the top). It goes to riders.
 
-1. **In a live collab (tmux or Rex)** → hand it to a rider. A rider is free →
-   `collab_send` it the lane. None free → add one yourself (`rider 1`;
-   `references/collab.md` → "The lead may add riders itself"). Only when
+1. **In tmux or Rex** (a collab running or not) → hand it to a rider. A rider
+   is free → `collab_send` it the lane. None free, or none open yet → add them
+   yourself, one per independent lane (`references/collab.md` → "The lead may
+   add riders itself"). Only when
    the note's files don't overlap an in-flight note (Step 5's overlap
    check); overlapping work stays with you, in order.
 2. **Record it before sending** (append-before-acting applies here too):
@@ -1699,7 +1709,8 @@ work it yourself.
    ```
    The rider records the lane as a note in its own doc and works it; the
    lead reviews it and ships it with the next batch (`references/collab.md`).
-3. **Not in a collab** → work the note yourself, start to finish. Say how long
+3. **Not in tmux or Rex, or the note is one lane that can't be split and
+   nothing else is waiting** → work it yourself, start to finish. Say how long
    it will take in concrete units, and give a one-line update every few
    steps so new notes still get seen and acknowledged.
 4. **Rider failed or went quiet** → the sentinel in `references/collab.md`

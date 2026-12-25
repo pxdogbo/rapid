@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.90.0 — 2026-12-25
+
+- **Rapid's rules never stop riders.** A driver asked to build an app tried to start helper agents, was blocked, told the user they had to say "sub agent", and did three jobs alone. Now the block hands the agent the exact command that opens riders for those jobs and tells it to run it right away, without asking. Any chat in Rex or tmux may open riders, not only one already in a collab, and "use riders as needed" means now, not at the end.
+- **"Helper agents" counts as asking.** "Use riders and helper agents", "a background agent" or "use a workflow" in your message now allows them; before, only the exact words "sub agent" did.
+- **Only your own riders are offered.** The block used to list chats of other projects as this driver's riders.
+- **Riders open in a brand-new project.** `rapid add-rider` crashed in a project with no GitHub remote. Riders now start from the project's own `main` on this Mac and hand their branch to the driver. A folder without git, or without a first commit, gets the steps to fix it instead of a dead end.
+
 ## 1.89.1 — 2026-12-24
 
 - **`rapid start` in another Rex session says what's actually wrong.** With the project's driver open in a different Rex session, `rapid start` (and `new`, `open`, `resume`) said "you're back in it" even when the Rex app hadn't moved, then buried the fix in brackets. It now says the app didn't switch, leads with the one fix (turn on Remote Control once in Rex → Settings → General; rapid can't turn it on for you), then names the session and pane to pick. It also asks every open Rex app to switch, not only when exactly one is open, so it still works with Rex open on a second Mac or a phone.

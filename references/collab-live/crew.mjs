@@ -93,9 +93,18 @@ function pick(root, tree, commit) {
   const r = git(root, ['merge-tree', '--write-tree', onto, commit]);
   return r.ok ? r.out.split('\n')[0] : null;
 }
+const hasRemote = (root) => git(root, ['remote', 'get-url', 'origin']).ok;
+// What riders start from: main on GitHub, or the project's own main when it has
+// no remote (a new project that only lives on this Mac).
+function trunk(root) {
+  const b = ['origin/main', 'origin/master', 'main', 'master', 'HEAD'].find((x) => git(root, ['rev-parse', '-q', '--verify', `${x}^{commit}`]).ok);
+  if (!b) throw new Error(`${root} has no commit yet, and riders each start from a copy of the last one. Make the first commit there, then run this again.`);
+  return b;
+}
 function buildBase(root, lead, rider) {
-  const fetched = git(root, ['fetch', '-q', 'origin', 'main']).ok;
-  const main = must(root, ['rev-parse', 'origin/main']);
+  const remote = hasRemote(root);
+  const fetched = !remote || git(root, ['fetch', '-q', 'origin', 'main']).ok || git(root, ['fetch', '-q', 'origin']).ok;
+  const main = must(root, ['rev-parse', trunk(root)]);
   let tree = must(root, ['rev-parse', `${main}^{tree}`]);
   const took = [], left = [];
   for (const who of roster(lead)) {
@@ -128,12 +137,13 @@ function buildBase(root, lead, rider) {
   const old = git(root, ['rev-parse', '-q', '--verify', ref]).out;
   const same = old && git(root, ['rev-parse', `${old}^{tree}`]).out === tree && git(root, ['merge-base', '--is-ancestor', main, old]).ok;
   if (!same) must(root, ['update-ref', ref, sha]);
-  return { ref, sha: same ? old : sha, took, left, fetched };
+  return { ref, sha: same ? old : sha, took, left, fetched, remote };
 }
 function sayBase(b) {
   const out = [b.took.length ? `Starts from the latest main plus ${b.took.length} unshipped change(s): ${b.took.join(', ')}.` : 'Starts from the latest main (nothing unshipped to add).'];
   if (b.left.length) out.push(`⚠️ NOT included, because it conflicts with newer work: ${b.left.join(', ')}. Say so if the job needs it.`);
   if (!b.fetched) out.push("⚠️ Couldn't reach GitHub, so main may be a little old.");
+  if (!b.remote) out.push('This project has no GitHub remote, so nobody opens a PR: a rider commits and sends you its branch, and you merge it into main here.');
   return out.join('\n');
 }
 
@@ -158,7 +168,7 @@ function makeSession(root, slug, base, driver, driverHost) {
     let cur = ''; try { cur = readFileSync(ex, 'utf8'); } catch {}
     if (!/^\/node_modules$/m.test(cur)) { mkdirSync(dirname(ex), { recursive: true }); appendFileSync(ex, `${cur && !cur.endsWith('\n') ? '\n' : ''}/node_modules\n`); }
   }
-  const held = base.took.length > 0;
+  const held = base.took.length > 0 || !base.remote;
   mkdirSync(sessionsDir(), { recursive: true });
   writeFileSync(join(sessionsDir(), `${slug}.md`), `# rapid/${slug}
 
@@ -313,7 +323,12 @@ function rootOf(slug) {
   const repo = path && expand(header(readFileSync(path, 'utf8'), 'Repo'));
   const dir = repo && existsSync(repo) ? repo : process.cwd();
   const common = git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  if (!common.ok) die('not in a project (git repo).');
+  if (!common.ok) {
+    die(`${dir} isn't a git project, and riders each need their own copy of one. Fix it yourself, no need to ask:
+  1. In the folder of the thing being built (not a parent that holds several projects): git init -b main, add a .gitignore, commit. It stays on this Mac.
+  2. Put that folder in the **Repo:** line of rapid/${slug}'s session doc.
+  3. Run this again.`);
+  }
   return dirname(common.out);
 }
 function away(slug) { return readJson(AWAY)[slug] || die(`no away rider called ${slug}.`); }
@@ -377,13 +392,13 @@ function base(slug) {
   const d = (header(body, 'Driver') || '').match(/^rapid\/([a-z0-9-]+)(?: via (\S+@[\d.]+))?$/);
   const ref = `refs/rapid/base/${slug}`;
   let note;
-  if (!d) { git(root, ['fetch', '-q', 'origin', 'main']); return console.log('origin/main'); }
+  if (!d) { git(root, ['fetch', '-q', 'origin', 'main']); return console.log(trunk(root)); }
   if (!d[2]) note = sayBase(buildBase(root, d[1], slug));
   else {
     try { note = there(d[2], 'away-sync', { slug }).msg; } catch (e) { note = `⚠️ Couldn't reach the driver's Mac, so this is the code from last time. (${e.message})`; }
   }
   console.error(note);
-  console.log(git(root, ['rev-parse', '-q', '--verify', ref]).ok ? ref : 'origin/main');
+  console.log(git(root, ['rev-parse', '-q', '--verify', ref]).ok ? ref : trunk(root));
 }
 function sync(slug) {
   const a = readJson(AWAY)[slug];
