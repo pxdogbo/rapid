@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.91.0 — 2026-12-25
+
+- **Turn OpenCode model providers off and on.** `rapid providers off venice vercel` hides every model from providers you have no credits for, in every OpenCode chat and rider. `rapid providers on venice` brings them back when you add credits; keys are kept. `rapid providers` shows what is on and off. It takes effect within a second and doesn't interrupt open chats.
+- **OpenCode riders open again when a model is named.** OpenCode 2 removed the `--model` launch flag, so `rapid add-rider --model …` opened windows that quit at once. The launcher now makes the rider's chat with the model already in it.
+- **An OpenCode rider runs its driver's model** when you don't name one, instead of OpenCode's default, so a driver no longer has to pick from the whole list. A model that is off or misspelled is refused before any window opens, with the closest names.
+
 ## 1.90.0 — 2026-12-25
 
 - **Rapid's rules never stop riders.** A driver asked to build an app tried to start helper agents, was blocked, told the user they had to say "sub agent", and did three jobs alone. Now the block hands the agent the exact command that opens riders for those jobs and tells it to run it right away, without asking. Any chat in Rex or tmux may open riders, not only one already in a collab, and "use riders as needed" means now, not at the end.

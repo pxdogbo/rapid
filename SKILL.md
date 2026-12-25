@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.90.0
+version: 1.91.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -509,12 +509,15 @@ never showed up.
 
 - **Pick the model when the rider opens:** `rapid add-rider --lead <slug>
   --model opus --effort xhigh`. It goes on the launch line (`claude --model …
-  --effort …`, `codex -m … -c model_reasoning_effort=…`, `opencode --model …`)
+  --effort …`, `codex -m … -c model_reasoning_effort=…`; for OpenCode the launcher makes the
+  chat with the model already in it)
   and holds for that chat only. "Rider 1 on Opus at xhigh", "use the best model
   for it" → these flags.
 - **Use the family name** (`opus`, `sonnet`, `haiku`) so it moves up with new
   versions. A version number (`claude-opus-5-5`) only when the user names one.
-- **No model asked for → no flag;** the rider uses the user's own default.
+- **No model asked for → no flag;** the rider uses the user's own default. An
+  OpenCode rider uses the model its driver is on, so never go through the model
+  list to pick one, and never write a model into the project's `opencode.json`.
 - **A rider already running on the wrong model:** close it (`rapid close
   <slug>`) and open a new one with `--model`. Never switch it in place.
 - A hook blocks `/model` or `/effort` typed into another chat, unless the
@@ -799,6 +802,7 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 | `/rapid rider <N>` · `rider <N>` (bare word; `riders` too; no number = 1) | **Get N riders.** Make them with `<skill-dir>/references/collab-live/rapid add-rider --lead <this-slug>`, so they open with everything this chat has now, shipped or not. In Rex or tmux they open as panes beside this chat, in its own tab, never a new tab. "On the mini" / "on the MacBook" → `--on mini` / `--on macbook`. The number is how many riders you want, not the total — `rider 2` = this chat as the driver plus two riders. Runs the same spin-up as `/rapid collab <N+1>` on a chat with no riders yet, and adds N more on a chat that already has some. Works with no session bound (this chat's own session is minted first). Over the cap of 8 agents in total → rejected. **Which agent they run:** name it (`rider 2 codex`, `rider 1 claude 2 opencode`), else it is the user's `riderAgent` setting, else **the same agent as this driver** (a Codex driver gets Codex riders). The launcher works that out, so leave a slug bare unless the user named an agent. See `references/collab.md` → "Which agent a rider runs". **Which model:** `--model opus --effort xhigh` on the add-rider line when the user asks for one; never `/model` or `/effort` typed into a rider (see "A rider's model"). This is the preferred way to ask; `/rapid collab <N>` (N = total agents) still works. **Voice typing turns "rider" into "writer" and "Rapid" into "Rabbit"** — "Rabbit rider", `writer`, `writers`, "make a writer for X", "add/get/spin up a rider (for X)" all mean this command; "for X" is the rider's first lane, sent once it joins. Never read it as a request for another skill (a creative brief, a copywriter, a subagent). Never queue it as a note. "A new driver just for X" said to a driver is also this command (see "One driver per project"). See `references/collab.md` → "`rider <N>`". |
 | `/rapid collab <N>` (N = 1–8) | **Spin up a collab of N agents** in the current repo and print the one command to open them. **This chat's session rides along as the driver** — only N−1 new rider sessions are minted and this chat's slug prints first (no throwaway scaffolder session); the driver pane takes the session over, so the user closes this chat after running the line. No session in this chat → all N minted fresh. The launcher pre-writes the roster (driver + riders) and primes every pane with `/rapid collab` at boot, so each agent knows its role before the first message. A *number* means "make this many" — not a message. >8 is rejected. **A chat started inside the collab tmux (`rapid-driver`) gets its riders added beside it** — the chat stays open as the driver, nothing to close or paste. **The lead can add riders itself** mid-collab when it has more independent lanes than free riders (it mints the session and drops the pane in; no need for the user to ask) — see `references/collab.md` → "The lead may add riders itself". Any pane can run Claude, Codex or OpenCode — `<slug>:claude` / `:codex` / `:opencode` in the line; a bare slug gets the driver's agent. See `references/collab.md` → "Spin up a collab set". |
 | `/rapid rider-agent <claude\|codex\|opencode\|same>` (also in words: "riders should always be Codex") | **Set which agent new riders run** when the user doesn't name one. Run `<skill-dir>/references/collab-live/rapid rider-agent <x>` and say the line it prints. `same` (the default) = the driver's own agent. Riders already open keep theirs. |
+| `/rapid providers` · `/rapid providers off <name>…` / `on <name>…` (also in words, any chat, no session needed: "hide the Venice models", "I'm out of Vercel credits", "too many models", "I added credits to Venice") | **Turn OpenCode's model providers off and on.** Run `<skill-dir>/references/collab-live/rapid providers off venice vercel` and say what is on and off now. Off hides all of that provider's models from every OpenCode chat and rider; the key is kept, so `on` brings them back at once. Never `opencode reload`: it cuts off the step every open chat is on. |
 | `/rapid close [<slug>]` · "close / delete / clear the riders", "close `<slug>`" (never a note to queue) | **Close finished riders now.** Driver only. Run `<skill-dir>/references/collab-live/rapid close [<slug>…]`: it closes each rider whose work is all on `main` (window, worktree, local branches; its doc is archived) and prints why any other stays. Riders also close by themselves after 30 idle minutes. Work left and the user still wants it gone → add `--anyway` with the slug: the window closes, worktree and branch stay. Never `tmux kill-pane` a rider. See `references/collab.md` → "Closing finished riders". |
 | `/rapid layout <columns\|main-left\|main-top\|rows\|grid>` (also in words: "stack the riders", "put the driver on the left") | **Arrange the collab's panes, and keep it that way** when riders come and go. Run `<skill-dir>/references/collab-live/rapid layout <x>`. `main-left` = driver big on the left, riders stacked on the right. |
 | `/rapid collab setup` | **Enable live mode** (one time): register the `rapid-collab` relay MCP, set `collabLive: true`, verify tmux or Rex. The skill also offers this automatically the first time collab is used without it configured. See `references/setup.md` → "Enabling live collab". |
