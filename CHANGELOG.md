@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.93.0 — 2026-12-26
+
+- **A rider stopped by a permission check tells its driver at once.** When auto mode refused something, or a permission dialog opened, the rider just sat there until you happened to look. Now the driver gets a message with the exact action, and asks you if the job needs it.
+- **Answer in the driver's chat.** Say yes to a refused action there and the driver does it itself, where your yes counts. Before, you had to find the rider and type "yes" in its chat. For an open dialog, the driver brings that chat to the front and says which key to press.
+- **`rapid blocked`** lists everything that is blocked, in every project.
+- **Nothing is approved for you.** Rapid only reports blocks. It never presses a key in a dialog, retries a refused action or changes your permission settings by itself.
+
 ## 1.92.0 — 2026-12-26
 
 - **Riders talk only to their driver.** Riders kept ending their turns with full reports and questions ("I need your OK on two things") in their own chat, where nobody reads them. Every report, answer and question now goes to the driver, which passes it on to you; a rider's chat gets one short line per turn. This holds when you type in a rider's chat too, unless you say "answer here".

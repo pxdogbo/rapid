@@ -40,6 +40,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { mux, arranged } from './mux.mjs';
+import { DIALOG, add, clear, open, tellDriver } from './blocked.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RELAY = join(HERE, 'relay.mjs');
@@ -324,12 +325,30 @@ function closeRider(session, r, { keepWork, why }) {
   return msg;
 }
 
+// A rider sitting on a dialog no hook reported (OpenCode, a sandbox network
+// question): tell its driver. Seen by the watcher, so within five minutes.
+function stuckAtDialog(list) {
+  for (const r of list) {
+    try {
+      const at = tmux('capture-pane', '-p', '-J', '-t', r.pane).out.trimEnd().split('\n').slice(-20);
+      const known = open().some((b) => b.slug === r.slug && b.kind === 'waiting');
+      const box = run(process.execPath, [RELAY, 'box', r.pane]).out;
+      if (box === 'busy' || box === 'empty' || !at.some((l) => DIALOG.test(l))) { if (known) clear((b) => b.slug === r.slug && b.kind === 'waiting'); continue; }
+      const driver = (r.body.match(/^\*\*Driver:\*\*\s*rapid\/([\w-]+)/m) || r.body.match(/driver: rapid\/([\w-]+) \(you are a rider/))?.[1];
+      if (known || !driver) continue;
+      const { item, fresh } = add({ slug: r.slug, driver, project: r.wt.split('/').at(-2), kind: 'waiting', agent: r.cmd, tool: 'dialog on its screen', what: at.map((l) => l.trim()).filter(Boolean).slice(-10).join('\n'), reason: '' });
+      if (fresh) tellDriver(item, r.wt);
+    } catch {} // one unreadable chat must not stop the pass
+  }
+}
+
 // One watcher pass. Idle time is measured here: the chat above the box (which
 // holds still on an idle agent) has to stay the same for the whole window.
 function tick(session) {
   const cfg = readJson('config.json');
   const now = riders(session);
   if (!now) return 0;
+  stuckAtDialog(now.list);
   if (cfg.autoCloseRiders === false) return now.list.length;
   const limit = (Number(cfg.riderIdleMinutes) || 30) * 60_000;
   // A chat opened before a typing fix can still leave a message unsent in

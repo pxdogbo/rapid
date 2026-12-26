@@ -26,6 +26,7 @@
 #   rapid dash [all|PROJECT] --open [--rex]   open it beside the chat in Rex or in a separate terminal
 #   rapid build [--here|on|off|...]    put the app on your phone now; on/off = the default (rapid build help)
 #   rapid list                         this repo's riders, and why each one is still open
+#   rapid blocked [B3|open B3|clear B3]   what permission checks stopped, in every project
 #   rapid close [slug] [--anyway]      close finished riders now (they also close by themselves)
 #   rapid layout [name]                arrange the chats: columns, main-left, main-top, rows, grid
 #   rapid resume --riders              bring back a killed collab tab with its riders
@@ -230,6 +231,7 @@ c.agent=process.argv[1];fs.mkdirSync(d,{recursive:true});fs.writeFileSync(f,JSON
     if [ "$VERB" = list ] && [ -s "$HOME/.rapid/away-riders.json" ]; then node "$HERE/crew.mjs" list; fi
     SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which)" || exit $?
     exec node "$HERE/riders.mjs" "$VERB" --session "$SESS" "$@" ;;
+  blocked|permissions) exec node "$HERE/blocked.mjs" "$@" ;;
   providers) exec node "$HERE/opencode.mjs" providers "$@" ;;
   rider-agent)
     exec node -e '

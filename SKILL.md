@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.92.0
+version: 1.93.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -519,6 +519,41 @@ lost until they stumble on it.
   delivered) → you're a normal chat again and talk to the user yourself.
 - The `rider-voice` hook enforces this.
 
+### 🔴 A blocked permission — the driver hears it at once, only the user says yes
+
+When auto mode refuses a rider's action, or a permission dialog opens in its
+chat, a hook sends the driver `[blocked B3] …`. `rapid blocked` lists every
+open block in every project; say it yourself for `blocked` / "what's blocked?" /
+"any permission problems?".
+
+**Driver, on `[blocked B3]`:**
+1. Read the exact action: `rapid blocked B3`. Judge by the command, not by how
+   the rider describes it.
+2. **The job doesn't need it** → tell the rider to leave it, `rapid blocked
+   clear B3`, and don't bother the user.
+3. **The job needs it** → make it the first line of your next reply: what would
+   happen, to what, why, and the check's reason. Ask about that one action, and
+   put it in your doc as a `[!]` note. Never "approve everything".
+4. **The user says yes to a refused action (auto mode)** → do exactly that
+   action yourself, in your own chat, where their yes was given and your own
+   check can see it. Then tell the rider and clear it. Don't send the rider
+   "the user said yes, retry": its check rightly doesn't count another
+   agent's word. Refused in your chat too → step 5.
+5. **A dialog is waiting, or your chat was refused too** → `rapid blocked open
+   B3` puts that chat in front and prints what the user presses there. Say it in
+   the first line; the user presses it.
+6. **The user says no** → tell the rider, clear it, find another way to the goal
+   that doesn't do the refused thing.
+
+**Never:** answer a dialog in another chat, press keys in it, retry a refused
+action in another form or through another agent, or edit permission settings on
+your own. **The same harmless action keeps getting refused** → offer the user one
+permanent rule: show the exact rule and what it would allow, and add it only
+when they say yes to that rule.
+
+**Rider:** the driver already knows, so don't report it again. Carry on with
+everything that doesn't need it, and wait for the driver on that one item.
+
 ## 🔴 A rider's model — set it at launch, never with /model
 
 **Never type `/model` or `/effort` into any chat** (a rider's pane, another
@@ -801,6 +836,7 @@ went from 60 GB free to 7 GB in two weeks this way (what piled up is in
 | `page` / `board` (bare word, mid-session) | Print the link to this session's **live page** (`page`) or to the **board** of every live session (`board`) — the sesh dashboards the `session-page` hook keeps current. One line each; nothing else. Silent no-op note if session pages aren't set up. See `references/pages.md`. |
 | `ticket <text>` (or "add a ticket", "save this for later", "put … on the list"; any chat in a project, session or not) | **Save a change for later** on the project's ticket list with `node <skill-dir>/references/tickets.mjs add …`. Never a session note, never started now, and no autoship activity: reply with the one line the script prints and carry on. P1 for "urgent/important", P3 for "someday/nice to have", else P2. See `references/tickets.md`. |
 | `tickets` / "review the tickets" / "top 2 tickets" / `fix T<n>` | **Read or pick up tickets.** `list` (or `list --top N`) shows them highest priority first, with a short recommendation. `fix T3` runs `take T3 --slug <slug>` and works it as a note with the detail line `  - ticket: T3`; shipping that note closes the ticket. See `references/tickets.md`. |
+| `blocked` ("what's blocked?", "permission problems?"; any time) | **What permission checks stopped, in every project.** Run `<skill-dir>/references/collab-live/rapid blocked` and say each one in plain words with what you need. See "A blocked permission". |
 | `rules` (bare word, mid-session) | List this repo's **project rules** (standing orders every session here follows, any model), grouped by file. See `references/rules.md`. |
 | `rule <text>` (or "from now on in this project…", "every session here should…") | **Add a project rule.** Default: the repo's `.rapid/rules.md`, added as a note and shipped like one, so every teammate and model gets it. "Just for me" → the personal `~/.rapid/projects/<repo-name>.md`, written directly. Applies to this session at once. See `references/rules.md`. |
 | `link` / `link <N>` (bare word, mid-session) | Print the URL(s) of recent PRs opened from **this chat's** session, newest first — and, when the repo is a web project, the project's dev and production URLs (resolved from local config only, cached in the doc's `**Links:**` header). See `references/notes.md`. |

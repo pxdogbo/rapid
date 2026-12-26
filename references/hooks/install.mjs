@@ -39,12 +39,14 @@ export const HOOKS = [
   { event: 'PreToolUse', matcher: 'AskUserQuestion|EnterPlanMode|ExitPlanMode|SendUserFile|PushNotification|request_user_input|question', scripts: ['rider-voice.mjs'] },
   { event: 'PostToolUse', matcher: 'Bash', scripts: ['mark-pushed.mjs', 'reconcile-notes.mjs', 'exclude-node-modules.mjs', 'compact-peers.mjs', 'reap.mjs --hook'] },
   { event: 'PostToolUse', matcher: 'Write|Edit|MultiEdit|Bash|apply_patch', scripts: ['session-page.mjs', 'register-pane.mjs'] },
-  { event: 'Stop', scripts: ['autoship-arm.mjs', 'rider-voice.mjs'] },
+  { event: 'PermissionRequest', scripts: ['permission-watch.mjs'], only: ['Claude Code', 'Codex'] },
+  { event: 'PermissionDenied', scripts: ['permission-watch.mjs'], only: ['Claude Code'] },
+  { event: 'Stop', scripts: ['autoship-arm.mjs', 'rider-voice.mjs', 'permission-watch.mjs'] },
   { event: 'Stop', refusal: true },
   { event: 'UserPromptSubmit', scripts: ['skill-refresh.mjs', 'rider-voice.mjs'] },
 ];
 
-const OURS = /references\/hooks\/(guard-git-add|guard-sealed-pr|guard-agent-peer|guard-new-chat|mark-pushed|reconcile-notes|exclude-node-modules|compact-peers|reap|session-page|register-pane|autoship-arm|rider-voice|refusal-check|skill-refresh)\.mjs\b/;
+const OURS = /references\/hooks\/(guard-git-add|guard-sealed-pr|guard-agent-peer|guard-new-chat|mark-pushed|reconcile-notes|exclude-node-modules|compact-peers|reap|session-page|register-pane|autoship-arm|rider-voice|permission-watch|refusal-check|skill-refresh)\.mjs\b/;
 const isOurs = (h) => OURS.test(String(h?.command || '')) || String(h?.prompt || '').startsWith(JUDGE_MARK);
 
 // ── Paths ────────────────────────────────────────────────────────────────
@@ -109,6 +111,7 @@ function withOurs(cfg, harness) {
   const out = withoutOurs(cfg);
   out.hooks ??= {};
   for (const h of HOOKS) {
+    if (h.only && !h.only.includes(harness.name)) continue;
     const hooks = h.refusal ? [harness.entry(h)] : h.scripts.map((s) => ({ type: 'command', command: commandFor(s) }));
     const group = h.matcher ? { matcher: h.matcher, hooks } : { hooks };
     (out.hooks[h.event] ??= []).push(group);
@@ -276,7 +279,7 @@ export const RapidHooks = async ({ client, directory }) => ({
 export function opencodePlugin(major = opencodeMajor()) {
   // The refusal check needs the reply text; OpenCode 2's idle hook doesn't
   // carry it, so there only autoship runs at the end of a turn.
-  const spec = HOOKS.filter((h) => h.event !== 'UserPromptSubmit' && !(h.refusal && major >= 2))
+  const spec = HOOKS.filter((h) => h.event !== 'UserPromptSubmit' && !h.only && !(h.refusal && major >= 2))
     .map((h) => ({ event: h.event, matcher: h.matcher, scripts: h.refusal ? ['refusal-check.mjs'] : h.scripts }));
   return `// rapid hooks for OpenCode ${major}. Written by rapid's hooks/install.mjs: re-run
 // that instead of editing this file. It calls the same scripts the other
