@@ -109,6 +109,35 @@ function section(body, name) {
   return m ? m[1] : '';
 }
 
+// Notes this session handed to another one: a detail line `- handed to: rapid/<slug>`
+// under the note, when that session exists. They are the other session's to
+// finish. Returns the doc without them, and the branches they name (their
+// commits may not be on main yet, so those branches must be kept).
+export function withoutHanded(slug, body) {
+  const lines = body.split('\n');
+  const start = lines.findIndex((l) => l.trim() === '## Notes');
+  const kept = lines.slice(0, start + 1);
+  const branches = new Set();
+  let i = start + 1;
+  while (start !== -1 && i < lines.length && !lines[i].startsWith('## ')) {
+    let end = i + 1;
+    if (/^- \[.\]/.test(lines[i])) while (end < lines.length && !/^(- \[.\]|## )/.test(lines[end])) end++;
+    const note = lines.slice(i, end);
+    const to = note.join('\n').match(/^\s+- handed to:\s*`?rapid\/([\w-]+)/m)?.[1];
+    const taken = to && to !== slug && [join(sessionsDir(), `${to}.md`), join(sessionsDir(), 'archive', `${to}.md`)].some(existsSync);
+    if (taken) for (const m of note.join('\n').matchAll(/\bbranch:\s*`?(rapid\/[\w./-]+)/g)) branches.add(m[1]);
+    else kept.push(...note);
+    i = end;
+  }
+  return { body: start === -1 ? body : [...kept, ...lines.slice(i)].join('\n'), branches };
+}
+// Has this session had work, and is every note of it finished or handed over?
+export function allNotesDone(slug, body) {
+  const boxes = [...section(body, 'Notes').matchAll(/^- \[(.)\]/gm)];
+  const left = [...section(withoutHanded(slug, body).body, 'Notes').matchAll(/^- \[(.)\]/gm)];
+  return boxes.length > 0 && left.every((m) => 'xc-'.includes(m[1]));
+}
+
 export function parseDoc(slug, body, limit = 500) {
   const notes = [];
   for (const line of section(body, 'Notes').split('\n')) {

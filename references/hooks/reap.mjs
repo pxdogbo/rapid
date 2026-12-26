@@ -23,7 +23,7 @@
 // WHAT CAN NEVER BE LOST: a worktree with uncommitted or untracked work is
 // kept; a branch is deleted only when every change on it is already in
 // origin/main; a worktree a process is sitting in is kept; a session with
-// queued, parked or blocked notes, an unread inbox note or a pending hand-off
+// queued, unfinished, parked or blocked notes, an unread inbox note or a pending hand-off
 // is kept; anything touched in the last few hours is kept. Remote branches and
 // open PRs are never touched. A wrong guess here can only ever KEEP too much.
 //
@@ -36,7 +36,12 @@
 //
 // An untracked file that is a byte-identical copy of the same path in the main
 // checkout (a tool's config folder, an env file) is not the user's work and
-// does not count as uncommitted.
+// does not count as uncommitted. An older copy of the main checkout's agent
+// settings (.codex, .agents, …) doesn't either: it is moved to
+// ~/.rapid/leftovers/<slug>/ before the worktree goes, so nothing is lost.
+//
+// A note handed to another session (`- handed to: rapid/<slug>`) doesn't hold
+// a worktree. A branch it names stays, even when it is not on main.
 //
 // USAGE
 //   node reap.mjs                      dry run for the repo in cwd: prints the plan
@@ -55,10 +60,11 @@
 
 import {
   readFileSync, writeFileSync, existsSync, readdirSync, statSync, lstatSync,
-  mkdirSync, renameSync, rmSync, appendFileSync, realpathSync, utimesSync,
+  mkdirSync, renameSync, rmSync, cpSync, appendFileSync, realpathSync, utimesSync,
 } from 'node:fs';
 import { join, basename, dirname, resolve } from 'node:path';
 import { syncTickets } from '../tickets.mjs';
+import { withoutHanded } from '../sessions.mjs';
 import { homedir } from 'node:os';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -131,10 +137,12 @@ function sessionDocs(root) {
     if (!file.endsWith('.md')) continue;
     const path = join(dir, file);
     let body; try { body = readFileSync(path, 'utf8'); } catch { continue; }
-    const repo = (body.match(/^\*\*Repo:\*\*\s*(\S+)/m) || [])[1];
-    if (expand(repo) !== root) continue;
-    const wt = (body.match(/^\*\*Worktree:\*\*\s*(\S+)/m) || [])[1];
-    docs.push({ slug: file.replace(/\.md$/, ''), path, body, wt: wt && wt !== 'n/a' ? expand(wt) : null });
+    // A folder name can hold a space; some docs have a remark after the path.
+    const paths = (name) => { const v = (body.match(new RegExp(`^\\*\\*${name}:\\*\\*[ \\t]*(.+?)[ \\t]*$`, 'm')) || [])[1]; return v ? [expand(v), expand(v.split(/\s/)[0])] : []; };
+    if (!paths('Repo').includes(root)) continue;
+    const [full, first] = paths('Worktree');
+    const wt = full && existsSync(full) ? full : first;
+    docs.push({ slug: file.replace(/\.md$/, ''), path, body, wt: wt && wt !== 'n/a' ? wt : null });
   }
   return docs;
 }
@@ -154,6 +162,7 @@ function docHold(body) {
   if (/^\s*- \[p\]/m.test(notes)) return 'has a parked note';
   if (/^\s*- \[!\]/m.test(notes)) return 'has a blocked note';
   if (/^- \[ \]/m.test(notes)) return 'has queued notes';
+  if (/^- \[~\]/m.test(notes)) return 'has a note in progress';
   if (/^\s*- \[ \]/m.test(section('Inbox'))) return 'has an unread inbox note';
   return null;
 }
@@ -238,18 +247,28 @@ function heavyDirs(wt) {
   return found;
 }
 
+// Agent settings copied in from the main checkout, which has since moved on.
+// A file main doesn't have (a new skill, say) is the user's work.
+const SETTINGS = /^\.(codex|agents|claude|cursor|opencode)(\/|$)/;
+function oldSettings(root, wt, path) {
+  if (!SETTINGS.test(path)) return false;
+  const files = git(wt, ['ls-files', '-z', '--others', '--exclude-standard', '--', path]);
+  const list = files.out.split('\0').filter(Boolean);
+  return files.ok && list.length > 0 && list.every((f) => existsSync(join(root, f)));
+}
+
 // Split `git status --porcelain` into real work and copies of main-checkout files.
 function workState(root, wt) {
   const st = git(wt, ['status', '--porcelain']);
   if (!st.ok) return null;
-  const real = []; const copies = [];
+  const real = []; const copies = []; const settings = [];
   for (const line of st.out.split('\n').filter(Boolean)) {
     const path = line.slice(3).replace(/^"|"$/g, '');
     const same = line.startsWith('??') && existsSync(join(root, path))
       && run('diff', ['-rq', join(wt, path), join(root, path)], { timeout: 20_000 }).ok;
-    (same ? copies : real).push(path);
+    (same ? copies : line.startsWith('??') && oldSettings(root, wt, path) ? settings : real).push(path);
   }
-  return { real, copies };
+  return { real, copies, settings };
 }
 
 // Is every commit on `ref` also in one of this session's merged batch PRs?
@@ -358,7 +377,8 @@ function shipState(root, doc, ctx) {
     return { verdict: 'unknown — its worktree and branches are gone and no PR is recorded', flips, batches };
   }
   if (!reasons.length) for (const note of loose) flips.push({ note, pr: null, nothing: true });
-  const open = notes.filter((n) => [' ', '~', '!', 'p'].includes(n.box)).map((n) => n.n);
+  const handedOver = (n) => { const text = lines.slice(n.at, n.end + 1).join('\n'); return !withoutHanded(doc.slug, `## Notes\n${text}`).body.includes('- ['); };
+  const open = notes.filter((n) => [' ', '~', '!', 'p'].includes(n.box) && !handedOver(n)).map((n) => n.n);
   const tail = open.length ? ` · still open: note${open.length > 1 ? 's' : ''} ${open.join(', ')}` : '';
   const verdict = reasons.length ? `no — not on main: ${describe(reasons)}${tail}` : `yes — all committed work is on main${tail}`;
   return { verdict, flips, batches, slug: doc.slug, ownerOf };
@@ -509,7 +529,7 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
       // Ignore only known build output. In particular keep ignored .env files,
       // private settings, and any untracked files even if copied from main.
       const extra = git(wt.path, ['status', '--porcelain', '--ignored', '--untracked-files=normal']);
-      if (!extra.ok || work.copies.length || extra.out.split('\n').some(line => line &&
+      if (!extra.ok || work.copies.length || work.settings.length || extra.out.split('\n').some(line => line &&
           (!line.startsWith('!! ') || !line.endsWith('/') || !HEAVY.includes(basename(line.slice(3)))))) {
         keep('local changes or private files'); continue;
       }
@@ -517,6 +537,11 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
     const dirty = work.real.length;
     const removeWorktree = () => { // copies of main-checkout files would make git refuse
       for (const c of work.copies) rmSync(join(wt.path, c), { recursive: true, force: true });
+      for (const s of work.settings) {
+        const to = join(rapidHome(), 'leftovers', `${slug}-${Date.now()}`, s);
+        cpSync(join(wt.path, s), to, { recursive: true });
+        rmSync(join(wt.path, s), { recursive: true, force: true });
+      }
       return git(root, ['worktree', 'remove', wt.path]);
     };
     const doc = docs.find((d) => d.wt === wt.path) || docs.find((d) => d.slug === slug && !d.wt);
@@ -547,12 +572,15 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
       continue;
     }
 
-    const hold = doc && docHold(doc.body);
+    const own = doc ? withoutHanded(doc.slug, doc.body) : { branches: new Set() };
+    const hold = doc && docHold(own.body);
     if (hold) { keep(hold); stripIfIdle(); continue; }
     const mine = localBranches.filter((b) => ownerOf(b) === slug);
     const driver = driverOf(doc?.body); // a rider's work ships in its driver's batch PRs
     const batches = merged.prs.filter((pr) => ownerOf(pr.branch) === slug || (driver && ownerOf(pr.branch) === driver));
-    const unshipped = [wt.head, ...mine].filter((ref) => ref && !shipped(ref) && !inMergedBatch(root, ref, batches));
+    const open = (ref) => ref && !shipped(ref) && !inMergedBatch(root, ref, batches);
+    const handed = mine.filter((b) => own.branches.has(b) && open(b)); // another session finishes these
+    const unshipped = [handed.includes(wt.branch) ? null : wt.head, ...mine.filter((b) => !handed.includes(b))].filter(open);
     if (unshipped.length) {
       const which = unshipped[0] === wt.head ? (wt.branch || 'its current commit') : unshipped[0];
       keep(`not merged yet: ${which}${unshipped.length > 1 ? ` (+${unshipped.length - 1} more)` : ''}`);
@@ -574,7 +602,7 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
     if (apply) {
       const rm = removeWorktree();
       if (!rm.ok) { keep(`git would not remove it: ${rm.err.split('\n')[0]}`); continue; }
-      if (!dash) for (const b of mine) if (!checkedOut.has(b) || b === wt.branch) git(root, ['branch', '-D', b]);
+      if (!dash) for (const b of mine) if (!handed.includes(b) && (!checkedOut.has(b) || b === wt.branch)) git(root, ['branch', '-D', b]);
       if (doc) {
         const arch = join(sessionsDir(), 'archive');
         mkdirSync(arch, { recursive: true });
@@ -583,7 +611,7 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
         try { renameSync(doc.path, dest); } catch {}
       }
     }
-    res.reaped.push({ name, ...(dash ? { path: wt.path, head: wt.head, branch: wt.branch } : {}), branches: dash ? 0 : mine.length, kb: size, doc: !!doc });
+    res.reaped.push({ name, ...(dash ? { path: wt.path, head: wt.head, branch: wt.branch } : {}), branches: dash ? 0 : mine.length - handed.length, ...(handed.length ? { keptBranches: handed } : {}), kb: size, doc: !!doc });
     res.freedKb += size;
   }
   if (apply && !dash) git(root, ['worktree', 'prune']);

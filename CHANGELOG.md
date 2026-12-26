@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.94.0 — 2026-12-26
+
+- **Finished riders close about 5 minutes after their last note is done,** instead of 30, and their worktree goes with them. A rider still waiting for its first job keeps the 30 minutes.
+- **Work handed to another rider no longer keeps the old one open.** A note marked `handed to: rapid/<slug>` counts as done for the rider that gave it away. Its unmerged branch is kept for whoever takes over.
+- **Riders in Rex really do close by themselves.** Agents rename their Rex session to fit the work, and the part of rapid that closes riders took that for the session being gone and stopped. It now follows the session through a rename, survives a short Rex restart, and is started again whenever a rider gets or sends a message.
+- **Riders on another Mac close themselves too.** They used to stay until the driver closed them by hand. The other Mac needs this version as well.
+- **Projects in a folder with a space in its name** are cleaned up properly. Their session notes weren't found, so open notes were ignored and finished sessions were never archived.
+- **Old copies of agent settings (`.codex`, `.agents`) no longer keep a worktree forever.** They are moved to `~/.rapid/leftovers`, not deleted.
+- **A session with a note still in progress is never cleared,** also by the background cleanup.
+
 ## 1.93.0 — 2026-12-26
 
 - **A rider stopped by a permission check tells its driver at once.** When auto mode refused something, or a permission dialog opened, the rider just sat there until you happened to look. Now the driver gets a message with the exact action, and asks you if the job needs it.

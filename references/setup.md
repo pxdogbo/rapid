@@ -64,7 +64,8 @@ the first-run onboarding and read at the start of every session. Schema:
   `codex`, `opencode`, or `same` (default: the driver's own). Set it with
   `rapid rider-agent <x>`.
 - `autoCloseRiders` — whether finished riders close by themselves. Default `true`.
-  `riderIdleMinutes` — how long one must sit idle first. Default `30`.
+  `riderDoneMinutes` — how long one sits idle first when all its notes are done.
+  Default `5`. `riderIdleMinutes` — the same for one with no notes yet. Default `30`.
 - `collabLayout` — how the collab's panes are arranged: `columns` (default),
   `main-left`, `main-top`, `rows`, `grid`. Set it with `rapid layout <x>`.
 - `paneNames` — whether each chat's pane is named `<project> ·

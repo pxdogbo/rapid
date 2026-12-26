@@ -127,7 +127,7 @@ function panesOf(session) {
     const terminal = new Set((w.layers || []).flatMap((l) => l.blocks || []).filter((b) => /terminal/.test(b.creator_name || 'terminal')).map((b) => b.block_id));
     const labels = new Map((w.layers || []).flatMap((l) => l.blocks || []).map((b) => [b.block_id, b.label]));
     [...tiled, ...rest].filter((b) => terminal.has(b.id)).forEach((b, pi) => out.push({
-      pane: b.id, label: labels.get(b.id), rect: b.rect, win: w.window_id, w: wi, p: pi, session: s.label, focused: w.focused_block_id === b.id, active: w.window_id === s.active_window_id,
+      pane: b.id, label: labels.get(b.id), rect: b.rect, win: w.window_id, w: wi, p: pi, session: s.label, sid: session.session_id, focused: w.focused_block_id === b.id, active: w.window_id === s.active_window_id,
     }));
   });
   return out;
@@ -155,6 +155,7 @@ function fill(format, p) {
       case 'window_index': return p.w;
       case 'pane_index': return p.p;
       case 'session_name': return p.session;
+      case 'session_id': return p.sid || '';
       case '@rapid_name': return p.label || '';
       case 'pid': return 'rex';
       case 'pane_pid': return pr().pid;

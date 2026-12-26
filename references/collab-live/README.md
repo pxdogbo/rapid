@@ -181,7 +181,7 @@ rapid dash                              # all projects and machines, even outsid
 rapid dash --open --rex                 # a pane beside this chat, in the same Rex tab
 rapid dash --open                       # detect Rex first, otherwise use a separate terminal
 rapid list                              # the riders, and why each is still open
-rapid close                             # close every finished rider now (they also close after 30 idle minutes)
+rapid close                             # close every finished rider now (they also close 5 minutes after their last note is done)
 rapid close <slug> --anyway             # close one with work left; its worktree and branch are kept
 rapid layout main-left                  # driver big on the left, riders stacked (columns, main-top, rows, grid)
                                         # (on a phone-width screen: one tab per chat, tap a name in the bottom bar)
