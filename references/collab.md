@@ -971,6 +971,12 @@ user typed there themselves. Full rule: SKILL.md → "A rider speaks only to its
 driver". The `rider-voice` hook sends anything longer back, and blocks question
 dialogs, plan approval and files sent straight to the user.
 
+### A rider stopped by a permission check
+
+The `permission-watch` hook tells the lead (`[blocked B3] …`); a dialog no hook
+reports is found by the riders watcher within five minutes. What the lead does
+with it: SKILL.md → "A blocked permission".
+
 ### Routing a question to the user
 
 **Worker** that hits something only the user can decide:
