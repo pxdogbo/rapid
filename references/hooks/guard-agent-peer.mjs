@@ -55,7 +55,7 @@ import { readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { mux, myPane } from '../collab-live/mux.mjs';
+import { mux, inMux, myPane } from '../collab-live/mux.mjs';
 
 const RAPID = fileURLToPath(new URL('../collab-live/rapid', import.meta.url));
 
@@ -262,7 +262,7 @@ function blockNoSubAgents(slug) {
       `Meanwhile carry on with your own lane. ` + small + quiet
     );
   }
-  if (!myPane()) {
+  if (!inMux()) {
     block(
       `rapid guard: hidden helper agents don't run in a rapid session, and riders need Rex or tmux, which this chat isn't in.\n` +
       `Do the work yourself, one lane at a time.\n` + quiet

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.91.2 — 2026-12-26
+
+- **Riders always open in their driver's own tab.** A driver sent to the background in Claude Code (`/bg`) takes on the pane of whichever chat started Claude's background service, often another project's. One driver's rider opened in a different project's Rex session that way, and the driver was registered on that project's chat, so its messages would have gone there too. Rapid no longer trusts the pane a background chat inherits: it uses the pane the session was in before, or the one carrying its name, and opens nothing if it finds neither.
+- **The same for Rapid Dash and Rapid Invite** opened from a background chat.
+- **A driver in a second tab of a collab session** gets its riders beside it, not in the session's first tab.
+- **Messages reach a driver whose chat was opened in the folder above its project.** Its pane was taken for a different chat.
+
 ## 1.91.1 — 2026-12-25
 
 - **`rapid start` takes you to the open driver again.** When the project's driver was open in another tab of the same Rex session, `rapid start` said "you're back in it" and stayed where it was. Rapid only told the Rex server to switch tabs, and each Rex app keeps its own. It now has the app itself show the driver's tab, and says "you're back in it" only once the app did.

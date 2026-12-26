@@ -4,7 +4,7 @@
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isRexPane, rex, rexBin, rexJson } from '../collab-live/mux.mjs';
+import { backgroundChat, isRexPane, myPane, rex, rexBin, rexJson } from '../collab-live/mux.mjs';
 
 import { launchArgs, switchScope } from './scope.mjs';
 
@@ -24,9 +24,11 @@ export function matchChat(panes, cwd, clients) {
 }
 
 export function rexAnchor(clients, required) {
-  if (process.env.REX_BLOCK) {
-    if (!isRexPane(process.env.REX_BLOCK)) throw new Error('Invalid Rex pane.');
-    return inspect(process.env.REX_BLOCK);
+  // A background Claude chat inherits another chat's REX_BLOCK (see mux.mjs).
+  const own = backgroundChat() ? myPane() : process.env.REX_BLOCK;
+  if (own) {
+    if (!isRexPane(own)) throw new Error('Invalid Rex pane.');
+    return inspect(own);
   }
   let sessions = [];
   if (rexBin()) {

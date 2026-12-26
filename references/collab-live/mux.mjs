@@ -10,6 +10,7 @@
 //   mux.mjs which [session]       tmux | rex: where this collab is, or would open
 //   mux.mjs show <session>        bring a Rex collab to the front in the Rex app
 //   mux.mjs goto <block>          bring one Rex pane to the front
+//   mux.mjs home <slug>           print the pane a session's chat is in
 //
 // WHERE A NEW COLLAB OPENS: in Rex when started from a Rex pane, else in tmux.
 // RAPID_MUX=tmux|rex, or "collabMux" in ~/.rapid/config.json, overrides that.
@@ -20,9 +21,9 @@
 // same server name, `rex`, where tmux panes report their server's pid.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PIPE = { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024 };
@@ -48,11 +49,34 @@ const tmuxInstalled = () => (process.env.PATH || '').split(':').some((d) => d &&
 
 // ── Who am I? ───────────────────────────────────────────────────────────────
 // tmux first: a tmux started inside a Rex pane inherits that pane's REX_BLOCK.
+//
+// A Claude chat sent to the background (/bg) runs under one shared daemon, and
+// inherits the pane of whichever chat started that daemon: often another
+// project's. So its own pane variables are never believed. `bind` notes which
+// session such a chat is, and its pane is the one that session is registered in.
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) || {}; } catch { return {}; } };
+const rapidFile = (name) => join(process.env.RAPID_HOME || join(homedir(), '.rapid'), name);
+const envPane = () => process.env.TMUX_PANE || (isRexPane(process.env.REX_BLOCK) ? process.env.REX_BLOCK : '');
+export const backgroundChat = () => (process.env.CLAUDE_JOB_DIR ? basename(process.env.CLAUDE_JOB_DIR) : '');
+export const backgroundSlug = () => (backgroundChat() && readJson(rapidFile('collab-chats.json'))[backgroundChat()]) || null;
+export function bindBackground(slug) {
+  const all = readJson(rapidFile('collab-chats.json'));
+  for (const id of Object.keys(all)) if (!existsSync(join(process.env.CLAUDE_JOB_DIR, '..', id))) delete all[id];
+  all[backgroundChat()] = slug;
+  writeFileSync(rapidFile('collab-chats.json'), JSON.stringify(all, null, 2) + '\n');
+}
+const registered = (slug) => {
+  const e = slug && readJson(rapidFile('collab-panes.json'))[slug];
+  return e?.pane && (!e.host || e.host === hostname()) ? e : null;
+};
+// In Rex or tmux at all, even when which pane isn't known yet.
+export const inMux = () => !!envPane();
 export function myPane() {
-  if (process.env.TMUX_PANE) return process.env.TMUX_PANE;
-  return isRexPane(process.env.REX_BLOCK) ? process.env.REX_BLOCK : '';
+  if (backgroundChat()) return registered(backgroundSlug())?.pane || '';
+  return envPane();
 }
 export function myServer() {
+  if (backgroundChat()) return registered(backgroundSlug())?.tmux || '';
   if (process.env.TMUX_PANE && !isRexPane(process.env.TMUX_PANE)) return (process.env.TMUX || '').split(',')[1] || '';
   return myPane() ? 'rex' : '';
 }
@@ -65,7 +89,7 @@ function preferred() {
   }
   if (want === 'tmux') return 'tmux';
   if (!rexBin()) return 'tmux';
-  if (want === 'rex' || isRexPane(myPane())) return 'rex';
+  if (want === 'rex' || isRexPane(envPane())) return 'rex';
   return 'tmux';
 }
 let sessionList;
@@ -101,8 +125,9 @@ function panesOf(session) {
     const tiled = (w.layers || []).filter((l) => l.kind === 'tiled').flatMap((l) => leaves(l.layout));
     const rest = (w.layers || []).filter((l) => l.kind !== 'tiled').flatMap((l) => (l.blocks || []).map((b) => ({ id: b.block_id })));
     const terminal = new Set((w.layers || []).flatMap((l) => l.blocks || []).filter((b) => /terminal/.test(b.creator_name || 'terminal')).map((b) => b.block_id));
+    const labels = new Map((w.layers || []).flatMap((l) => l.blocks || []).map((b) => [b.block_id, b.label]));
     [...tiled, ...rest].filter((b) => terminal.has(b.id)).forEach((b, pi) => out.push({
-      pane: b.id, rect: b.rect, win: w.window_id, w: wi, p: pi, session: s.label, focused: w.focused_block_id === b.id, active: w.window_id === s.active_window_id,
+      pane: b.id, label: labels.get(b.id), rect: b.rect, win: w.window_id, w: wi, p: pi, session: s.label, focused: w.focused_block_id === b.id, active: w.window_id === s.active_window_id,
     }));
   });
   return out;
@@ -130,6 +155,7 @@ function fill(format, p) {
       case 'window_index': return p.w;
       case 'pane_index': return p.p;
       case 'session_name': return p.session;
+      case '@rapid_name': return p.label || '';
       case 'pid': return 'rex';
       case 'pane_pid': return pr().pid;
       case 'pane_current_command': return pr().cmd;
@@ -312,7 +338,7 @@ function owner(argv) {
   if (at === -1) {
     const s = argv.indexOf('-s');
     if (argv[0] === 'new-session' && s !== -1) return which(argv[s + 1]);
-    return isRexPane(myPane()) ? 'rex' : 'tmux';
+    return isRexPane(envPane()) ? 'rex' : 'tmux';
   }
   const t = bare(argv[at + 1]);
   if (/^(block|window):/.test(t)) return 'rex';
@@ -331,6 +357,24 @@ export function mux(argv) {
   try { const r = rexRun(argv); if (r.trim()) { out += r; failed = null; } } catch {}
   if (failed) throw failed;
   return out;
+}
+
+// The pane whose rapid label (project · role · slug) names this session, when
+// exactly one does. Returns { pane, server } or null.
+export function labelledPane(slug) {
+  let out = '';
+  try { out = mux(['list-panes', '-a', '-F', '#{pane_id}\t#{pid}\t#{@rapid_name}']); } catch { return null; }
+  const hits = out.split('\n').map((l) => l.split('\t')).filter((l) => (l[2] || '').endsWith(` · ${slug}`));
+  return hits.length === 1 ? { pane: hits[0][0], server: hits[0][1] } : null;
+}
+// The pane a session's chat is in: where it is registered, else the one that
+// carries its name, else this chat's own.
+export function homePane(slug) {
+  const e = registered(slug);
+  if (e) {
+    try { if (!e.tmux || mux(['display-message', '-p', '-t', e.pane, '#{pid}']).trim() === e.tmux) return e.pane; } catch {}
+  }
+  return labelledPane(slug)?.pane || (backgroundChat() ? '' : envPane());
 }
 
 // Label a pane, so the user can tell the chats apart. Rex: the block's label.
@@ -414,6 +458,7 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
   if (argv[0] === 'which') { console.log(which(argv[1])); process.exit(0); }
   if (argv[0] === 'show') { show(argv[1]); process.exit(0); }
   if (argv[0] === 'goto') { goto(argv[1]); process.exit(0); }
+  if (argv[0] === 'home') { const p = homePane(argv[1]); if (p) console.log(p); process.exit(p ? 0 : 1); }
   if ((rexBin() ? owner(argv) : 'tmux') === 'tmux') {
     if (!tmuxInstalled()) { console.error('tmux not found (brew install tmux).'); process.exit(127); }
     const r = spawnSync('tmux', argv, { stdio: 'inherit' });
