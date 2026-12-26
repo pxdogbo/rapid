@@ -30,7 +30,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readPayload, rapidHome } from './_shared.mjs';
+import { readPayload, rapidHome, riderOf } from './_shared.mjs';
 
 const SKILL_MD = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), 'SKILL.md');
 
@@ -151,6 +151,14 @@ export function readTurn(path) {
   return { calls, reply, ask };
 }
 
+// What a rider told other agents this turn: its real reply, since its own chat
+// only gets one line (rider-voice.mjs).
+export function sentText(calls) {
+  return calls.filter((c) => /collab_send|relay\.mjs\s+send\b/.test(c)).map((c) => {
+    try { return String(JSON.parse(c.slice(c.indexOf('{'))).message || c); } catch { return c; }
+  }).join('\n\n');
+}
+
 // What the reply is missing, or '' when it may go out.
 export function verdict(reply, calls) {
   if (!reply || !isRefusal(reply)) return '';
@@ -204,7 +212,10 @@ async function check() {
   // Once per turn, decided here and not by a model.
   if (!p || p.stop_hook_active) return;
   const turn = readTurn(p.transcript_path);
-  const reply = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : turn.reply;
+  let reply = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : turn.reply;
+  let rider = null;
+  try { rider = riderOf(p.cwd); } catch {}
+  if (rider && reply) reply = [sentText(turn.calls), reply].filter(Boolean).join('\n\n');
   if (!reply) return;
   let missing = '';
   let by = 'words';
@@ -213,7 +224,7 @@ async function check() {
   else missing = verdict(reply, turn.calls);
   if (!missing) return;
   log({ cwd: p.cwd, by, missing, reply: String(reply).slice(0, 160) });
-  process.stdout.write(JSON.stringify({ decision: 'block', reason: `Refusal check: ${missing}. ${STEPS}` }) + '\n');
+  process.stdout.write(JSON.stringify({ decision: 'block', reason: `Refusal check: ${missing}. ${STEPS}${rider ? ` You are a rider: that list goes to rapid/${rider.driver} with collab_send, not into this chat.` : ''}` }) + '\n');
 }
 
 // ── Install ──────────────────────────────────────────────────────────────

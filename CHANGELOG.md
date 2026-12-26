@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.92.0 — 2026-12-26
+
+- **Riders talk only to their driver.** Riders kept ending their turns with full reports and questions ("I need your OK on two things") in their own chat, where nobody reads them. Every report, answer and question now goes to the driver, which passes it on to you; a rider's chat gets one short line per turn. This holds when you type in a rider's chat too, unless you say "answer here".
+- **Enforced, not only asked.** A new hook reminds a rider before each turn, blocks question dialogs, plan approvals and files sent straight to you, and sends back a long reply or a question once. When the driver is gone, the rider talks to you again.
+- **The "don't give up" check reads what a rider told its driver**, since that is now its real reply.
+
 ## 1.91.2 — 2026-12-26
 
 - **Riders always open in their driver's own tab.** A driver sent to the background in Claude Code (`/bg`) takes on the pane of whichever chat started Claude's background service, often another project's. One driver's rider opened in a different project's Rex session that way, and the driver was registered on that project's chat, so its messages would have gone there too. Rapid no longer trusts the pane a background chat inherits: it uses the pane the session was in before, or the one carrying its name, and opens nothing if it finds neither.

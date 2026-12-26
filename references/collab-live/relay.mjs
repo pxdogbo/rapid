@@ -627,7 +627,10 @@ function deliverPing(from, to, message) {
     };
   }
   const oneLine = String(message).replace(/\s*\r?\n\s*/g, ' ⏎ ').trim();
-  const payload = `[collab from rapid/${from} to rapid/${to}] ${oneLine}`;
+  // A rider's chat isn't read by the user, so say where the answer goes. Reaches
+  // every agent, also one whose harness can't run the rider-voice hook.
+  const where = roleOf(to) === 'rider' ? ` (Answer with collab_send to ${from}, not in this chat.)` : '';
+  const payload = `[collab from rapid/${from} to rapid/${to}] ${oneLine}${where}`;
   try {
     tmuxPoke(peer.pane, payload);
   } catch (e) {

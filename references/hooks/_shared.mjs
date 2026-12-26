@@ -4,7 +4,7 @@
 
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { expand, sessionsDir } from '../sessions.mjs';
+import { expand, sessionsDir, rapidHome } from '../sessions.mjs';
 import { execFileSync } from 'node:child_process';
 export { rapidHome, expand, sessionsDir } from '../sessions.mjs';
 
@@ -27,6 +27,26 @@ export function sessionForCwd(cwd) {
     }
   }
   return best;
+}
+
+// Is the chat in `cwd` a rider with a driver it can reach? Returns
+// { slug, driver }, else null. The rider's own doc names the driver; the driver
+// counts as reachable while its session is active and its chat is registered
+// (relay.mjs drops the entry when that chat is gone), or runs on another Mac.
+export function riderOf(cwd) {
+  const s = sessionForCwd(cwd);
+  if (!s) return null;
+  const body = readFileSync(join(sessionsDir(), `${s.slug}.md`), 'utf8');
+  if (new RegExp(`^\\*\\*Room\\*\\*.*(?:driver|lead): rapid/${s.slug}(?![\\w-])`, 'im').test(body)) return null;
+  const header = body.match(/^\*\*Driver:\*\*\s*rapid\/([\w-]+)(\s+via\s+\S+)?/m);
+  const joined = [...body.matchAll(/driver: rapid\/([\w-]+) \(you are a rider/g)].pop();
+  const driver = header?.[1] || joined?.[1];
+  if (!driver || driver === s.slug) return null;
+  if (header?.[2]) return { slug: s.slug, driver };
+  if (!existsSync(join(sessionsDir(), `${driver}.md`))) return null;
+  let panes = {};
+  try { panes = JSON.parse(readFileSync(join(rapidHome(), 'collab-panes.json'), 'utf8')); } catch {}
+  return panes[driver]?.pane ? { slug: s.slug, driver } : null;
 }
 
 // Read the PreToolUse/PostToolUse hook payload from stdin (JSON), best-effort.

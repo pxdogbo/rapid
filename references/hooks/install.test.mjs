@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const INSTALL = join(dirname(fileURLToPath(import.meta.url)), 'install.mjs');
 const run = (home, ...args) => {
   try {
-    return { code: 0, out: execFileSync(process.execPath, [INSTALL, ...args], { env: { ...process.env, HOME: home, RAPID_HOME: join(home, '.rapid'), XDG_CONFIG_HOME: join(home, '.config'), CODEX_HOME: '' }, encoding: 'utf8' }) };
+    return { code: 0, out: execFileSync(process.execPath, [INSTALL, ...args, '--force'], { env: { ...process.env, HOME: home, RAPID_HOME: join(home, '.rapid'), XDG_CONFIG_HOME: join(home, '.config'), CODEX_HOME: '' }, encoding: 'utf8' }) };
   } catch (e) { return { code: e.status, out: String(e.stdout) }; }
 };
 

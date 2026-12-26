@@ -104,9 +104,9 @@ at boot, before the user speaks, *because* nothing is bound. So on an arg-less
    cwd against the `**Worktree:**` headers in `~/.rapid/sessions/*.md` (and
    `archive/`). Any one of those is enough; the registry is not required.
 2. Bind this chat to that slug, read the roster (`**Room**` line — driver/lead
-   and riders), load the project rules, and show the startup menu in its rider
-   form (SKILL.md Step 2·menu → "In a new collab pane"); the driver pane shows
-   the driver form.
+   and riders) and load the project rules. A rider sends the driver `joined,
+   ready` and ends with one line, no menu; the driver pane shows the startup
+   menu in its driver form (SKILL.md Step 2·menu → "In a new collab pane").
 3. **Never** show the plain `/rapid` menu *instead of* binding, or answer with "no rapid session in this
    chat / nothing to check into a collab room for", or by asking the user what
    they want to do. Making the user pick "resume" here is a bug — the pane
@@ -838,7 +838,7 @@ Hands-on verification is lane work, and lane work belongs to the riders.
   rider's verdict + evidence (what it checked, in words: log lines, values
   read from the page, the URL it tested against), not by running the flow
   itself. **Never ask a rider for screenshots** unless the user asked to see
-  the change; the rider then sends them to the user, not into a saved folder.
+  the change; the rider then sends you the file paths and you show the user.
 - **The user's `test` / `testdrive` lands on the lead, but the lead
   delegates it.** Receiving the bare word does NOT mean run
   `references/test.md` yourself — compose the instructions, send them to the
@@ -850,7 +850,8 @@ Hands-on verification is lane work, and lane work belongs to the riders.
   mechanic off (the default), never spin up a dev server, run the app, or
   launch browser automation on your own initiative: not after finishing a
   lane, not to "verify" your own work. You test when the user asked for it,
-  relayed by the driver as `[test]` instructions or typed into your pane.
+  relayed by the driver as `[test]` instructions or typed into your pane; the
+  verdict goes to the driver either way.
   With mechanic on for this project (`- Mechanic: on` in the personal
   project rules), test each of your own changes with the `references/test.md`
   flow before reporting the lane done, and send the verdict with it.
@@ -961,6 +962,14 @@ roles note, so every agent records: *lead = rapid/<slug>* + its own lane. (In
 a scaffolded set the launcher already wrote the roster and primed every pane —
 see "Spin up a collab set" — so kickoff reduces to assigning lanes: rewrite
 `owns:` and send each rider its lane.)
+
+### A rider writes nothing to the user
+
+Reports, answers, questions and links all go to the lead with `collab_send`; a
+rider's own chat gets one short line per turn (`Sent to <lead>.`), also when the
+user typed there themselves. Full rule: SKILL.md → "A rider speaks only to its
+driver". The `rider-voice` hook sends anything longer back, and blocks question
+dialogs, plan approval and files sent straight to the user.
 
 ### Routing a question to the user
 
@@ -1135,10 +1144,10 @@ lanes are outstanding; never arm the doc-mode reply loop.)
 `/rapid collab` into every pane at boot (see "Spin up a collab set"). When
 that lands and the room holds just the roster (no chat lines), you're being
 primed, not asked to work: bind to the cwd's session (auto-adopt), read the
-roster, then **show the startup menu in its role form and stand by** (SKILL.md
-Step 2·menu → "In a new collab pane"): the driver form names the riders, the
-rider form names the driver and says it's standing by for a lane.
-Don't message peers yet, don't arm any loop, don't invent work. From this
+roster, then **stand by**: the driver shows the startup menu in its driver form
+(SKILL.md Step 2·menu → "In a new collab pane"); a rider sends the driver
+`joined, ready` and ends with one line, no menu.
+Don't message peers beyond that yet, don't arm any loop, don't invent work. From this
 moment "the rider"/"the driver" in anything the user says means those live
 agents — never a subagent.
 
