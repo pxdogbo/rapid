@@ -53,7 +53,7 @@ import {
   readdirSync,
   mkdirSync,
 } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
@@ -368,6 +368,12 @@ function paneName(slug) {
   const project = repo ? basename(repo.replace(/\/+$/, '')) : '';
   return [project, roleOf(slug), slug].filter(Boolean).join(' · ');
 }
+// Make sure something closes this rider when it is done (riders.mjs). The
+// launcher starts that watcher too, but it doesn't survive a restart of the Mac.
+function watchRider(slug, pane) {
+  if (!pane || roleOf(slug) !== 'rider') return;
+  try { spawn(process.execPath, [join(fileURLToPath(import.meta.url), '..', 'riders.mjs'), 'ensure', '--pane', pane], { detached: true, stdio: 'ignore' }).unref(); } catch {}
+}
 // Put the name on a pane. `"paneNames": false` in config.json turns this off.
 function labelPane(slug, pane) {
   if (readConfig().paneNames === false || !pane) return;
@@ -517,6 +523,7 @@ async function doSend(to, message) {
   if (!from) {
     return { ok: false, msg: "Cannot resolve sender slug: this pane isn't registered. Run `node ~/.claude/skills/rapid/references/collab-live/relay.mjs bind <your-slug>` (instant, local), then resend." };
   }
+  watchRider(from, readRegistry()[from]?.pane);
   // `slug@host` → that machine, over the tailnet. A plain slug that names no
   // session here is looked for on the other machines in the tailnet.
   const at = to.indexOf('@');
@@ -633,6 +640,7 @@ function deliverPing(from, to, message) {
   const payload = `[collab from rapid/${from} to rapid/${to}] ${oneLine}${where}`;
   try {
     tmuxPoke(peer.pane, payload);
+    watchRider(to, peer.pane);
   } catch (e) {
     // Injection failed — fall back to the doc room so the message survives.
     appendCollabLine(to, line);

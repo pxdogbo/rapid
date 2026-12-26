@@ -347,9 +347,9 @@ ask which; naming the Mac you are already on is fine.
 - **See its screen:** `rapid peek <slug>`. **Get its work:** `rapid fetch <slug>`
   brings its branches into this repo; do that when it says it's done, then ship
   them as above. Nothing has to go through GitHub.
-- **Close it yourself** once its work is on `main`: `rapid close <slug>`. The
-  30-minute auto-close doesn't watch riders on another Mac. `rapid list` shows
-  them.
+- **It closes itself too**, by the same rules, once that Mac runs rapid 1.94 or
+  later; it then leaves your list. `rapid close <slug>` does it at once.
+  `rapid list` shows riders on the other Mac.
 
 ---
 
@@ -423,14 +423,24 @@ OpenCode rider; pick another.
 Riders pile up: each is a running agent, a window and a worktree on disk. So:
 
 - **They close by themselves.** A watcher (`riders.mjs`, started by the launcher)
-  closes a rider once its chat has sat idle for 30 minutes and nothing would be
-  lost: no uncommitted work, every commit on `main`, no open note, nothing still
-  running. It closes the window, clears the worktree, archives the doc, takes the
+  closes a rider once every note in its doc is done or handed over and its chat
+  has sat idle for 5 minutes (30 when it has no notes yet, so one waiting for its
+  first lane stays). Nothing may be lost: no uncommitted work, every commit on
+  `main`, nothing still running. It closes the window, clears the worktree, archives the doc, takes the
   rider off the roster and leaves a line in the lead's `## Collab`.
 - **Lead: don't wait for that.** When a rider's lane is on `main` and you have no
   next lane for it, close it in the same turn: `<skill-dir>/references/collab-live/rapid
   close <slug>`. Have another lane → reuse it instead of adding a new rider. At
   the end of a job, run `rapid close` with no slug.
+- **Work moved to someone else → say so in the old rider's doc.** One line under
+  the note: `- handed to: rapid/<slug>` (another rider, or the lead). That note
+  then no longer keeps the rider open, whatever its box says, and a branch it
+  names in `branch:` is kept for whoever takes over. The rider commits first and
+  writes the line itself; the lead may add this one line to an idle rider's doc.
+  The new owner records the note in its own doc before the line is written.
+- **Don't leave a rider open just to hold a question.** Its last open note is
+  blocked on the user or parked, and there is nothing for the rider to do → the
+  lead takes the note into its own queue and marks it handed over.
 - **A rider that only looked something up** is finished once you have its answer.
 - It says why a rider stays (`not merged yet: …`, `1 uncommitted file`). That is
   work to land or a question to settle, not something to force. `--anyway` is for
@@ -974,7 +984,7 @@ dialogs, plan approval and files sent straight to the user.
 ### A rider stopped by a permission check
 
 The `permission-watch` hook tells the lead (`[blocked B3] …`); a dialog no hook
-reports is found by the riders watcher within five minutes. What the lead does
+reports is found by the riders watcher within a minute or two. What the lead does
 with it: SKILL.md → "A blocked permission".
 
 ### Routing a question to the user

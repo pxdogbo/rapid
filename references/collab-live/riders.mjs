@@ -11,7 +11,9 @@
 //   · reap.mjs would clear its worktree: no uncommitted work, every commit is
 //     on main, no queued/parked/blocked note, no unread inbox note
 //   · no note of its own is still marked in progress
-// The watcher adds one more: its screen has not changed for 30 minutes.
+// A note handed to another session (`- handed to: rapid/<slug>`) counts as done.
+// The watcher adds one more: its screen has not changed for 5 minutes when
+// every note is done, or for 30 when it has no notes yet (waiting for a lane).
 //
 // CLOSING: the pane goes, then reap.mjs clears the worktree, deletes the
 // merged local branches and archives the session doc (so it can be reopened).
@@ -27,11 +29,11 @@
 //   riders.mjs tidy   --session <tmux> | --pane <id>  exit 0 if that tab is still in rapid's layout (else the user arranged it)
 //   riders.mjs fit    --session <tmux>                one tab per chat on a narrow screen (a phone),
 //                                                     side by side again on a wide one
-//   riders.mjs ensure --session <tmux>                start the watcher if it isn't running
+//   riders.mjs ensure --session <tmux> | --pane <id>  start the watcher if it isn't running
 //   riders.mjs watch  --session <tmux>                the watcher (ends with the last rider)
 //
 // Config (~/.rapid/config.json): "autoCloseRiders": false turns the watcher
-// off; "riderIdleMinutes": <n> changes the 30; "collabLayout" is set by `layout`. Closures go to ~/.rapid/riders.log.
+// off; "riderDoneMinutes": <n> changes the 5, "riderIdleMinutes" the 30; "collabLayout" is set by `layout`. Closures go to ~/.rapid/riders.log.
 
 import { readFileSync, writeFileSync, existsSync, realpathSync, appendFileSync, mkdirSync, rmdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -40,13 +42,15 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { mux, arranged } from './mux.mjs';
+import { withoutHanded, allNotesDone } from '../sessions.mjs';
 import { DIALOG, add, clear, open, tellDriver } from './blocked.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RELAY = join(HERE, 'relay.mjs');
 const REAP = join(HERE, '..', 'hooks', 'reap.mjs');
 const HOME = join(homedir(), '.rapid');
-const TICK_SEC = Number(process.env.RAPID_RIDER_TICK_SEC) || 300;
+const TICK_SEC = Number(process.env.RAPID_RIDER_TICK_SEC) || 60;
+const RECHECK_MS = 5 * 60_000; // a finished check asks GitHub, so not every minute
 
 const expand = (p) => (p && p.startsWith('~') ? join(homedir(), p.slice(1)) : p);
 const real = (p) => { try { return realpathSync(p); } catch { return p; } };
@@ -70,6 +74,13 @@ const sessionsDir = () => expand(readJson('config.json').sessionsRoot) || join(H
 const docPath = (slug) => [join(sessionsDir(), `${slug}.md`), join(sessionsDir(), 'archive', `${slug}.md`)].find(existsSync);
 const header = (body, name) => (body.match(new RegExp(`^\\*\\*${name}:\\*\\*\\s*(\\S+)`, 'm')) || [])[1];
 
+// A Rex session by its fixed id: the agents in it rename it to fit the work,
+// and a watcher that knew it by name took that for the session being gone.
+function fixed(session) {
+  const id = tmux('display-message', '-p', '-t', session, '#{session_id}').out;
+  return id.startsWith('session:') ? id : session;
+}
+
 // The riders of one collab: registered panes sitting in a session's worktree,
 // minus the driver (the first pane, or whoever its own doc names as driver).
 function riders(session) {
@@ -83,11 +94,12 @@ function riders(session) {
   const reg = readJson('collab-panes.json');
   const found = [];
   for (const p of panes) {
-    if (p.pane === lead) continue;
     const slug = Object.keys(reg).find((s) => reg[s]?.pane === p.pane && (!reg[s].tmux || reg[s].tmux === p.server));
     const doc = slug && docPath(slug);
     if (!doc) continue;
     const body = readFileSync(doc, 'utf8');
+    // The first pane is the driver, except where riders of a driver on another Mac sit.
+    if (p.pane === lead && !/^\*\*Driver:\*\*\s*rapid\/[\w-]+\s+via\s/m.test(body)) continue;
     const wt = expand(header(body, 'Worktree'));
     if (!wt || wt === 'n/a' || !existsSync(wt)) continue;
     const root = real(wt);
@@ -140,7 +152,7 @@ function holdReason(r) {
     if (box === 'typed') return 'has unsent text or a question in its box';
     if (box !== 'empty') return "can't tell what it is doing";
   }
-  const notes = (r.body.split(/^## Notes\s*$/m)[1] || '').split(/^## /m)[0];
+  const notes = (withoutHanded(r.slug, r.body).body.split(/^## Notes\s*$/m)[1] || '').split(/^## /m)[0];
   if (/^- \[~\]/m.test(notes)) return 'has a note in progress';
   const busy = stillRunning(r);
   if (busy) return `still running: ${busy}`;
@@ -282,9 +294,9 @@ function forget(slug) {
 }
 
 // Take the rider off the driver's roster and leave one line saying why.
-function tellLeadDoc(session, slug, what) {
+function tellLeadDoc(session, { slug, body }, what) {
   const now = riders(session);
-  const leadSlug = now && Object.keys(now.reg).find((s) => now.reg[s]?.pane === now.lead);
+  const leadSlug = (body.match(/^\*\*Driver:\*\*\s*rapid\/([\w-]+)/m) || [])[1] || now && Object.keys(now.reg).find((s) => now.reg[s]?.pane === now.lead);
   const doc = leadSlug && docPath(leadSlug);
   if (!doc) return;
   let s = readFileSync(doc, 'utf8');
@@ -295,7 +307,13 @@ function tellLeadDoc(session, slug, what) {
   writeFileSync(doc, s);
 }
 
+// A driver on another Mac keeps its own list of riders: take this one off it.
+function tellOtherMac(r) {
+  if (/^\*\*Driver:\*\*\s*rapid\/[\w-]+\s+via\s/m.test(r.body)) run(process.execPath, [join(HERE, 'crew.mjs'), 'gone', r.slug]);
+}
+
 function closeRider(session, r, { keepWork, why }) {
+  const name = tmux('display-message', '-p', '-t', session, '#{session_name}').out || session;
   // Re-arrange the tab the rider was in (a driver's own tab, or the collab's).
   // A tab the user arranged keeps their layout: the closed pane's space goes to its neighbour.
   const sibling = tmux('list-panes', '-t', r.pane, '-F', '#{pane_id}').out.split('\n').find((p) => p && p !== r.pane);
@@ -304,29 +322,31 @@ function closeRider(session, r, { keepWork, why }) {
   if (!killed.ok) return `rapid/${r.slug}: couldn't close its window (${killed.err})`;
   if (!sibling) tile(session); else if (!keep) tile(null, sibling);
   forget(r.slug);
+  tellOtherMac(r);
   let msg;
   if (keepWork) {
     msg = `rapid/${r.slug}: closed. Its work is kept (${why}) in ${r.wt}`;
-    tellLeadDoc(session, r.slug, `was closed with work left (${why}); worktree kept`);
+    tellLeadDoc(session, r, `was closed with work left (${why}); worktree kept`);
   } else {
     sleep(1500); // let the agent and its tool servers exit before the folder goes
     const doc = docPath(r.slug);
     if (doc) { // marks the archived doc, so a late message says "closed" instead of waiting
       const s = readFileSync(doc, 'utf8');
-      if (!/^\*\*Closed:\*\*/m.test(s)) writeFileSync(doc, s.replace(/^(\*\*Worktree:\*\*.*)$/m, `$1\n**Closed:** ${new Date().toISOString()} — finished, all work on main`));
+      if (!/^\*\*Closed:\*\*/m.test(s)) writeFileSync(doc, s.replace(/^(\*\*Worktree:\*\*.*)$/m, `$1\n**Closed:** ${new Date().toISOString()} — finished, all work on main or handed over`));
     }
     const res = run(process.execPath, [REAP, '--repo', r.wt, '--only', r.wt, '--idle-hours', '0', '--ignore-in-use', '--apply', '--json']);
     let done; try { done = JSON.parse(res.out); } catch {}
     const cleared = done?.reaped?.length;
+    const kept = done?.reaped?.[0]?.keptBranches?.join(', ');
     msg = `rapid/${r.slug}: finished, closed` + (cleared ? ` and cleared (${(done.freedKb / 1048576).toFixed(1)} GB)` : `; its folder stays (${done?.kept?.[0]?.why || 'cleanup failed'})`);
-    tellLeadDoc(session, r.slug, 'finished and was closed (all its work is on main)');
+    tellLeadDoc(session, r, `finished and was closed (${kept ? `handed over: ${kept}` : 'all its work is on main'})`);
   }
-  try { appendFileSync(join(HOME, 'riders.log'), `${new Date().toISOString()} ${session} ${msg}\n`); } catch {}
+  try { appendFileSync(join(HOME, 'riders.log'), `${new Date().toISOString()} ${name} ${msg}\n`); } catch {}
   return msg;
 }
 
 // A rider sitting on a dialog no hook reported (OpenCode, a sandbox network
-// question): tell its driver. Seen by the watcher, so within five minutes.
+// question): tell its driver. Seen by the watcher, so within a minute or two.
 function stuckAtDialog(list) {
   for (const r of list) {
     try {
@@ -350,7 +370,8 @@ function tick(session) {
   if (!now) return 0;
   stuckAtDialog(now.list);
   if (cfg.autoCloseRiders === false) return now.list.length;
-  const limit = (Number(cfg.riderIdleMinutes) || 30) * 60_000;
+  const idle = Number(cfg.riderIdleMinutes) || 30;
+  const done = Math.min(idle, Number(cfg.riderDoneMinutes) || 5);
   // A chat opened before a typing fix can still leave a message unsent in
   // someone's box. Only text that starts with our own tag is ever sent on.
   for (const pane of [now.lead, ...now.list.map((r) => r.pane)]) {
@@ -368,8 +389,10 @@ function tick(session) {
     const hash = createHash('sha1').update(lines.slice(0, cut).join('\n')).digest('hex');
     const old = seen[r.slug];
     next[r.slug] = old && old.hash === hash && old.pane === r.pane ? old : { hash, pane: r.pane, since: Date.now() };
-    if (Date.now() - next[r.slug].since < limit) continue;
-    if (holdReason(r)) continue;
+    const { since, checked = 0 } = next[r.slug];
+    if (Date.now() - since < (allNotesDone(r.slug, r.body) ? done : idle) * 60_000) continue;
+    if (Date.now() - checked < RECHECK_MS) continue;
+    if (holdReason(r)) { next[r.slug] = { ...next[r.slug], checked: Date.now() }; continue; }
     closeRider(session, r, {});
     delete next[r.slug];
   }
@@ -379,25 +402,30 @@ function tick(session) {
   return Object.keys(next).length;
 }
 
-function ensure(session) {
-  if (readJson('config.json').autoCloseRiders === false) return;
-  const pid = Number(readJson('riders-state.json')[`pid:${session}`]);
+function ensure(name) {
+  if (!name || readJson('config.json').autoCloseRiders === false) return;
+  const session = fixed(name);
+  const state = readJson('riders-state.json');
+  // A watcher from an older version, started under the name: it stops by itself.
+  if (session !== name && state[`pid:${name}`]) { delete state[`pid:${name}`]; delete state[name]; writeJson('riders-state.json', state); }
+  const pid = Number(state[`pid:${session}`]);
   if (pid && run('ps', ['-o', 'args=', '-p', String(pid)]).out.includes(`riders.mjs watch --session ${session}`)) return;
   // The tmux server runs it, so it outlives the chat that opened the rider
   // and ends with the tmux server. It must be a background job of a shell that
   // exits at once: when a run-shell command itself is killed or fails, tmux
   // prints "… terminated by signal 15" over whatever chat is open, and that
   // screen swallows everything typed until it is closed.
-  tmux('run-shell', '-b', background(session, 'watch'));
+  tmux('run-shell', '-b', ...(session.startsWith('session:') ? ['-t', session] : []), background(session, 'watch'));
 }
 
 function watch(session) {
   const key = `pid:${session}`;
   writeJson('riders-state.json', { ...readJson('riders-state.json'), [key]: process.pid });
-  let empty = 0;
-  while (empty < 3) {
+  let empty = 0, gone = 0;
+  while (empty < 15 && gone < 5) { // no riders for a while, or the session is really gone
     sleep(TICK_SEC * 1000);
-    if (!tmux('has-session', '-t', `=${session}`).ok) break;
+    if (!tmux('has-session', '-t', `=${session}`).ok) { gone++; continue; } // Rex may just be restarting
+    gone = 0;
     if (Number(readJson('riders-state.json')[key]) !== process.pid) return; // replaced
     // A child per pass, so an updated script takes effect without a restart.
     const left = run(process.execPath, [join(HERE, 'riders.mjs'), 'tick', '--session', session]).out;
@@ -415,9 +443,9 @@ function main() {
   let session = at === -1 ? null : argv[at + 1];
   const slugs = argv.filter((a, i) => !a.startsWith('--') && (at === -1 || i !== at + 1)).map((s) => s.replace(/^rapid\//, ''));
   if (cmd === 'watch') return watch(session);
-  if (cmd === 'ensure') return ensure(session);
   if (cmd === 'tick') return console.log(tick(session));
   const pa = argv.indexOf('--pane');
+  if (cmd === 'ensure') return ensure(session || (pa === -1 ? '' : tmux('display-message', '-p', '-t', argv[pa + 1], '#{session_name}').out));
   if (cmd === 'tidy') process.exit(tidy(session, pa === -1 ? null : argv[pa + 1]) ? 0 : 1); // exit 0: rapid's layout, may re-arrange
   if (cmd === 'tile' && pa !== -1) return tile(null, argv[pa + 1]); // one tab only; never moves panes between tabs
   if (cmd === 'tile') { tile(session); return fit(session); }
