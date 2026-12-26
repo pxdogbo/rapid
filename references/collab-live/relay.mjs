@@ -57,7 +57,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
-import { mux, myPane, myServer, rexBin, namePane } from './mux.mjs';
+import { mux, myPane, myServer, rexBin, namePane, backgroundChat, backgroundSlug, bindBackground, labelledPane } from './mux.mjs';
 import { addMail, readMail, markFrom, format as formatMail, isLong, subjectOf } from '../inbox.mjs';
 
 import { pin, inviteLine } from './invite-pane.mjs';
@@ -133,7 +133,9 @@ function slugForCwd(cwd) {
 // from, which the collab launcher always opens in the worktree.
 function mySlug() {
   const slug = slugForCwd(process.cwd());
-  if (slug || !myPane()) return slug;
+  if (slug) return slug;
+  if (backgroundChat()) return backgroundSlug();
+  if (!myPane()) return null;
   try {
     const paneDir = mux(['display-message', '-p', '-t', myPane(), '#{pane_current_path}']).trim();
     const fromPane = paneDir ? slugForCwd(paneDir) : null;
@@ -327,6 +329,8 @@ function paneMismatch(to, peer) {
   if (slugForCwd(dir) === to) return null;
   const repo = docHeader(to, 'Repo');
   if (peer.bound && peer.tmux && repo && (dir === repo || dir.startsWith(repo + '/'))) return null;
+  // A chat opened in the folder above its project: its label settles it.
+  if (repo && dir && repo.startsWith(dir + '/') && labelledPane(to)?.pane === peer.pane) return null;
   return `pane ${peer.pane} is now a different chat (in ${dir}), not rapid/${to}`;
 }
 
@@ -391,6 +395,7 @@ function doRegister() {
         : 'Not inside a rapid worktree — cannot resolve this session slug. Run from the session worktree, or bind this pane to a session with `node relay.mjs bind <slug>`.',
     };
   }
+  if (backgroundChat()) return doBind(slug);
   if (!inTmux()) {
     return {
       ok: false,
@@ -426,6 +431,7 @@ function doRegister() {
 function doBind(slug) {
   if (!slug) return { ok: false, msg: 'bind requires a session slug.' };
   if (!docPathForSlug(slug)) return { ok: false, msg: `No session "${slug}" found to bind.` };
+  if (backgroundChat()) return bindFromBackground(slug);
   if (!inTmux()) {
     return { ok: false, slug, msg: 'Not inside tmux or Rex — nothing to bind.' };
   }
@@ -439,6 +445,21 @@ function doBind(slug) {
   writeRegistry(reg);
   labelPane(slug, pane);
   return { ok: true, slug, msg: `Bound pane ${pane} → "${slug}".` };
+}
+
+// A chat in the background can't see its pane (mux.mjs → myPane), so it says
+// which session it is and leaves that session's pane as it was: the pane it was
+// in before it went to the background. Never claims the pane it inherited.
+function bindFromBackground(slug) {
+  bindBackground(slug);
+  const reg = readRegistry();
+  const old = reg[slug];
+  if (old?.pane && !paneMismatch(slug, old)) return { ok: true, slug, msg: `Bound this background chat → "${slug}", in pane ${old.pane}.` };
+  const found = labelledPane(slug);
+  if (!found) return { ok: true, slug, msg: `Bound this background chat → "${slug}". No pane carries its name, so riders can't open beside it and messages to it wait in its doc.` };
+  reg[slug] = { pane: found.pane, host: hostname(), updated: hhmm(), bound: true, tmux: found.server };
+  writeRegistry(reg);
+  return { ok: true, slug, msg: `Bound this background chat → "${slug}", in pane ${found.pane}.` };
 }
 
 // A peer that never registered (or whose registration went stale) is often
@@ -462,6 +483,9 @@ function findPeerPane(to) {
   }).filter((p) => p.pane !== self && !SHELLS.has(p.cmd));
   const inWorktree = panes.filter((p) => slugForCwd(p.dir) === to);
   if (inWorktree.length === 1) return inWorktree[0];
+  const named = labelledPane(to);
+  const hit = named && panes.find((p) => p.pane === named.pane);
+  if (hit) return hit;
   // A driver chat at the repo root can't be told apart from other sessions'
   // chats in the same repo by its directory; it registers itself instead
   // (hooks/register-pane.mjs on its first session-doc write).
@@ -1088,7 +1112,7 @@ async function runCli(argv) {
     case 'invite-notify': {
       const [slug, key, event] = rest;
       if (slug !== '-' && !NAME_RE.test(slug)) process.exit(1);
-      const peer = slug === '-' ? { pane: pin(myPane())?.pane || process.env.REX_BLOCK } : readRegistry()[slug];
+      const peer = slug === '-' ? { pane: pin(myPane())?.pane || (backgroundChat() ? '' : process.env.REX_BLOCK) } : readRegistry()[slug];
       if (slug !== '-' && (!peer?.pane || peer.host !== hostname() || !peer.tmux ||
           !existsSync(join(sessionsDir(), slug + '.md')) || paneMismatch(slug,peer))) process.exit(1);
       const live = pin(peer.pane);

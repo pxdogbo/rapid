@@ -300,7 +300,7 @@ function open({ slug, lead, driverHost, path, agent, took, model, effort }) {
     sleep(1000);
     state = run(process.execPath, [RELAY, 'box', pane]);
     if (state !== 'busy' && state !== 'empty') continue;
-    const r = spawnSync(process.execPath, [RELAY, 'bind', slug], { env: { ...process.env, TMUX: '', TMUX_PANE: pane }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [RELAY, 'bind', slug], { env: { ...process.env, TMUX: '', TMUX_PANE: pane, CLAUDE_JOB_DIR: '' }, encoding: 'utf8' });
     if (r.status === 0) return { wt, pane, sess, ready: true };
   }
   return { wt, pane, sess, ready: false, screen: tail(pane) };

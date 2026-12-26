@@ -488,7 +488,10 @@ collab.
    --lead <this-slug> --count <riders>` (section above) does steps 3 and 5 in one
    go. **This chat runs in Rex or tmux** (`$REX_BLOCK` or `$TMUX_PANE` is
    set) → the riders open as panes **beside this chat, in its own tab**, even
-   when it isn't a `rapid start` collab; never a new tab or session. Only a
+   when it isn't a `rapid start` collab; never a new tab or session. A driver
+   sent to the background (Claude's `/bg`) counts too: it inherits another
+   chat's `$REX_BLOCK`, so rapid ignores that and uses the pane the session is
+   registered in or that carries its name. Only a
    chat outside Rex and tmux gets `--no-open` and a printed launch line. No session here → run Step 2b (SKILL.md) for each, off
    `origin/main`. Do **not** bind this chat to any of the new ones.
 4. **Live-mode readiness.** If live mode isn't set up, append a one-liner to the

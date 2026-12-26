@@ -8,7 +8,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { showBar, runBar } from './call-bar.mjs';
 import { nextStep, pin } from './invite-pane.mjs';
-import { myPane } from './mux.mjs';
+import { backgroundChat, myPane } from './mux.mjs';
 import { rapidHome } from '../sessions.mjs';
 
 const origin = 'https://rapid-skill.vercel.app';
@@ -96,7 +96,7 @@ export function rooms() {
   });
 }
 function targetFor(session) {
-  if (!session) return pin(myPane()) || pin(process.env.REX_BLOCK);
+  if (!session) return pin(myPane()) || (backgroundChat() ? null : pin(process.env.REX_BLOCK));
   try {
     return JSON.parse(execFileSync(process.execPath,[relay,'invite-target',session],
       { encoding:'utf8', stdio:['ignore','pipe','ignore'], timeout:10000 }));
