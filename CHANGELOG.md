@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.97.0 — 2026-12-28
+
+- **Being signed out no longer stops an agent.** Agents opened a fresh browser, saw a sign-in page and gave up, while you were signed in to that app in another tab. Now they first use the browser where you're already signed in, then try to sign in, and only then ask you, with the sign-in page open and the app named.
+- **The refusal check enforces it.** A reply that stops at a sign-in goes back unless those steps were done. Agents never ask for a password in the chat, read saved passwords, or get around a captcha or 2FA.
+
 ## 1.96.0 — 2026-12-28
 
 - **A message is signed with the chat that sent it, not whichever chat started the relay.** One background Claude can run several chats, and the collab tools used to guess who was speaking from where they were started. The Afterglow driver's messages went out under the Character Studio driver's name, and reading its inbox showed the Character Studio driver's mail. Every collab tool now takes `as` (your own session name) and agents always pass it; a reply notes when the name was only a guess.

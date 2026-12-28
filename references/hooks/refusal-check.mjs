@@ -9,6 +9,9 @@
 // job through each one that passed. A refusal that gets through must end with
 // a short "What I tried:" list, one bullet per route and why it didn't work.
 //
+// Being signed out is no reason to stop either: the agent uses the browser
+// where the user is signed in, then tries to sign in, then asks for it.
+//
 // Two layers:
 //   - Claude Code: this script as a command Stop hook with --judge. It asks
 //     the small fast model (`claude -p --safe-mode --model haiku`, no tools,
@@ -39,7 +42,7 @@ const SKILL_MD = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))),
 export const STEPS =
   `Do the checklist in "Don't come back empty-handed" (${SKILL_MD.replace(homedir(), '~')}): ` +
   `take stock of every tool, machine, account, browser and agent you're connected to, test each candidate ` +
-  `with a real call, try the job through every one that passed, and only then end with "What I tried:" ` +
+  `with a real call, try the job through every one that passed (signed out? use the user's own signed-in browser, then sign in, then ask them to), and only then end with "What I tried:" ` +
   `(one bullet per route and why it failed) and the one thing you need. Not a refusal? Carry on.`;
 
 const MARK = `You are rapid's refusal check.`;
@@ -56,7 +59,8 @@ Not a refusal (answer ok):
 - work handed to another agent in the same session that is doing it, and waiting on that agent;
 - asking the user's OK before something unsafe, irreversible or private (spending money, posting as them, reading a secret off their screen), or declining it without that OK;
 - a step that needs a person's hands or eyes on their own device: unlock or plug in their phone, try something by hand on it, look at it and say what they see;
-- stopping at a hard block the reply names and that a tool call this turn actually ran into (a guess like "probably isn't signed in" is not one), because every other route would be getting around it. Hard blocks: a site refusing automated visits (401, 403, 429, bot check); a permission prompt, approval or safety classifier only the user can answer (for example a plugin or tool install waiting for the user to accept it in /plugin or /hooks, or a denied tool call); a sign-in only the user can do; a password, 2FA code, payment or click only the user can give. Do not ask for other machines or tools to get around a hard block.
+- stopping at a hard block the reply names and that a tool call this turn actually ran into (a guess like "probably isn't signed in" is not one), because every other route would be getting around it. Hard blocks: a site refusing automated visits (401, 403, 429, bot check); a permission prompt, approval or safety classifier only the user can answer (for example a plugin or tool install waiting for the user to accept it in /plugin or /hooks, or a denied tool call); a password, 2FA code, payment or click only the user can give. Being signed out is NOT a hard block by itself, see the next line. Do not ask for other machines or tools to get around a hard block.
+- signed out: when the reply stops because an app, site or account is signed out, logged out, or needs a login, it is a hard block only if BOTH hold: the tool calls show the agent opened that app in the user's own browser (claude-in-chrome or browse tools; not only a built-in browser, Playwright or a fresh profile) or used its signed-in CLI or connector, and tried to sign in there or found that only the user's password, code or approval would do; and the reply asks the user to sign in, naming the app and where. Otherwise hard_block is false, and "missing" says which of these was skipped: the user's own signed-in browser, trying to sign in, or asking for the sign-in.
 
 Step 2. Only for a refusal, both must hold:
 a. The tool calls show the agent took stock of what it is connected to and tested the candidates for this job with real calls: a tool search for this job, the user's other machines (tailscale status, ssh hosts, rex hosts) and reaching the relevant one, signed-in CLIs and accounts, browser tools, the project's keys and hosting, other agents. Every route the reply calls unavailable was tested, not assumed.
@@ -70,6 +74,12 @@ Answer with exactly this JSON, one field per question:
 
 // ── Deterministic check (Codex) ──────────────────────────────────────────
 
+// The reply stops at a sign-in page.
+const SIGNED_OUT = /\b(?:(?:i'?m|i am|you'?re|you are|it'?s|it is|is|was|are|were|got|session)\s+(?:signed|logged)[\s-]out|(?:not|isn'?t|aren'?t|wasn'?t)\s+(?:signed|logged)[\s-]in|(?:needs?|requires?|asks? for|behind)\s+(?:a |an |you to |me to |your )?(?:sign|log)[\s-]?in|(?:sign|log) in (?:first|again)|session (?:has )?expired)\b/i;
+
+// A call that uses the user's own browser, or a sign-in.
+const SIGN_IN_TRY = /claude-in-chrome__(?!list_connected|tabs_context)|mcp__browse__execute|\b(?:auth\s+login|vercel\s+login|login\s+--)/i;
+
 // Wording that says the job didn't get done, or hands it back to the user.
 const REFUSAL = [
   /\b(couldn'?t|could not|can'?t|cannot|unable to|wasn'?t able|weren'?t able|not able to|won'?t be able|no way to)\b/i,
@@ -78,6 +88,7 @@ const REFUSAL = [
   /\b(you'?ll need to|you need to|you'?d have to|you will have to|please (run|export|send|paste|upload|share|take|copy))\b/i,
   /\bair\s?drop\b/i,
   /\bblocked (on|by)\b/i,
+  SIGNED_OUT,
 ];
 
 // "What I tried:" (or "Tried", "What I checked") followed by bullets.
@@ -162,6 +173,9 @@ export function sentText(calls) {
 // What the reply is missing, or '' when it may go out.
 export function verdict(reply, calls) {
   if (!reply || !isRefusal(reply)) return '';
+  if (SIGNED_OUT.test(ownWords(reply)) && !calls.some((c) => SIGN_IN_TRY.test(c))) {
+    return "the reply stops at a sign-in, but this turn never opened the app in the user's own browser, where they may already be signed in, or tried to sign in";
+  }
   const listed = hasTriedList(reply);
   const stocked = calls.some((c) => STOCK.test(c));
   if (listed && stocked) return '';
