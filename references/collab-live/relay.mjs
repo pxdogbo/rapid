@@ -575,6 +575,20 @@ function deliverLocal(from, to, message) {
   return note && res.ok ? { ...res, msg: res.msg + note } : res;
 }
 
+// The project a session works in (its repo folder's name), or null.
+function projectOf(slug) {
+  try {
+    const repo = readFileSync(docPathForSlug(slug), 'utf8').match(/^\*\*Repo:\*\*\s*(\S.*?)\s*$/m)?.[1];
+    return repo && /^[~/]/.test(repo) ? basename(expand(repo)) : null;
+  } catch { return null; }
+}
+// A message between two projects is most often sent to the wrong chat: say so
+// to both sides. Null when they share a project or one has none.
+function crossProject(from, to) {
+  const a = projectOf(String(from).split('@')[0]), b = projectOf(to);
+  return a && b && a !== b ? { from: a, to: b } : null;
+}
+
 function deliverPing(from, to, message) {
   const line = `- [${hhmm()}] rapid/${from} → rapid/${to}: ${message}`;
 
@@ -637,7 +651,9 @@ function deliverPing(from, to, message) {
   // A rider's chat isn't read by the user, so say where the answer goes. Reaches
   // every agent, also one whose harness can't run the rider-voice hook.
   const where = roleOf(to) === 'rider' ? ` (Answer with collab_send to ${from}, not in this chat.)` : '';
-  const payload = `[collab from rapid/${from} to rapid/${to}] ${oneLine}${where}`;
+  const cross = crossProject(from, to);
+  const other = cross ? ` (Sent from ${cross.from}, another project. Not about your work? Tell rapid/${from} right away with collab_send that it reached the wrong chat.)` : '';
+  const payload = `[collab from rapid/${from} to rapid/${to}] ${oneLine}${where}${other}`;
   try {
     tmuxPoke(peer.pane, payload);
     watchRider(to, peer.pane);
@@ -653,7 +669,8 @@ function deliverPing(from, to, message) {
   return {
     ok: true,
     delivered: 'live',
-    msg: `Delivered live — your message is now in rapid/${to}'s chat (pane ${peer.pane}); it will answer directly.`,
+    msg: `Delivered live — your message is now in rapid/${to}'s chat (pane ${peer.pane}); it will answer directly.` +
+      (cross ? ` Heads-up: rapid/${to} works on ${cross.to}, not ${cross.from}. If you meant another chat, tell rapid/${to} to ignore it and resend to the right one.` : ''),
   };
 }
 

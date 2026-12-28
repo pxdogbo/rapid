@@ -1,102 +1,61 @@
 #!/usr/bin/env node
-// rapid · compact-peers — PostToolUse(Bash) hook. After a `gh pr create` that
-// opened a PR from a live-collab pane, sends `/compact` into every OTHER pane
-// of that repo's collab — the "push → compact the peers → hand back the PR
-// link" sweep, made deterministic instead of lead-remembered.
+// rapid · compact-peers — PostToolUse(Bash) hook. After a driver merges a PR
+// (`gh pr merge`), its finished riders close at once, worktree included, and
+// the riders that still have work get `/compact`. (The name is from when it
+// only compacted; running chats call it by this path, so it stays.)
 //
-// WHY: a push is the natural checkpoint of a collab round — the workers' lanes
-// just shipped, so their contexts are full of chatter they no longer need
-// (everything durable lives in the session docs). The skill tells the LEAD to
-// run this sweep on every push; this hook makes it automatic: same trigger as
-// mark-pushed (a real PR URL in the gh output), plus the requirement that the
-// pushing session is registered in the live-collab pane registry.
+// WHY: a merge is the natural end of a collab round. A rider whose lanes just
+// landed is done: compacting it kept a chat open that the user then had to
+// close by hand. Closing it right away is what the user wants; a rider that
+// still has a note open or is waiting on an answer keeps going, compacted,
+// since what it carried about the lanes that shipped is no longer needed.
 //
-// WHAT IT DOES: for each other registered pane whose session lives in the SAME
-// repo: skip it if its agent is mid-turn (busy indicator in the pane tail —
-// compacting can wait; the lead's sentinel will catch it idle), otherwise type
-// `/compact` + Enter into the pane and verify the line actually submitted
-// (send-keys can lose Enter mid-render). Prints one summary line so the lead
-// can report what was compacted and retry any busy skips later.
+// WHAT IT DOES: when the chat that merged is a driver (its doc names no
+// driver of its own) with riders open, it starts `riders.mjs sweep` in the
+// background and prints one line for the driver to pass on. The sweep checks
+// each of that driver's riders the way `rapid close` does: finished → closed
+// (pane, worktree, merged branches; doc archived, noted in the driver's
+// Collab section); work left and idle → /compact; busy → left alone.
 //
-// SAFETY: never touches the pushing pane itself; only panes registered in
-// ~/.rapid/collab-panes.json on this host, same repo; wrapped so it can NEVER
-// throw or block the push. Always exits 0.
+// SAFETY: only this driver's own riders, on this machine; never the driver's
+// own chat; never a rider's merge (a rider merging its own PR doesn't touch
+// anyone). Wrapped so it can never throw or slow the merge. Always exits 0.
 
-import { readPayload, toolCommand, toolCwd, resolveCwd, sessionForCwd, sessionsDir, rapidHome, expand } from './_shared.mjs';
-import { mux } from '../collab-live/mux.mjs';
-import { readFileSync } from 'node:fs';
+import { readPayload, toolCommand, toolCwd, resolveCwd, sessionForCwd, sessionsDir, rapidHome } from './_shared.mjs';
+import { mux, myPane } from '../collab-live/mux.mjs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hostname } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { homedir, hostname } from 'node:os';
+import { spawn } from 'node:child_process';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function tmux(args) {
-  return mux(args);
-}
-function paneTail(pane, n = 8) {
-  try {
-    return tmux(['capture-pane', '-p', '-t', pane]).split('\n').filter((l) => l.trim()).slice(-n);
-  } catch {
-    return null; // pane gone
-  }
-}
-function paneBusy(lines) {
-  return lines.some((l) => /esc (to )?interrupt/i.test(l));
-}
-function repoOf(slug) {
-  try {
-    const body = readFileSync(join(sessionsDir(), slug + '.md'), 'utf8');
-    const m = body.match(/^\*\*Repo:\*\*\s*(.+?)\s*$/m);
-    return m ? expand(m[1].trim()) : '';
-  } catch {
-    return '';
-  }
-}
-
-const RELAY = join(dirname(fileURLToPath(import.meta.url)), '..', 'collab-live', 'relay.mjs');
-function compactPane(pane) { // types it and checks it was sent
-  execFileSync(process.execPath, [RELAY, 'type', pane, '/compact'], { stdio: 'ignore' });
-}
+const RIDERS = join(dirname(fileURLToPath(import.meta.url)), '..', 'collab-live', 'riders.mjs');
+const read = (f) => { try { return readFileSync(f, 'utf8'); } catch { return ''; } };
+const docOf = (slug) => read(join(sessionsDir(), `${slug}.md`));
+const driverOf = (body) => (body.match(/^\*\*Driver:\*\*\s*rapid\/([\w-]+)/m) || body.match(/driver: rapid\/([\w-]+) \(you are a rider/))?.[1];
 
 async function main() {
   const payload = await readPayload();
-  if (!/\bgh\s+pr\s+create\b/.test(toolCommand(payload))) return;
-  const blob = typeof payload.tool_response === 'string'
-    ? payload.tool_response
-    : JSON.stringify(payload.tool_response || '');
-  if (!/https:\/\/github\.com\/[^\s"']+\/pull\/\d+/.test(blob)) return; // no PR opened
+  const cmd = toolCommand(payload);
+  if (!/\bgh\s+pr\s+merge\b/.test(cmd)) return;
+  const out = typeof payload.tool_response === 'string' ? payload.tool_response : JSON.stringify(payload.tool_response || '');
+  if (!/\bmerged\b/i.test(out)) return; // the merge failed
 
-  const sess = sessionForCwd(resolveCwd(toolCommand(payload), toolCwd(payload)));
-  if (!sess) return; // not a rapid worktree
+  let panes = {};
+  try { panes = JSON.parse(readFileSync(join(rapidHome(), 'collab-panes.json'), 'utf8')); } catch { return; }
+  const here = (s) => panes[s]?.pane && (!panes[s].host || panes[s].host === hostname());
+  // Who merged: the session this chat's pane is bound to, else the one the command ran in.
+  const pane = myPane();
+  const lead = (pane && Object.keys(panes).find((s) => here(s) && panes[s].pane === pane)) ||
+    sessionForCwd(resolveCwd(cmd, toolCwd(payload)))?.slug;
+  if (!lead || !existsSync(join(sessionsDir(), `${lead}.md`)) || driverOf(docOf(lead))) return; // not a driver
+  const riders = Object.keys(panes).filter((s) => s !== lead && here(s) && driverOf(docOf(s)) === lead);
+  if (!riders.length || !here(lead)) return;
 
-  let panes;
-  try {
-    panes = JSON.parse(readFileSync(join(rapidHome(), 'collab-panes.json'), 'utf8'));
-  } catch {
-    return; // no live collab registry
-  }
-  if (!panes[sess.slug]) return; // pusher isn't in a live collab — nothing to sweep
-
-  const myRepo = repoOf(sess.slug);
-  const host = hostname();
-  const done = [], skipped = [], gone = [];
-  for (const [slug, info] of Object.entries(panes)) {
-    if (slug === sess.slug) continue;
-    if (info.host && info.host !== host) continue;      // other machine
-    if (myRepo && repoOf(slug) !== myRepo) continue;     // other repo's collab
-    const tail = paneTail(info.pane);
-    if (tail === null) { gone.push(slug); continue; }
-    if (paneBusy(tail)) { skipped.push(slug); continue; }
-    try { await compactPane(info.pane); done.push(slug); } catch { gone.push(slug); }
-  }
-
-  const bits = [];
-  if (done.length) bits.push(`compacted: ${done.join(', ')}`);
-  if (skipped.length) bits.push(`skipped (mid-turn — compact when idle): ${skipped.join(', ')}`);
-  if (gone.length) bits.push(`pane gone: ${gone.join(', ')}`);
-  if (bits.length) process.stdout.write(`rapid: post-push compact sweep — ${bits.join('; ')}.\n`);
+  const session = mux(['display-message', '-p', '-t', panes[lead].pane, '#{session_name}']).trim();
+  if (!session) return;
+  spawn(process.execPath, [RIDERS, 'sweep', '--lead', lead, '--session', session], { detached: true, stdio: 'ignore', cwd: homedir() }).unref();
+  process.stdout.write(`rapid: merged — your finished riders close now, worktree included; riders with work left get /compact (checking ${riders.map((s) => `rapid/${s}`).join(', ')}). Each one that closes is noted in your doc's Collab section.\n`);
 }
 
 main().catch(() => {}).finally(() => process.exit(0));

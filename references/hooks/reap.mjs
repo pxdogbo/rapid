@@ -43,6 +43,10 @@
 // A note handed to another session (`- handed to: rapid/<slug>`) doesn't hold
 // a worktree. A branch it names stays, even when it is not on main.
 //
+// A rider (its doc names a **Driver:**) whose notes all say shipped or dropped
+// doesn't need its work matched on main: its driver often lands it in a
+// changed form git can't recognise. Its worktree goes, its branches stay.
+//
 // USAGE
 //   node reap.mjs                      dry run for the repo in cwd: prints the plan
 //   node reap.mjs --apply              do it
@@ -64,7 +68,7 @@ import {
 } from 'node:fs';
 import { join, basename, dirname, resolve } from 'node:path';
 import { syncTickets } from '../tickets.mjs';
-import { withoutHanded } from '../sessions.mjs';
+import { withoutHanded, allNotesShipped } from '../sessions.mjs';
 import { homedir } from 'node:os';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -581,7 +585,13 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
     const open = (ref) => ref && !shipped(ref) && !inMergedBatch(root, ref, batches);
     const handed = mine.filter((b) => own.branches.has(b) && open(b)); // another session finishes these
     const unshipped = [handed.includes(wt.branch) ? null : wt.head, ...mine.filter((b) => !handed.includes(b))].filter(open);
-    if (unshipped.length) {
+    // A rider whose notes all say shipped (or dropped) is done, even when its
+    // driver landed the work in a form git can't match (conflicts resolved in
+    // a batch, a changed copy). Its branches are kept, so nothing is lost; only
+    // the folder goes. A commit no branch holds (a detached head) still keeps it.
+    const riderDone = !!(driver && allNotesShipped(doc.slug, doc.body)) && (!unshipped.includes(wt.head) || !!wt.branch);
+    const kept = riderDone ? [...new Set([...handed, ...unshipped.filter((b) => mine.includes(b))])] : handed;
+    if (unshipped.length && !riderDone) {
       const which = unshipped[0] === wt.head ? (wt.branch || 'its current commit') : unshipped[0];
       keep(`not merged yet: ${which}${unshipped.length > 1 ? ` (+${unshipped.length - 1} more)` : ''}`);
       stripIfIdle();
@@ -602,7 +612,7 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
     if (apply) {
       const rm = removeWorktree();
       if (!rm.ok) { keep(`git would not remove it: ${rm.err.split('\n')[0]}`); continue; }
-      if (!dash) for (const b of mine) if (!handed.includes(b) && (!checkedOut.has(b) || b === wt.branch)) git(root, ['branch', '-D', b]);
+      if (!dash) for (const b of mine) if (!kept.includes(b) && (!checkedOut.has(b) || b === wt.branch)) git(root, ['branch', '-D', b]);
       if (doc) {
         const arch = join(sessionsDir(), 'archive');
         mkdirSync(arch, { recursive: true });
@@ -611,7 +621,7 @@ function sweep(root, { apply, idle, only, ignoreInUse, dash }) {
         try { renameSync(doc.path, dest); } catch {}
       }
     }
-    res.reaped.push({ name, ...(dash ? { path: wt.path, head: wt.head, branch: wt.branch } : {}), branches: dash ? 0 : mine.length - handed.length, ...(handed.length ? { keptBranches: handed } : {}), kb: size, doc: !!doc });
+    res.reaped.push({ name, ...(dash ? { path: wt.path, head: wt.head, branch: wt.branch } : {}), branches: dash ? 0 : mine.length - kept.length, ...(kept.length ? { keptBranches: kept } : {}), kb: size, doc: !!doc });
     res.freedKb += size;
   }
   if (apply && !dash) git(root, ['worktree', 'prune']);

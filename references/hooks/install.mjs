@@ -41,12 +41,13 @@ export const HOOKS = [
   { event: 'PostToolUse', matcher: 'Write|Edit|MultiEdit|Bash|apply_patch', scripts: ['session-page.mjs', 'register-pane.mjs'] },
   { event: 'PermissionRequest', scripts: ['permission-watch.mjs'], only: ['Claude Code', 'Codex'] },
   { event: 'PermissionDenied', scripts: ['permission-watch.mjs'], only: ['Claude Code'] },
+  { event: 'PreCompact', scripts: ['rider-close.mjs'], only: ['Claude Code', 'Codex'] },
   { event: 'Stop', scripts: ['autoship-arm.mjs', 'rider-voice.mjs', 'permission-watch.mjs'] },
   { event: 'Stop', refusal: true },
   { event: 'UserPromptSubmit', scripts: ['skill-refresh.mjs', 'rider-voice.mjs'] },
 ];
 
-const OURS = /references\/hooks\/(guard-git-add|guard-sealed-pr|guard-agent-peer|guard-new-chat|mark-pushed|reconcile-notes|exclude-node-modules|compact-peers|reap|session-page|register-pane|autoship-arm|rider-voice|permission-watch|refusal-check|skill-refresh)\.mjs\b/;
+const OURS = /references\/hooks\/(guard-git-add|guard-sealed-pr|guard-agent-peer|guard-new-chat|mark-pushed|reconcile-notes|exclude-node-modules|compact-peers|reap|session-page|register-pane|autoship-arm|rider-voice|rider-close|permission-watch|refusal-check|skill-refresh)\.mjs\b/;
 const isOurs = (h) => OURS.test(String(h?.command || '')) || String(h?.prompt || '').startsWith(JUDGE_MARK);
 
 // ── Paths ────────────────────────────────────────────────────────────────

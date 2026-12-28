@@ -137,6 +137,11 @@ export function allNotesDone(slug, body) {
   const left = [...section(withoutHanded(slug, body).body, 'Notes').matchAll(/^- \[(.)\]/gm)];
   return boxes.length > 0 && left.every((m) => 'xc-'.includes(m[1]));
 }
+// Is every note it kept shipped or dropped (none only committed, none handed off)?
+export function allNotesShipped(slug, body) {
+  const left = [...section(withoutHanded(slug, body).body, 'Notes').matchAll(/^- \[(.)\]/gm)];
+  return left.length > 0 && left.every((m) => 'x-'.includes(m[1]));
+}
 
 export function parseDoc(slug, body, limit = 500) {
   const notes = [];

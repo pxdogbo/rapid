@@ -1,5 +1,6 @@
 // One local reader and only the SSH aliases the owner picked. No discovery,
 // listening socket, page upload, or cross-session writes.
+import { backgroundLimit } from './themes.mjs';
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -253,8 +254,10 @@ export async function moveSession(machine, row) {
 
 // A stable ID survives palette reordering. Like pins, this is local to the viewer.
 export function readTheme() {
-  try { return readPreference('theme')[0]; } catch { return undefined; }
+  let id, level;
+  try { [id, level] = readPreference('theme'); } catch { /* use the defaults */ }
+  return { id, background: Number.isInteger(level) && Math.abs(level) <= backgroundLimit ? level : 0 };
 }
-export function saveTheme(id) {
-  writePreference('theme', [id]);
+export function saveTheme(id, background = 0) {
+  writePreference('theme', background ? [id, background] : [id]);
 }

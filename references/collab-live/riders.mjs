@@ -8,12 +8,19 @@
 // A RIDER IS FINISHED when all of these hold:
 //   · its chat is idle: not working, nothing half-typed in its box
 //   · it started nothing that is still running (a build, a server, a watcher)
-//   · reap.mjs would clear its worktree: no uncommitted work, every commit is
-//     on main, no queued/parked/blocked note, no unread inbox note
+//   · reap.mjs would clear its worktree: no uncommitted work, no
+//     queued/parked/blocked note, no unread inbox note, and every commit on
+//     main (or every note marked shipped: then its branches are kept, see reap.mjs)
 //   · no note of its own is still marked in progress
 // A note handed to another session (`- handed to: rapid/<slug>`) counts as done.
-// The watcher adds one more: its screen has not changed for 5 minutes when
-// every note is done, or for 30 when it has no notes yet (waiting for a lane).
+//
+// WHEN IT CLOSES, whichever comes first:
+//   · its driver merges a PR (hooks/close-riders.mjs runs `sweep`): finished
+//     riders close at once; the others, if idle, get /compact
+//   · it is about to be compacted (hooks/rider-close.mjs runs `close
+//     --compacting`): a finished rider closes instead
+//   · the watcher: its screen has not changed for 5 minutes when every note is
+//     done, or for 30 when it has no notes yet (waiting for a lane)
 //
 // CLOSING: the pane goes, then reap.mjs clears the worktree, deletes the
 // merged local branches and archives the session doc (so it can be reopened).
@@ -23,6 +30,9 @@
 //   riders.mjs close  [<slug> …] [--session <tmux>]   close these, or every finished one
 //       --anyway    close the pane even if work is left; worktree + branch are kept
 //       --dry-run   say what would happen
+//       --compacting  (with --pane <id>) the rider is being compacted: its busy
+//                     box doesn't count, and nothing is printed
+//   riders.mjs sweep  --lead <slug> --session <tmux>  close the lead's finished riders now, compact the rest
 //   riders.mjs layout [columns|main-left|main-top|rows|grid] [--session <tmux>]
 //                                                     arrange the panes, and keep it that way
 //   riders.mjs tile   --session <tmux>                arrange them again (after a pane came or went)
@@ -142,10 +152,14 @@ function stillRunning(r) {
   return null;
 }
 
-// Why this rider stays open, or null when it is finished.
-function holdReason(r) {
+// The driver a rider's doc names (its header, or the line it wrote on joining).
+const driverOf = (body) => (body.match(/^\*\*Driver:\*\*\s*rapid\/([\w-]+)/m) || body.match(/driver: rapid\/([\w-]+) \(you are a rider/))?.[1];
+
+// Why this rider stays open, or null when it is finished. While it is being
+// compacted its chat is busy with that, which doesn't count as work.
+function holdReason(r, { compacting = false } = {}) {
   const shell = SHELL.test(r.cmd);
-  if (!shell) { // a shell = its agent already quit
+  if (!shell && !compacting) { // a shell = its agent already quit
     let box = run(process.execPath, [RELAY, 'box', r.pane]).out;
     for (let i = 0; i < 3 && box === 'unknown'; i++) { sleep(1000); box = run(process.execPath, [RELAY, 'box', r.pane]).out; } // mid-redraw
     if (box === 'busy') return 'working';
@@ -339,7 +353,7 @@ function closeRider(session, r, { keepWork, why }) {
     const cleared = done?.reaped?.length;
     const kept = done?.reaped?.[0]?.keptBranches?.join(', ');
     msg = `rapid/${r.slug}: finished, closed` + (cleared ? ` and cleared (${(done.freedKb / 1048576).toFixed(1)} GB)` : `; its folder stays (${done?.kept?.[0]?.why || 'cleanup failed'})`);
-    tellLeadDoc(session, r, `finished and was closed (${kept ? `handed over: ${kept}` : 'all its work is on main'})`);
+    tellLeadDoc(session, r, `finished and was closed (${kept ? `branch kept, not on main as it is: ${kept}` : 'all its work is on main'})`);
   }
   try { appendFileSync(join(HOME, 'riders.log'), `${new Date().toISOString()} ${name} ${msg}\n`); } catch {}
   return msg;
@@ -354,7 +368,7 @@ function stuckAtDialog(list) {
       const known = open().some((b) => b.slug === r.slug && b.kind === 'waiting');
       const box = run(process.execPath, [RELAY, 'box', r.pane]).out;
       if (box === 'busy' || box === 'empty' || !at.some((l) => DIALOG.test(l))) { if (known) clear((b) => b.slug === r.slug && b.kind === 'waiting'); continue; }
-      const driver = (r.body.match(/^\*\*Driver:\*\*\s*rapid\/([\w-]+)/m) || r.body.match(/driver: rapid\/([\w-]+) \(you are a rider/))?.[1];
+      const driver = driverOf(r.body);
       if (known || !driver) continue;
       const { item, fresh } = add({ slug: r.slug, driver, project: r.wt.split('/').at(-2), kind: 'waiting', agent: r.cmd, tool: 'dialog on its screen', what: at.map((l) => l.trim()).filter(Boolean).slice(-10).join('\n'), reason: '' });
       if (fresh) tellDriver(item, r.wt);
@@ -402,6 +416,33 @@ function tick(session) {
   return Object.keys(next).length;
 }
 
+// The driver's PR just merged: its finished riders close now, worktree
+// included. One with work left gets /compact if it is idle, since what it
+// carries about the lanes that just shipped is no longer needed.
+function sweep(session, lead) {
+  const out = [];
+  for (const r of riders(session)?.list || []) {
+    if (driverOf(r.body) !== lead) continue;
+    const why = holdReason(r);
+    if (!why) { out.push(closeRider(session, r, {})); continue; }
+    const idle = !['working', 'has unsent', "can't tell"].some((w) => why.startsWith(w));
+    const line = idle && run(process.execPath, [RELAY, 'type', r.pane, '/compact']).ok
+      ? `rapid/${r.slug}: compacted, stays open (${why})` : `rapid/${r.slug}: stays open (${why})`;
+    try { appendFileSync(join(HOME, 'riders.log'), `${new Date().toISOString()} sweep ${line}\n`); } catch {}
+    out.push(line);
+  }
+  return out;
+}
+
+// About to be compacted: a finished rider closes instead. Runs in the
+// background from the rider's own hook, so it first lets that hook return.
+function closeCompacting(pane, slug) {
+  sleep(2000);
+  const session = fixed(tmux('display-message', '-p', '-t', pane, '#{session_name}').out);
+  const r = session && riders(session)?.list.find((x) => x.pane === pane && (!slug || x.slug === slug));
+  if (r && !holdReason(r, { compacting: true })) closeRider(session, r, {});
+}
+
 function ensure(name) {
   if (!name || readJson('config.json').autoCloseRiders === false) return;
   const session = fixed(name);
@@ -441,10 +482,13 @@ function main() {
   const flag = (n) => argv.includes(n);
   const at = argv.indexOf('--session');
   let session = at === -1 ? null : argv[at + 1];
-  const slugs = argv.filter((a, i) => !a.startsWith('--') && (at === -1 || i !== at + 1)).map((s) => s.replace(/^rapid\//, ''));
+  const valued = new Set(['--session', '--pane', '--lead'].map((f) => argv.indexOf(f) + 1).filter(Boolean));
+  const slugs = argv.filter((a, i) => !a.startsWith('--') && !valued.has(i)).map((s) => s.replace(/^rapid\//, ''));
   if (cmd === 'watch') return watch(session);
   if (cmd === 'tick') return console.log(tick(session));
   const pa = argv.indexOf('--pane');
+  if (cmd === 'sweep') { for (const l of sweep(fixed(session), argv[argv.indexOf('--lead') + 1])) console.log(l); return; }
+  if (cmd === 'close' && flag('--compacting')) return pa === -1 ? undefined : closeCompacting(argv[pa + 1], slugs[0]);
   if (cmd === 'ensure') return ensure(session || (pa === -1 ? '' : tmux('display-message', '-p', '-t', argv[pa + 1], '#{session_name}').out));
   if (cmd === 'tidy') process.exit(tidy(session, pa === -1 ? null : argv[pa + 1]) ? 0 : 1); // exit 0: rapid's layout, may re-arrange
   if (cmd === 'tile' && pa !== -1) return tile(null, argv[pa + 1]); // one tab only; never moves panes between tabs

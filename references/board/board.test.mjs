@@ -395,7 +395,7 @@ test('theme preview is reversible, scoped to the viewer and persisted only on En
     }
     app.press('downArrow');
   }
-  app.press('rightArrow');
+  app.press('downArrow');
   app.press('return');
   assert.equal(app.snapshot().current.id, selected);
   assert.equal(createWorkspace([]).snapshot().state.theme,'midnight');
@@ -406,6 +406,82 @@ test('theme preview is reversible, scoped to the viewer and persisted only on En
   fs.writeFileSync(join(dir,'board-theme.json'),'["unknown"]');
   assert.equal(createWorkspace([]).snapshot().state.theme,'rapid');
   app.stop();
+});
+
+test('background slider previews live, cancels cleanly and saves with the theme', async t => {
+  const { displayTheme } = await import('./themes.mjs');
+  const fs = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'dash-background-'));
+  const previous = process.env.RAPID_HOME;
+  process.env.RAPID_HOME = dir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.RAPID_HOME;
+    else process.env.RAPID_HOME = previous;
+    fs.rmSync(dir, {recursive:true, force:true});
+  });
+  const file = join(dir,'board-theme.json');
+  const stored = () => JSON.parse(fs.readFileSync(file,'utf8'));
+  // Preferences saved before the slider existed keep the original colors.
+  fs.writeFileSync(file,'["tokyo-night"]');
+  const app = createWorkspace(machines);
+  const page = () => displayTheme(app.snapshot().state).colors.page;
+  assert.equal(page(),'#191a2b');
+  app.press('t');
+  app.press('rightArrow');
+  assert.notEqual(page(),'#191a2b');
+  app.press('escape');
+  assert.equal(page(),'#191a2b');
+  assert.deepEqual(stored(),['tokyo-night']);
+  app.press('t');
+  for (let i = 0; i < 9; i++) app.press('leftArrow');
+  assert.equal(app.snapshot().state.previewBackground,-4);
+  for (const [columns,rows] of [[30,9],[35,12],[45,20],[80,40]]) {
+    const text = stripVTControlCharacters(renderToString(createElement(Dashboard,
+      {data:app.snapshot(), columns, rows}), {columns}));
+    assert.match(text,/Background\s+●───┼──── -4/);
+    assert.ok(text.includes('Tokyo Night'));
+    assert.equal(text.split('\n').length, rows);
+  }
+  app.press('return');
+  assert.deepEqual(stored(),['tokyo-night',-4]);
+  assert.equal(displayTheme(createWorkspace([]).snapshot().state).colors.page,page());
+  app.press('t');
+  app.press('0');
+  app.press('return');
+  assert.deepEqual(stored(),['tokyo-night']);
+  for (const bad of ['["tokyo-night",99]','["tokyo-night","2"]','{}']) {
+    fs.writeFileSync(file,bad);
+    assert.equal(createWorkspace([]).snapshot().state.background,0);
+  }
+  app.stop();
+});
+
+test('every theme stays readable and distinct at every background step', async () => {
+  const { contrast, themes, themeTokens, withBackground } = await import('./themes.mjs');
+  const surfaces = ['page','rail','band','selected'];
+  for (const theme of themes) {
+    assert.equal(withBackground(theme,0),theme);
+    let last = 0;
+    for (let level = -4; level <= 4; level++) {
+      const shown = withBackground(theme,level);
+      const { c, statusColors, badgeColors, storage } = themeTokens(shown);
+      const at = theme.id + ' ' + level;
+      const brightness = contrast(c.page,'#000000');
+      assert.ok(brightness > last, at + ' gets lighter');
+      last = brightness;
+      for (const [name,color] of [...Object.entries(c),...(level ? [['storage',storage]] : [])]) {
+        if (surfaces.includes(name) || name === 'border') continue;
+        for (const surface of surfaces) assert.ok(contrast(color,c[surface]) >= 4.5, [at,name,surface].join(' '));
+      }
+      for (const [status,color] of Object.entries(statusColors)) {
+        assert.ok(contrast(color,badgeColors[status]) >= 4.5, [at,status,'badge'].join(' '));
+      }
+      assert.ok(contrast(c.selected,c.rail) >= 1.08, at + ' selection ' + contrast(c.selected,c.rail));
+      if (level < 0 !== (theme.id === 'paper') && level) assert.equal(c.accent,theme.colors.accent);
+    }
+  }
 });
 
 test('racetrack uses note signals, keeps selection, and never sends checkout paths', async () => {
