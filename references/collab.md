@@ -772,7 +772,16 @@ node <skill-dir>/references/collab-live/relay.mjs type block:<full rex id> '<tex
 
 It types the text, presses Enter, looks at the chat box and presses again until the
 text is gone; then it prints `Sent.`. Exit 1 + `NOT sent` = the message did not go:
-fix that, don't report it as delivered. **Never `tmux send-keys … Enter` or
+fix that, don't report it as delivered.
+
+**When someone is typing there**, it doesn't type into their draft. Once they pause
+for 2 seconds it takes the draft out, sends, and puts the draft back (Claude Code:
+any draft; Codex and OpenCode: a one-line draft). Otherwise it prints `Waiting`
+(from `collab_send`: "your message is waiting") and a background process sends it as
+soon as it can go in, in order with other waiting messages. Don't resend. After 2
+hours, or if that chat closes, the message goes to the peer's `## Collab` instead.
+
+**Never `tmux send-keys … Enter` or
 `rex send` + `rex send-key enter` into a chat.** An Enter that lands while the app
 is still taking in the text is swallowed, and the user comes back hours later to a
 message sitting unsent. Looking for your words on the screen doesn't catch it
