@@ -141,6 +141,15 @@ truth; when in doubt, trust `self`.
   message straight into the peer's pane and writes nothing to the doc; it falls
   back to a room line only if it can't reach the peer live. (Tool unavailable?
   CLI: `node …/relay.mjs send <peer> "<msg>"`.)
+- **Always say who you are: pass `as: "<your slug>"`** on every `collab_send`,
+  `collab_run`, `inbox_read` and `collab_register`. One relay can serve more
+  than one chat (a background host runs several jobs, each attached to a pane
+  it wasn't started in), and without `as` the relay guesses from the folder
+  and pane it started in, which can be another chat: on 2026-12-28 the
+  Afterglow driver's sends went out signed `kinetic-shuttle` and its
+  `inbox_read` returned kinetic-shuttle's mail. A reply that says "Signed as
+  rapid/<x>, a guess" or "This is rapid/<x>'s inbox, a guess" means you left
+  `as` out; check `<x>` is you.
 - **Receiving** — a turn that arrives as **`[collab from rapid/<peer> to rapid/<you>] <message>`**
   is a live message from that peer agent. (Older relays send it without the
   `to` part.)

@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.95.0
+version: 1.96.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -503,6 +503,10 @@ The user never has to chase answers across tabs.
 The user doesn't read a rider's chat. A report or a question left there is
 lost until they stumble on it.
 
+- **Every chat, every collab tool call (`collab_send`, `collab_run`,
+  `inbox_read`, `collab_register`) passes `as: "<your slug>"`.** One relay
+  can serve several chats, and without it the message can go out under
+  another chat's name. See `references/collab.md` → "Always say who you are".
 - **Rider: everything you'd write to the user goes to the driver** with
   `collab_send`: reports, answers, questions, status, links, files (send the
   path). Something only the user can decide starts with `[Q→user]`.

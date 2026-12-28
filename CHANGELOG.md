@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.96.0 — 2026-12-28
+
+- **A message is signed with the chat that sent it, not whichever chat started the relay.** One background Claude can run several chats, and the collab tools used to guess who was speaking from where they were started. The Afterglow driver's messages went out under the Character Studio driver's name, and reading its inbox showed the Character Studio driver's mail. Every collab tool now takes `as` (your own session name) and agents always pass it; a reply notes when the name was only a guess.
+- **Registering from a relay that belongs to another chat no longer moves that chat's name.** It says so and gives the one command to run from your own shell.
+
 ## 1.95.0 — 2026-12-28
 
 - **Riders close the moment they're done.** When the driver's PR merges, every rider that finished closes at once, worktree included, instead of being compacted and left open. Riders with work left are still compacted.
