@@ -53,14 +53,64 @@ export const themes = [
     ['#48efff','#8cbaff','#beacff','#ff8ebc','#ff9d74','#fce26e','#60efaa','#5bf4ce']),
 ];
 
-function tint(base, color) {
-  const rgb = hex => hex.slice(1).match(/../g).map(channel => parseInt(channel,16));
+const rgb = hex => hex.slice(1).match(/../g).map(channel => parseInt(channel,16));
+function mix(base, color, amount) {
   const fg = rgb(color);
-  return '#' + rgb(base).map((v,i) => Math.round(v * .88 + fg[i] * .12).toString(16).padStart(2,'0')).join('');
+  return '#' + rgb(base).map((v,i) => Math.round(v * (1 - amount) + fg[i] * amount).toString(16).padStart(2,'0')).join('');
+}
+const tint = (base, color) => mix(base, color, .12);
+
+function luminance(hex) {
+  const [r,g,b] = rgb(hex).map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return .2126 * r + .7152 * g + .0722 * b;
+}
+export function contrast(a, b) {
+  const [low,high] = [luminance(a),luminance(b)].sort((x,y) => x - y);
+  return (high + .05) / (low + .05);
+}
+
+// The background slider moves every surface together, from -4 (darkest) to
+// +4 (lightest). Moving away from the text only adds contrast, so those
+// steps are large. Moving toward it uses small steps in the theme's own hue
+// and lifts just the text colors that would drop below readable contrast.
+export const backgroundLimit = 4;
+const surfaces = ['page','rail','band','selected'];
+const shifted = new Map();
+export function withBackground(theme, level = 0) {
+  if (!level) return theme;
+  const id = theme.id + ':' + level;
+  if (shifted.has(id)) return shifted.get(id);
+  const base = theme.colors;
+  const light = luminance(base.page) > luminance(base.ink);
+  const away = light === level > 0;
+  const pole = level > 0 ? '#ffffff' : '#000000';
+  const target = away ? pole : mix(base.border, pole, .5);
+  const step = Math.abs(level) * (away ? .2 : .04);
+  const shift = (color, strength = 1) => mix(color, target, step * strength);
+  // Raised bands and the selection move by a different amount than the page
+  // so they stay visible. On a darkened light theme that means further.
+  const [rail,band,selected] = light && !away ? [1,1.1,1.25] : [.95,.85,away ? .6 : .7];
+  const c = { ...base, page:shift(base.page), rail:shift(base.rail,rail),
+    band:shift(base.band,band), selected:shift(base.selected,selected), border:shift(base.border,away ? .4 : 1) };
+  const readable = color => {
+    const text = light ? '#000000' : '#ffffff';
+    for (let amount = 0; amount < 1; amount += .02) {
+      const next = mix(color, text, amount);
+      if (surfaces.every(name => contrast(next, c[name]) >= 4.5) && contrast(next, tint(c.page, next)) >= 4.5) return next;
+    }
+    return text;
+  };
+  for (const name of Object.keys(base)) {
+    if (!surfaces.includes(name) && name !== 'border') c[name] = readable(base[name]);
+  }
+  const result = { ...theme, colors:c, readable };
+  shifted.set(id, result);
+  return result;
 }
 
 export function themeTokens(theme) {
   const c = theme.colors;
+  const readable = theme.readable || (color => color);
   const statusColors = {
     'needs-you': c.pink, inbox: c.pink, handoff: c.blue, working: c.blue, queued: c.muted,
     done: c.green, parked: c.yellow, shipped: c.green, dropped: c.muted, empty: c.muted,
@@ -70,12 +120,12 @@ export function themeTokens(theme) {
     queued:c.violet, handoff:c.coral, inbox:c.aqua, parked:c.yellow, stopped:c.coral, archived:c.violet,
   });
   const badgeColors = Object.fromEntries(Object.entries(statusColors).map(([k,v]) => [k,tint(c.page,v)]));
-  if (theme.id === 'rapid') Object.assign(badgeColors, {
+  if (theme.id === 'rapid' && !theme.readable) Object.assign(badgeColors, {
     working:'#25374d', queued:'#33353b', 'needs-you':'#4a2b3a', inbox:'#4a2b3a',
     done:'#203f31', shipped:'#203f31', stopped:'#443728', parked:'#443728',
     handoff:c.band, dropped:c.band, empty:c.band, archived:c.band,
   });
-  const projects = theme.id === 'rapid' ? [c.green,'#2b82f6','#ff4281',c.blue,c.pink] :
+  const projects = theme.id === 'rapid' ? [c.green,readable('#2b82f6'),readable('#ff4281'),c.blue,c.pink] :
     [c.coral,c.blue,c.pink,c.green,c.yellow,c.violet,c.aqua];
   function projectColor(project) {
     let hash = 0;
@@ -83,9 +133,15 @@ export function themeTokens(theme) {
     return projects[hash % projects.length];
   }
   const nav = [c.green,c.pink,c.yellow,c.violet,c.blue,c.coral,c.aqua,c.violet,c.accent];
-  return { c, colorful:theme.id !== 'rapid', nav, statusColors, badgeColors, priorityColors:[c.muted,c.pink,c.yellow,c.blue], projectColor };
+  return { c, colorful:theme.id !== 'rapid', nav, statusColors, badgeColors,
+    storage:theme.id === 'rapid' ? readable('#92969e') : c.violet, priorityColors:[c.muted,c.pink,c.yellow,c.blue], projectColor };
 }
 
 export function activeTheme(state) {
   return themes[state.themeIndex] ?? themes.find(item => item.id === state.theme) ?? themes[0];
+}
+
+// What the screen shows: the active palette on the previewed or saved background.
+export function displayTheme(state) {
+  return withBackground(activeTheme(state), state.previewBackground ?? state.background);
 }

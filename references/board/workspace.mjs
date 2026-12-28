@@ -2,7 +2,7 @@
 // the interactive app subscribes to changes or starts a refresh timer.
 import { rooms, act } from '../collab-live/invite.mjs';
 import { inboxEntries, pages, sessionPages } from './session-view.mjs';
-import { themes, activeTheme } from './themes.mjs';
+import { themes, activeTheme, backgroundLimit } from './themes.mjs';
 import { readTheme, saveTheme, moveSession, openDocument, cleanup, scanDisk, scanWorktrees, cyclePriority, readMarks, readPriorities, refresh, toggleMark } from './sources.mjs';
 import { groupCards, moveCard, filters, historyView, sessions, sorts, tree, views, visible } from './model.mjs';
 import { clean } from './format.mjs';
@@ -27,7 +27,7 @@ function actions(state, view, row) {
   if (state.home || state.project || row) add('g', state.project ? 'All projects · open sessions' : 'Project overview · ' + (state.home || row.project));
   if (state.project && !state.race) add('b', state.kanban ? 'List view' : 'Kanban · group sessions by status');
   add('v', state.race ? 'List view' : 'Racetrack · worktrees');
-  add('t', 'Theme · preview colors');
+  add('t', 'Theme · colors and background');
   add('/', 'Search sessions');
   add('s', 'Sort by ' + cycle(sorts, sorts[state.sort]));
   add('m', 'Cycle machines');
@@ -65,9 +65,9 @@ export function ticketView(machines, project = '') {
 }
 
 export function createWorkspace(machines, initialView = 0, scope = {}) {
-  const savedTheme = readTheme();
+  const saved = readTheme();
   const state = {
-    theme: themes.find(t => t.id === savedTheme)?.id ?? themes[0].id,
+    theme: themes.find(t => t.id === saved.id)?.id ?? themes[0].id, background: saved.background,
     kanban:false, race: false, paused: false, view: initialView, index: -1, sort: historyView(initialView) ? 1 : 0, scroll: 0,
     filter: '', query: '', home: scope.home || '', project: scope.focus ? scope.home : '', host: '', nav: 0, sidebar: false, notice: '', confirmation: '',
     command: '', cursor: 0, palette: false, expanded: false, searching: false, help: false,
@@ -411,6 +411,11 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     else if (text) state[field] += clean(text);
   }
 
+  function closeThemes() {
+    delete state.themeIndex;
+    delete state.previewBackground;
+  }
+
   function press(key, text = '', maxScroll = 0) {
     state.notice = '';
     state.confirmation = '';
@@ -447,20 +452,26 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     }
     if (state.themeIndex !== undefined) {
       if (key === 'escape' || key === 'q' || key === 't' || key === 'T') {
-        delete state.themeIndex;
+        closeThemes();
       } else if (key === 'return') {
         const theme = activeTheme(state);
         try {
-          saveTheme(theme.id);
-          state.theme = theme.id;
-          delete state.themeIndex;
-          state.confirmation = 'Theme saved · ' + theme.name;
+          const background = state.previewBackground;
+          saveTheme(theme.id, background);
+          Object.assign(state, { theme:theme.id, background });
+          closeThemes();
+          state.confirmation = 'Theme saved · ' + theme.name +
+            (background ? ' · background ' + (background > 0 ? '+' : '') + background : '');
         } catch { state.notice = 'Save failed · Enter retry · Esc cancel'; }
       } else if (key === 'home') state.themeIndex = 0;
       else if (key === 'end') state.themeIndex = themes.length - 1;
-      else {
-        const next = ['downArrow','rightArrow','j','tab'].includes(key);
-        if (!next && !['upArrow','leftArrow','k'].includes(key)) return;
+      else if (key === '0') state.previewBackground = 0;
+      else if (['leftArrow','rightArrow','h','l'].includes(key)) {
+        const step = key === 'rightArrow' || key === 'l' ? 1 : -1;
+        state.previewBackground = Math.max(-backgroundLimit, Math.min(backgroundLimit, state.previewBackground + step));
+      } else {
+        const next = ['downArrow','j','tab'].includes(key);
+        if (!next && !['upArrow','k'].includes(key)) return;
         state.themeIndex = (state.themeIndex + (next ? 1 : -1) + themes.length) % themes.length;
       }
       return publish();
@@ -468,6 +479,7 @@ export function createWorkspace(machines, initialView = 0, scope = {}) {
     if ((key === 't' || key === 'T') && !state.disk?.confirm && !state.collab?.confirm &&
         !state.disk?.pending && !state.collab?.busy) {
       state.themeIndex = themes.indexOf(activeTheme(state));
+      state.previewBackground = state.background;
       return publish();
     }
     if (key === 'q') return 'quit';

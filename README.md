@@ -66,8 +66,9 @@ sessions with a recorded worktree drive laps. **!** marks a blocker in
 the pits and **◆** marks unread mail. Select a car with **↑ ↓**, press
 **Enter** to read the session, or **b** to pause motion.
 
-Press **t** to preview ten color themes with the arrow keys. **Enter**
-saves the theme on this machine. **Esc** cancels.
+Press **t** to preview ten color themes with **↑ ↓** and a darker or
+lighter background with **← →**. **Enter** saves both on this machine.
+**Esc** cancels.
 
 Dash groups open sessions from all your machines into project folders.
 Press **←** to browse the sidebar, **Enter** to fold a project or read

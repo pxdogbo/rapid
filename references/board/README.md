@@ -85,10 +85,15 @@ Filters and themes still work. Small panes show the roster alone.
 
 ## Color themes
 
-Press **t** or choose **Theme** from the action palette. Use the arrow keys
+Press **t** or choose **Theme** from the action palette. Use **↑ ↓**
 to preview a palette on the current screen. The check marks the saved theme.
 Press **Enter** to save or **Esc** to return to the saved colors. Search and
 command entry accept the letter t as text. Finish any confirmation first.
+
+Use **← →** to make the background darker or lighter, four steps each way,
+in any theme. Press **0** for its original background. The other colors stay
+the same, except where a step needs a slightly stronger text color to stay
+readable. The background is saved together with the theme.
 
 Choose Rapid (default), Midnight, Lavender, Ember, Matcha, Tokyo Night,
 Prism, Paper (light), Bubblegum or Ocean. Status labels stay readable
@@ -264,7 +269,7 @@ counts finished queues so far and **–** means the archive count is unknown.
 | z | Fold or expand all projects in the current view |
 | Home / End | Jump to the first or last item |
 | Tab | Next view |
-| t | Preview color themes with the arrows, Enter to save, Esc to cancel |
+| t | Color themes: ↑ ↓ theme, ← → background darker or lighter, 0 original background, Enter to save, Esc to cancel |
 | a | Archive or restore the selected session on its own machine after confirmation |
 | x | Set aside an open session locally or clear that mark |
 | / | Search project, machine, session, note titles, questions and PR numbers |

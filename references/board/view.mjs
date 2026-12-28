@@ -11,10 +11,12 @@ import { Race } from './race.mjs';
 import { nextStep } from '../collab-live/invite-pane.mjs';
 import { priorities } from './workspace.mjs';
 
-import { activeTheme, themes, themeTokens } from './themes.mjs';
+import { backgroundLimit, displayTheme, themes, themeTokens } from './themes.mjs';
 
 // Each tree owns its theme. Context also refreshes memoized session rows.
-const styles = new Map(themes.map(theme => {
+const styles = new WeakMap();
+function styleFor(theme) {
+  if (styles.has(theme)) return styles.get(theme);
   const tokens = themeTokens(theme);
   const { c } = tokens;
   const label = (value, color = c.ink, bold = false, extra = {}) =>
@@ -24,9 +26,11 @@ const styles = new Map(themes.map(theme => {
     const color = {section0:c.aqua, section4:c.coral, section8:c.violet}[key];
     return line({ key, paddingLeft: 2 }, label(value, tokens.colorful ? color : c.muted, true));
   };
-  return [theme, { ...tokens, label, muted, section }];
-}));
-const Theme = createContext(styles.get(themes[0]));
+  const style = { ...tokens, label, muted, section };
+  styles.set(theme, style);
+  return style;
+}
+const Theme = createContext(styleFor(themes[0]));
 
 function fluid(...children) {
   return h(Box, { flexGrow: 1, flexBasis: 0, minWidth: 0, height: 1, overflow: 'hidden' }, ...children);
@@ -71,13 +75,13 @@ function diskLabel(peer, compact = false) {
 }
 
 function Machine({ peer }) {
-  const { c, label, muted, colorful } = useContext(Theme);
+  const { c, label, muted, colorful, storage } = useContext(Theme);
   const { frame } = useAnimation({ isActive: !!peer.busy, interval: 115 });
   const warning = peer.error || peer.skipped;
   const symbol = warning ? '!' : peer.busy ? '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[frame % 10] : peer.updated ? '●' : '○';
   return line({ marginLeft: 1 }, label(symbol + ' ', warning ? c.yellow : peer.updated ? c.green : c.muted),
     label(peer.name, warning ? c.yellow : colorful ? c.aqua : c.ink),
-    label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : colorful ? c.violet : '#92969e'));
+    label(' ' + diskLabel(peer, true), peer.diskError ? c.yellow : storage));
 }
 
 function hit(targets,action) {
@@ -319,7 +323,7 @@ const dateLabel = value => {
 const wrappedPages = new WeakMap();
 export function documentLines(data, width, limit = Infinity) {
   const { current: row, state, peers } = data;
-  const { c, statusColors, priorityColors } = styles.get(activeTheme(state));
+  const { c, statusColors, priorityColors } = styleFor(displayTheme(state));
   const lines = [];
   const add = (value, color = c.ink, bold = false, target) => {
     const parts = wrap(clean(value), Math.max(1, width - 4), { hard: true }).split('\n');
@@ -353,7 +357,7 @@ export function documentLines(data, width, limit = Infinity) {
       ['Phone', 'Tap tabs and sessions where supported. Use the displayed keys anywhere.'],
       ['b', 'Project Kanban / list · ← → column · ↑ ↓ card · 0 menu'],
       ['v', 'Racetrack / list · b pauses motion · Enter opens session'],
-      ['t', 'Preview color themes · Enter saves · Esc cancels'],
+      ['t', 'Color themes · ← → background darker or lighter · Enter saves · Esc cancels'],
       [':  Ctrl+K', 'Find an action or jump to a project'],
       ['↑ ↓  j k', 'Move or scroll'],
       ['←  h', 'Browse views and projects'],
@@ -520,7 +524,7 @@ function Tickets({ data, width, height }) {
 }
 
 function Storage({ data, width, height }) {
-  const { c, label, muted, colorful } = useContext(Theme);
+  const { c, label, muted, storage } = useContext(Theme);
   const panel = data.state.disk;
   const peer = data.peers[panel.machine];
   const projects = peer.disk?.projects || [];
@@ -530,7 +534,7 @@ function Storage({ data, width, height }) {
     'Enter previews shipped work idle for 12h+';
   return block({ width, height, paddingX: 2, backgroundColor: c.rail },
     line({}, fluid(label('Storage  /  ' + peer.name, c.white, true)), label(diskLabel(peer), c.accent, true)),
-    line({}, label(help, peer.diskError ? c.yellow : colorful ? c.violet : '#92969e')),
+    line({}, label(help, peer.diskError ? c.yellow : storage)),
     ...projects.slice(first, first + count).map((project, i) => {
       const focus = i + first === panel.index;
       return line({ key: project.name, backgroundColor: focus ? c.selected : c.rail },
@@ -564,10 +568,12 @@ function Palette({ data, width, height }) {
 function ThemePicker({ state, width, rows }) {
   const { c, label, muted } = useContext(Theme);
   const index = state.themeIndex;
-  const capacity = Math.min(themes.length, Math.max(1, rows - 7));
+  const capacity = Math.min(themes.length, Math.max(1, rows - 8));
   const top = Math.min(themes.length - capacity, Math.max(0, index - Math.floor(capacity / 2)));
   const panel = Math.min(37, width - 2);
-  return block({ position:'absolute', right:1, bottom:2, width:panel, height:capacity+4,
+  const level = state.previewBackground;
+  const steps = Array.from({length:backgroundLimit * 2 + 1}, (_, i) => i - backgroundLimit);
+  return block({ position:'absolute', right:1, bottom:2, width:panel, height:capacity+5,
     borderStyle:'round', borderColor:c.accent, backgroundColor:c.rail, paddingX:1 },
     line({}, fluid(label('Color theme', c.white, true)), muted((index+1) + ' / ' + themes.length)),
     line({}, muted('─'.repeat(panel-4))),
@@ -579,7 +585,10 @@ function ThemePicker({ state, width, rows }) {
         fluid(label(name, focus ? c.accent : c.ink, focus)),
         label(id === state.theme ? '✓ ' : '  ', c.green),
         ...swatches.map(color => label(panel < 34 ? '█' : '██', color)));
-    }));
+    }),
+    line({}, fluid(label('Background', c.ink)),
+      label(steps.map(step => step === level ? '●' : step ? '─' : '┼').join(''), c.accent, true),
+      label((level > 0 ? '+' + level : String(level)).padStart(3), c.white)));
 }
 
 function MovePrompt({ action, width, height }) {
@@ -602,7 +611,8 @@ function Footer({ data, width }) {
   const error = peers.find(s => s.error || s.skipped);
   const props = { paddingX: 1, backgroundColor: c.band };
   if (state.themeIndex !== undefined) {
-    const hint = width < 46 ? '↑↓  ↵ save  Esc cancel' : '↑↓ preview   Enter save   Esc cancel';
+    const hint = width < 46 ? '↑↓ theme  ←→ bg  ↵ save  Esc' :
+      '↑↓ theme   ←→ background   Enter save   Esc cancel';
     return line(props, label(state.notice || hint, state.notice ? c.yellow : c.accent, true));
   }
   if (state.move) return line(props, label(state.move.busy ? 'Updating session…' : 'y confirm   Esc cancel', c.yellow, true));
@@ -692,7 +702,7 @@ export function Dashboard({ data, columns, rows, targets, sizes = layout(data, c
   const { width, height, header, filter, bar, drawer, left, right, lines, tabs, gap, paging } = sizes;
   if (!tabs.length) targets = undefined;
   const { view, peers, state } = data;
-  const style = styles.get(activeTheme(state));
+  const style = styleFor(displayTheme(state));
   const { c, label, muted } = style;
   if (width < 30 || rows < 9) return line({}, label('Rapid Dash · enlarge or q'));
   const body = state.move ? h(MovePrompt, {action:state.move, width, height}) :
