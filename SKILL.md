@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.97.1
+version: 1.98.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -551,6 +551,14 @@ lost until they stumble on it.
 - **No driver left** (its session is closed, or your message couldn't be
   delivered) → you're a normal chat again and talk to the user yourself.
 - The `rider-voice` hook enforces this.
+
+### A message never lands in what the user is typing
+
+The relay looks at the other chat's box first. A draft there is set aside, the
+message goes in, and the draft comes back; while the user is still typing, the
+message waits by itself. `Waiting` in the reply means exactly that: don't
+resend, don't wait, carry on. **Never type into a chat any other way** (`rex
+send`, `tmux send-keys`): that skips this check.
 
 ### 🔴 A blocked permission — the driver hears it at once, only the user says yes
 

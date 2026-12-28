@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.98.0 — 2026-12-28
+
+- **A message from another agent never lands in the middle of what you're typing.** Before typing into a chat, rapid checks its box. If you have a draft there and pause for 2 seconds, the draft is set aside, the message is sent and the draft comes back. While you keep typing, the message waits in the background.
+- **Works in Claude Code, Codex and OpenCode.** Claude Code keeps any draft. Codex and OpenCode can only restore a one-line draft, so with a longer one the message waits until you send or clear it.
+- **Greyed-out suggestions don't count as typing.** Several messages for one chat go in one at a time, in order.
+
 ## 1.97.1 — 2026-12-28
 
 - **The shipping reminder only goes to the chat that owns the work.** A chat opened in a project's main folder, with no session of its own, was told after every reply to ship whatever session in that project was touched last. It now goes by the chat's own session, and a chat without one is left alone.

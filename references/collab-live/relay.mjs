@@ -59,6 +59,7 @@ import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mux, myPane, myServer, rexBin, namePane, backgroundChat, backgroundSlug, bindBackground, labelledPane } from './mux.mjs';
+import { boxHolds, readBox, sendOrWait, settle, typist, waitAndSend } from './typing.mjs';
 import { addMail, readMail, markFrom, format as formatMail, isLong, subjectOf } from '../inbox.mjs';
 
 import { pin, inviteLine } from './invite-pane.mjs';
@@ -217,100 +218,11 @@ function appendCollabLine(slug, line) {
 }
 
 // ── tmux poke ────────────────────────────────────────────────────────────────
-// Synchronous sleep (the relay is fully sync; no event loop to yield to).
-const settle = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-// OpenCode draws its chat box as `┃` lines closed by a `╹▀▀▀` rule, with the
-// agent and model on the last line. Returns the typed text ('' when empty), or
-// null when the screen has no such box (another agent, or a question is open).
-function openCodeBox(lines) {
-  let end = lines.length - 1;
-  while (end >= 0 && !/^\s*╹▀{5,}/.test(lines[end])) end--;
-  if (end < 0) return null;
-  // On a wide screen OpenCode shows a sidebar beside the box, on the same lines.
-  // The rule under the box is as wide as the box: read no further than that.
-  const left = lines[end].indexOf('╹');
-  const right = left + lines[end].slice(left).match(/^╹▀+/)[0].length;
-  const box = [];
-  for (let i = end - 1; i >= 0 && /^\s*┃/.test(lines[i]); i--) box.unshift(lines[i].slice(left + 1, right).trim());
-  return box.slice(0, -1).join(' ').trim();
-}
-
-// Where text can be typed: a tmux pane (`%12`), or a Rex pane (`block:<id>`).
-function typist(target) {
-  // A full Rex id (`block:<uuid>`) also names its session, so it works from any
-  // session; a label or short id only works within the sender's own.
-  const full = /^block:[0-9a-f-]{36}$/.test(target);
-  const rex = !/^block:/.test(target) ? null : full ? ['-s', target, '-b', target] : ['-b', target.slice(6)];
-  const sh = (cmd, args) => execFileSync(cmd, args, { stdio: 'pipe' }).toString();
-  return rex
-    ? {
-        text: (t) => sh(rexBin() || 'rex', ['send', ...rex, '--', t]),
-        enter: () => sh(rexBin() || 'rex', ['send-key', ...rex, 'enter']),
-        screen: () => sh(rexBin() || 'rex', ['capture', ...rex]).replace(/\s+$/, '').split('\n').slice(-60),
-      }
-    : {
-        // A pane that is scrolled back, or showing tmux's own output, takes keys
-        // as commands for that view and drops them. Close the view first.
-        text: (t) => {
-          if (sh('tmux', ['display-message', '-p', '-t', target, '#{pane_in_mode}']).trim() !== '0') sh('tmux', ['send-keys', '-t', target, '-X', 'cancel']);
-          sh('tmux', ['send-keys', '-t', target, '-l', '--', t]);
-        },
-        enter: () => sh('tmux', ['send-keys', '-t', target, 'Enter']),
-        screen: () => sh('tmux', ['capture-pane', '-t', target, '-p']).replace(/\s+$/, '').split('\n'),
-      };
-}
-
-// Is `text` still sitting in the chat box at the bottom of this screen?
-// Compared without spaces, because a narrow pane wraps the text over several
-// lines. A long message is folded into "[Pasted text #1 +9 lines]" (Codex:
-// "[Pasted Content 1200 chars]", OpenCode: "[Pasted ~9 lines]"), which hides
-// the words, so that marker counts as still there too.
-function boxHolds(lines, text) {
-  const squash = (t) => t.replace(/\s+/g, '');
-  let box = openCodeBox(lines);
-  if (box === null) {
-    let at = lines.length - 1;
-    while (at >= 0 && !/^\s*[❯›!]/.test(lines[at])) at--;
-    // No prompt on screen: a long text has pushed it off the top.
-    const rest = lines.slice(Math.max(at, 0));
-    const end = rest.findIndex((l, i) => i > 0 && (/^\s*─{5,}/.test(l) || (/^\s*›/.test(rest[0]) && !l.trim())));
-    box = (end === -1 ? rest : rest.slice(0, end)).join(' ');
-  }
-  return squash(box).includes(squash(text).slice(-24)) || /\[Pasted\s+(text|content|~?\d)/i.test(box);
-}
-
-// Type a message into a chat and make sure it was sent. An Enter that arrives
-// while the app is still taking in the text is swallowed, and the message then
-// sits in the box, which nobody can tell from silence. So: wait, press Enter,
-// look at the box, and press again until the text has left it.
-function typeInto(target, text) {
-  // Claude Code saves /model and /effort as the default for every chat on the
-  // Mac. A rider's model goes on its launch line (`rapid add-rider --model`).
-  if (/^\s*\/(?:model|effort)\b/i.test(text)) {
-    throw new Error("/model and /effort change the user's default for every chat; open the rider with `rapid add-rider --model <m> --effort <e>` instead");
-  }
-  const t = typist(target);
-  if (t.screen().slice(-14).some((l) => /enter to (confirm|select)|enter (confirm|continue)\b|esc to cancel|△\s*(permission|question)/i.test(l))) {
-    throw new Error('it is showing a question, and Enter would answer it');
-  }
-  t.text(text);
-  settle(150 + Math.min(text.length, 1500));
-  for (let attempt = 1; attempt <= 6; attempt++) {
-    t.enter();
-    settle(300 * attempt);
-    let lines;
-    try { lines = t.screen(); } catch { return; } // pane gone: nothing left to check
-    if (!boxHolds(lines, text)) return;
-  }
-  throw new Error('typed it, but Enter never sent it, so it is still sitting in the chat box');
-}
-
 // A chat's relay runs for as long as the chat does, so it types through a fresh
 // process: a fix to the code above then reaches chats that are already open.
 function tmuxPoke(pane, word = 'collab') {
   try {
-    execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'type', pane, word], { stdio: 'pipe' });
+    return execFileSync(process.execPath, [fileURLToPath(import.meta.url), 'type', pane, word], { stdio: 'pipe' }).toString().trim();
   } catch (e) {
     throw new Error((e.stderr?.toString() || e.message).trim());
   }
@@ -667,8 +579,15 @@ function deliverPing(from, to, message) {
   const other = cross ? ` (Sent from ${cross.from}, another project. Not about your work? Tell rapid/${from} right away with collab_send that it reached the wrong chat.)` : '';
   const payload = `[collab from rapid/${from} to rapid/${to}] ${oneLine}${where}${other}`;
   try {
-    tmuxPoke(peer.pane, payload);
+    const sent = tmuxPoke(peer.pane, payload);
     watchRider(to, peer.pane);
+    if (/^Waiting/.test(sent)) {
+      return {
+        ok: true,
+        delivered: 'waiting',
+        msg: `Someone is typing in rapid/${to}'s chat, so your message is waiting and goes in by itself as soon as they pause or send. Don't resend it and don't wait for it; carry on.`,
+      };
+    }
   } catch (e) {
     // Injection failed — fall back to the doc room so the message survives.
     appendCollabLine(to, line);
@@ -734,20 +653,9 @@ function composerState(pane) {
   const plain = raw.map((l) => l.replace(ANSI, ''));
   if (plain.some((l) => BUSY.test(l))) return { state: 'busy' };
   if (plain.some((l) => /△\s*(Permission|Question)/i.test(l))) return { state: 'typed', agent: 'opencode' };
-  const oc = openCodeBox(plain);
-  if (oc !== null) return { state: oc === '' ? 'empty' : 'typed', agent: 'opencode' };
-  for (let i = raw.length - 1; i >= 0; i--) {
-    const m = plain[i].match(/^\s*([❯›!])/);
-    if (!m) continue;
-    const agent = m[1] === '›' ? 'codex' : m[1] === '❯' ? 'claude' : null;
-    if (m[1] === '!') return { state: 'typed', agent };
-    const shown = raw[i]
-      .replace(/\x1b\[(?:2|90)m.*?(?:\x1b\[(?:0|22|39)?m|$)/g, '') // dimmed placeholder
-      .replace(ANSI, '');
-    const rest = shown.slice(shown.indexOf(m[1]) + 1);
-    return { state: rest.trim() === '' ? 'empty' : 'typed', agent };
-  }
-  return { state: 'unknown' };
+  const box = readBox(raw);
+  if (!box) return { state: 'unknown' };
+  return { state: box.text === '' && !box.shell ? 'empty' : 'typed', agent: box.agent };
 }
 
 // The peer's pane, checked the same way a live send checks it.
@@ -1244,13 +1152,25 @@ async function runCli(argv) {
       // type <pane|block:<rex id>> <text>: type into a chat and check it was sent.
       if (!rest[0] || rest.length < 2) { process.stderr.write('usage: relay.mjs type <tmux pane | block:<rex block>> <text>\n'); process.exit(2); }
       try {
-        typeInto(rest[0], rest.slice(1).join(' ').replace(/\s*\r?\n\s*/g, ' ⏎ ').trim());
-        res = { ok: true, msg: 'Sent.' };
+        const sent = sendOrWait(rest[0], rest.slice(1).join(' ').replace(/\s*\r?\n\s*/g, ' ⏎ ').trim(), fileURLToPath(import.meta.url));
+        res = { ok: true, msg: sent ? 'Sent.' : 'Waiting: someone is typing there. It goes in by itself once they pause or send.' };
       } catch (e) {
         process.stderr.write(`NOT sent to ${rest[0]}: ${(e.stderr?.toString() || e.message).trim()}\n`);
         process.exit(1);
       }
       break;
+    case 'type-wait': {
+      // type-wait <ticket>: the background half of `type`, while someone types.
+      const lost = waitAndSend(rest[0], (pane, text) => {
+        const to = text.match(/^\[collab from \S+ to rapid\/([\w-]+)\]/)?.[1];
+        const peer = to && readRegistry()[to];
+        return !peer || (peer.pane === pane && !paneMismatch(to, peer));
+      });
+      // Never got in: leave it in the peer's room, as any failed send is.
+      const m = lost?.match(/^\[collab from (\S+) to rapid\/([\w-]+)\] ([\s\S]*)$/);
+      if (m && docPathForSlug(m[2])) appendCollabLine(m[2], `- [${hhmm()}] ${m[1]} → rapid/${m[2]}: ${m[3]}`);
+      process.exit(lost ? 1 : 0);
+    }
     case 'box':
       // What a pane's chat box holds: busy | empty | typed | unknown.
       try { res = { ok: true, msg: composerState(rest[0]).state }; } catch { res = { ok: false, msg: 'gone' }; }
