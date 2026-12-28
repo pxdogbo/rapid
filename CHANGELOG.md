@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.97.1 — 2026-12-28
+
+- **The shipping reminder only goes to the chat that owns the work.** A chat opened in a project's main folder, with no session of its own, was told after every reply to ship whatever session in that project was touched last. It now goes by the chat's own session, and a chat without one is left alone.
+
 ## 1.97.0 — 2026-12-28
 
 - **Being signed out no longer stops an agent.** Agents opened a fresh browser, saw a sign-in page and gave up, while you were signed in to that app in another tab. Now they first use the browser where you're already signed in, then try to sign in, and only then ask you, with the sign-in page open and the app named.

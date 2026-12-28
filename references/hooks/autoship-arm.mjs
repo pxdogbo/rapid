@@ -12,8 +12,9 @@
 // nothing is armed, held or off, it blocks the stop and tells the agent to arm
 // the window (or land it now).
 //
-// WHAT IT DOES: on Stop, finds the session doc for this cwd (worktree match
-// first, then the repo root the doc names), reads its `**Autoship:**` header
+// WHAT IT DOES: on Stop, finds the session doc this chat owns (its worktree,
+// else its registered pane, else its own start-up line; a chat with no session
+// is left alone, whatever others in the repo are doing), reads its `**Autoship:**` header
 // and its `## Notes` queue, and blocks only when ALL of:
 //   · autoship is on for that session (header is not `held` / `off`, config
 //     `autoship` is not false)
@@ -21,7 +22,7 @@
 //   · no window is armed — or one is armed but went stale (its window elapsed
 //     well past due and the notes are still `[c]`, i.e. the timer never came
 //     back)
-// Everything else — every non-rapid cwd, every clean queue, every held or
+// Everything else — every chat without a session, every clean queue, every held or
 // disabled session, every already-armed window — ends the turn untouched.
 //
 // SAFETY: read-only. Never blocks twice (honours `stop_hook_active`), so it can
@@ -31,9 +32,11 @@
 // INSTALL: Stop hook in ~/.claude/settings.json pointing at this file
 // (see references/setup.md → the hooks table).
 
-import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { readPayload, sessionForCwd, sessionsDir, expand, rapidHome, git } from './_shared.mjs';
+import { readPayload, sessionForCwd, sessionsDir, rapidHome } from './_shared.mjs';
+import { backgroundSlug, myPane, myServer } from '../collab-live/mux.mjs';
 
 function configAutoship() {
   try {
@@ -44,27 +47,39 @@ function configAutoship() {
   }
 }
 
-// The doc for this cwd: a registered worktree wins; otherwise the most recently
-// touched session doc whose **Repo:** is this repo's root.
-function docFor(cwd) {
-  const byWt = sessionForCwd(cwd);
-  const dir = sessionsDir();
-  if (byWt) return join(dir, `${byWt.slug}.md`);
-  let root;
-  try { root = git(cwd, ['rev-parse', '--show-toplevel']); } catch { return null; }
-  if (!root || !existsSync(dir)) return null;
-  let best = null;
-  for (const file of readdirSync(dir)) {
-    if (!file.endsWith('.md')) continue;
-    const path = join(dir, file);
-    let body;
-    try { body = readFileSync(path, 'utf8'); } catch { continue; }
-    const m = body.match(/^\*\*Repo:\*\*\s*(.+?)\s*$/m);
-    if (!m || expand(m[1].trim()) !== root) continue;
-    const mtime = statSync(path).mtimeMs;
-    if (!best || mtime > best.mtime) best = { path, mtime };
+// The doc of the session THIS chat owns, or null when it owns none. Never a
+// guess: many chats share a repo root, and naming another chat's session makes
+// this one ship, or keep explaining, work that isn't its own.
+function docFor(payload) {
+  const doc = (slug) => {
+    const path = slug && join(sessionsDir(), `${slug}.md`);
+    return path && existsSync(path) ? path : null;
+  };
+  const byWt = sessionForCwd(payload?.cwd || process.cwd());
+  if (byWt) return doc(byWt.slug);
+  if (backgroundSlug()) return doc(backgroundSlug());
+
+  let said = null; // null: no transcript to check against
+  try { said = readFileSync(payload.transcript_path, 'utf8'); } catch {}
+
+  // At the repo root, a chat in tmux or Rex is the session its pane is bound
+  // to. A new chat opened later in the same pane never mentions that session.
+  const pane = myPane();
+  if (pane) {
+    let panes = {};
+    try { panes = JSON.parse(readFileSync(join(rapidHome(), 'collab-panes.json'), 'utf8')) || {}; } catch {}
+    const mine = Object.keys(panes).filter((s) => {
+      const e = panes[s];
+      return e?.pane === pane && (!e.host || e.host === hostname()) && (!e.tmux || e.tmux === myServer()) &&
+        doc(s) && (said === null || new RegExp(`(?<![\\w-])${s}(?![\\w-])`).test(said));
+    });
+    if (mine.length) return doc(mine.pop());
   }
-  return best?.path || null;
+
+  // Anywhere else, the agent's own start-up line in this chat names it.
+  const started = (said || '').split('\n').filter((l) => /"(?:type|role)":\s*"assistant"/.test(l))
+    .flatMap((l) => [...l.matchAll(/\b(?:Started|Reusing|Resumed) `?rapid\/([a-z0-9][a-z0-9-]*)/g)].map((m) => m[1]));
+  return doc(started.pop());
 }
 
 function windowMs(spec) {
@@ -79,8 +94,7 @@ async function main() {
   if (payload?.stop_hook_active) return;          // already blocked once — never loop
   if (!configAutoship()) return;
 
-  const cwd = payload?.cwd || process.cwd();
-  const path = docFor(cwd);
+  const path = docFor(payload);
   if (!path) return;
   let body;
   try { body = readFileSync(path, 'utf8'); } catch { return; }
