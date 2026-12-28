@@ -57,6 +57,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mux, myPane, myServer, rexBin, namePane, backgroundChat, backgroundSlug, bindBackground, labelledPane } from './mux.mjs';
 import { addMail, readMail, markFrom, format as formatMail, isLong, subjectOf } from '../inbox.mjs';
 
@@ -131,7 +132,18 @@ function slugForCwd(cwd) {
 // but other hosts (Codex CLI) may start MCP servers elsewhere — so if the cwd
 // doesn't resolve, fall back to the directory of the tmux pane we were launched
 // from, which the collab launcher always opens in the worktree.
+// The chat that made this tool call, when it said who it is (`as`). One relay
+// process can serve more than one chat: a background host runs several jobs,
+// each in a pane it was not started in. So a chat's own word beats every guess
+// below (2026-12-28: the Afterglow driver's sends were signed kinetic-shuttle
+// and its inbox_read returned kinetic-shuttle's mail).
+const callAs = new AsyncLocalStorage();
 function mySlug() {
+  const as = callAs.getStore();
+  if (as) return as;
+  return guessedSlug();
+}
+function guessedSlug() {
   const slug = slugForCwd(process.cwd());
   if (slug) return slug;
   if (backgroundChat()) return backgroundSlug();
@@ -1260,6 +1272,23 @@ async function runCli(argv) {
 }
 
 // ── MCP stdio server mode ────────────────────────────────────────────────────
+const AS_DESC = "Your own session slug, the rapid/<slug> this chat is (e.g. \"kinetic-shuttle\"). Always pass it: one relay can serve more than one chat, and without it the relay guesses from the folder and pane it was started in, which can name another chat.";
+// A slug a chat gave as `as`: it must name a session on this machine.
+function checkAs(as) {
+  if (as === undefined || as === null || as === '') return { ok: true, slug: null };
+  const slug = String(as).trim().replace(/^rapid\//, '');
+  if (!NAME_RE.test(slug) || !docPathForSlug(slug)) return { ok: false, msg: `\`as\` is "${as}", but no rapid session has that name here. Pass your own session slug (the name in your session doc's title).` };
+  return { ok: true, slug };
+}
+// Said once in a reply: the name it went out under, and why when it's a guess.
+function signedNote(as) {
+  if (as) {
+    const guess = guessedSlug();
+    return guess && guess !== as ? ` (Signed as rapid/${as}. This relay was started for rapid/${guess}; your \`as\` won.)` : '';
+  }
+  const me = guessedSlug();
+  return me ? ` (Signed as rapid/${me}, a guess from where this relay was started. Pass \`as\` with your own slug.)` : '';
+}
 const TOOLS = [
   {
     name: 'collab_send',
@@ -1270,6 +1299,7 @@ const TOOLS = [
       properties: {
         to: { type: 'string', description: 'Approved invite:ROOM for this session, peer session slug (e.g. "sonic-jet"), or "slug@machine" for a peer on another computer in the tailnet.' },
         message: { type: 'string', description: 'The raw message text — no `rapid/x → rapid/y:` prefix; the relay adds signing/tagging.' },
+        as: { type: 'string', description: AS_DESC },
       },
       required: ['to', 'message'],
     },
@@ -1285,6 +1315,7 @@ const TOOLS = [
         command: { type: 'string', description: 'One shell line, exactly as the user would type it after `!`. Prefer flags that skip questions (e.g. `gh auth login --web --git-protocol https`).' },
         for: { type: 'string', description: 'Slug of the session that needs the result. Defaults to you. When unblocking a rider, set it to that rider.' },
         wait: { type: 'number', description: 'Seconds to wait for it to finish before returning (default 90, max 600). A sign-in that waits on the browser keeps running after this.' },
+        as: { type: 'string', description: AS_DESC },
       },
       required: ['to', 'command'],
     },
@@ -1295,14 +1326,17 @@ const TOOLS = [
       "Read a message another session left in this session's inbox, and mark it read. Long messages to a driver arrive as a one-line ping (`📬 M3 from rapid/<rider>: <subject>`); call this with that id to get the full text. No id: every unread message.",
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string', description: 'The message id from the ping, e.g. "M3". Leave out for every unread message.' } },
+      properties: {
+        id: { type: 'string', description: 'The message id from the ping, e.g. "M3". Leave out for every unread message.' },
+        as: { type: 'string', description: AS_DESC },
+      },
     },
   },
   {
     name: 'collab_register',
     description:
       "Register this session's tmux or Rex pane so peers can poke it for live collab. Normally automatic on server start; call to re-register if the pane changed.",
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: { type: 'object', properties: { as: { type: 'string', description: AS_DESC } } },
   },
 ];
 
@@ -1360,37 +1394,13 @@ function runMcp() {
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
-      let res;
-      if (name === 'collab_send') {
-        try {
-          res = await doSend(args.to, args.message);
-          if (res?.ok) res = answered(args.to, res);
-        } catch (e) {
-          res = { ok: false, msg: `collab_send failed: ${e.message}` };
-        }
+      const as = checkAs(args.as);
+      if (!as.ok) {
+        send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: as.msg }], isError: true } });
+        return;
       }
-      else if (name === 'collab_run') {
-        try {
-          res = await doRun(args.to, args.command, { for: args.for, wait: args.wait });
-          if (res?.ok) res = answered(args.to, res);
-        } catch (e) {
-          res = { ok: false, msg: `collab_run failed: ${e.message}` };
-        }
-      }
-      else if (name === 'inbox_read') {
-        try {
-          const slug = mySlug();
-          if (!slug) res = { ok: false, msg: "Can't tell which session this chat is; run `node <skill-dir>/references/inbox.mjs read <your-slug> [id]` instead." };
-          else {
-            const got = readMail(slug, args.id);
-            res = { ok: true, msg: got.length ? got.map(formatMail).join('\n\n') : args.id ? `No message ${args.id} in rapid/${slug}'s inbox.` : 'Inbox clear.' };
-          }
-        } catch (e) {
-          res = { ok: false, msg: `inbox_read failed: ${e.message}` };
-        }
-      }
-      else if (name === 'collab_register') res = doRegister();
-      else {
+      const res = await callAs.run(as.slug || undefined, () => callTool(name, args, as.slug));
+      if (!res) {
         send({ jsonrpc: '2.0', id, error: { code: -32601, message: `unknown tool: ${name}` } });
         return;
       }
@@ -1413,6 +1423,51 @@ function runMcp() {
       send({ jsonrpc: '2.0', id, error: { code: -32601, message: `method not found: ${method}` } });
     }
   });
+}
+
+// One tool call. mySlug() inside it is the caller's `as` when given.
+async function callTool(name, args, as) {
+      let res;
+      if (name === 'collab_send') {
+        try {
+          res = await doSend(args.to, args.message);
+          if (res?.ok) res = answered(args.to, res);
+          if (res?.ok && res.msg) res = { ...res, msg: res.msg + signedNote(as) };
+        } catch (e) {
+          res = { ok: false, msg: `collab_send failed: ${e.message}` };
+        }
+      }
+      else if (name === 'collab_run') {
+        try {
+          res = await doRun(args.to, args.command, { for: args.for, wait: args.wait });
+          if (res?.ok) res = answered(args.to, res);
+        } catch (e) {
+          res = { ok: false, msg: `collab_run failed: ${e.message}` };
+        }
+      }
+      else if (name === 'inbox_read') {
+        try {
+          const slug = mySlug();
+          if (!slug) res = { ok: false, msg: "Can't tell which session this chat is; run `node <skill-dir>/references/inbox.mjs read <your-slug> [id]` instead." };
+          else {
+            const got = readMail(slug, args.id);
+            res = { ok: true, msg: got.length ? got.map(formatMail).join('\n\n') : args.id ? `No message ${args.id} in rapid/${slug}'s inbox.` : 'Inbox clear.' };
+            if (!as) res.msg += ` (This is rapid/${slug}'s inbox, a guess from where this relay was started. Pass \`as\` with your own slug if you're another session.)`;
+          }
+        } catch (e) {
+          res = { ok: false, msg: `inbox_read failed: ${e.message}` };
+        }
+      }
+      else if (name === 'collab_register') {
+        // Registering ties a pane (or a background job) to a name. A relay
+        // started for another chat would tie ITS job to the caller's name.
+        const guess = guessedSlug();
+        res = as && guess && guess !== as
+          ? { ok: true, msg: `This relay was started for rapid/${guess}, so nothing was registered for rapid/${as}. From your own shell run: node <skill-dir>/references/collab-live/relay.mjs bind ${as}` }
+          : doRegister();
+      }
+      else return null;
+      return res;
 }
 
 // ── Entry ────────────────────────────────────────────────────────────────────
