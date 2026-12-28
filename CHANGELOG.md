@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.98.1 — 2026-12-28
+
+- **Agents never wait long to get a message in.** A message now goes in as soon as you pause for 2 seconds, whatever is in the box. If you type nonstop, it takes any short gap after 30 seconds (in OpenCode it still needs the 2-second pause). If it still can't go in after 2 minutes (a question is open in that chat), the sender is told right away instead of waiting.
+- **Codex and OpenCode drafts of any length come back whole,** pasted blocks included. They used to hold messages back unless the draft was one line. Letters you type during the swap go back into your draft.
+
 ## 1.98.0 — 2026-12-28
 
 - **A message from another agent never lands in the middle of what you're typing.** Before typing into a chat, rapid checks its box. If you have a draft there and pause for 2 seconds, the draft is set aside, the message is sent and the draft comes back. While you keep typing, the message waits in the background.

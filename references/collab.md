@@ -775,11 +775,12 @@ text is gone; then it prints `Sent.`. Exit 1 + `NOT sent` = the message did not 
 fix that, don't report it as delivered.
 
 **When someone is typing there**, it doesn't type into their draft. Once they pause
-for 2 seconds it takes the draft out, sends, and puts the draft back (Claude Code:
-any draft; Codex and OpenCode: a one-line draft). Otherwise it prints `Waiting`
-(from `collab_send`: "your message is waiting") and a background process sends it as
-soon as it can go in, in order with other waiting messages. Don't resend. After 2
-hours, or if that chat closes, the message goes to the peer's `## Collab` instead.
+for 2 seconds (after 30 seconds, any short gap, except in OpenCode) it sets the draft aside with the
+app's own feature, sends, and brings the draft back whole. Until then it prints
+`Waiting` (from `collab_send`: "your message is waiting") and a background process
+sends it, in order with other waiting messages. Don't resend. If it can't go in
+within 2 minutes (a question is open in that chat), it goes to the peer's
+`## Collab` and the sender's chat is told `NOT delivered`: no agent waits on it.
 
 **Never `tmux send-keys … Enter` or
 `rex send` + `rex send-key enter` into a chat.** An Enter that lands while the app

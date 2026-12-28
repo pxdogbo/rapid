@@ -1,7 +1,7 @@
 // node --test references/collab-live/typing.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readBox } from './typing.mjs';
+import { readBox, strayAfter } from './typing.mjs';
 
 const E = '\x1b[';
 const rule = `${E}38;5;244m${'─'.repeat(40)}`;
@@ -35,4 +35,10 @@ test("shell mode and a draft already set aside are noticed", () => {
 
 test('a screen without a chat box is not mistaken for one', () => {
   assert.equal(readBox(['$ ls', 'a b c', '$ ']), null);
+});
+
+test('letters typed behind the message are found, and only those', () => {
+  assert.equal(strayAfter('reply with the word (olive). k37', 'reply with the word (olive).'), ' k37');
+  assert.equal(strayAfter('reply with the\nword (olive).', 'reply with the word (olive).'), '');
+  assert.equal(strayAfter('[Pasted text #1 +9 lines]', 'reply with the word (olive).'), '');
 });

@@ -5,18 +5,19 @@
 // typed into a box that already holds a draft joins that draft, and Enter then
 // sends both. So before typing, look at the box:
 //   · empty → type and send;
-//   · a draft, and the user has stopped for a moment → take the draft out, send
-//     the message, put the draft back. Claude Code does this itself (ctrl+s
-//     stashes the draft and brings it back after the next message). Codex and
-//     OpenCode can't, so a one-line draft is read off the screen, cleared and
-//     typed back;
-//   · still typing, or a draft that can't be put back exactly → wait, in the
-//     background, until it can go in.
+//   · a draft, and the user has stopped for a moment → set the draft aside,
+//     send the message, bring the draft back, with the app's own way of doing
+//     that, so long drafts and pasted blocks come back whole: Claude Code's
+//     ctrl+s, Codex's ctrl+c (the draft goes into its history), OpenCode's
+//     "Stash prompt";
+//   · still typing → wait for a pause, in the background. Never for long: after
+//     30 seconds a short gap between words is enough, and what still can't go
+//     in after 2 minutes (a question is open there) goes back to its sender.
 // Greyed-out text (a placeholder, a suggested next message) is not a draft.
 // Messages for one chat go in one at a time, oldest first (~/.rapid/typing).
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rapidHome } from '../sessions.mjs';
 import { rexBin } from './mux.mjs';
@@ -52,6 +53,7 @@ export function typist(target) {
         text: (t) => sh(rexBin() || 'rex', ['send', ...rex, '--', t]),
         enter: () => sh(rexBin() || 'rex', ['send-key', ...rex, 'enter']),
         ctrl: (k) => sh(rexBin() || 'rex', ['send-key', ...rex, `ctrl+${k}`]),
+        key: (k) => sh(rexBin() || 'rex', ['send-key', ...rex, k === 'BSpace' ? 'backspace' : k.toLowerCase()]),
         styled: () => sh(rexBin() || 'rex', ['capture', ...rex, '--format=vt']).trimEnd().split('\n').slice(-60),
         screen: () => sh(rexBin() || 'rex', ['capture', ...rex]).replace(/\s+$/, '').split('\n').slice(-60),
       }
@@ -64,6 +66,7 @@ export function typist(target) {
         },
         enter: () => sh('tmux', ['send-keys', '-t', target, 'Enter']),
         ctrl: (k) => sh('tmux', ['send-keys', '-t', target, `C-${k}`]),
+        key: (k) => sh('tmux', ['send-keys', '-t', target, k]),
         styled: () => sh('tmux', ['capture-pane', '-e', '-t', target, '-p']).trimEnd().split('\n'),
         screen: () => sh('tmux', ['capture-pane', '-t', target, '-p']).replace(/\s+$/, '').split('\n'),
       };
@@ -141,7 +144,7 @@ export function readBox(styled) {
     const left = plain[end].indexOf('╹');
     const right = left + plain[end].slice(left).match(/^╹▀+/)[0].length;
     const rows = [];
-    for (let i = end - 1; i >= 0 && /^\s*┃/.test(plain[i]); i--) rows.unshift(typed(lines[i].slice(left + 1, right)).trim());
+    for (let i = end - 1; i >= 0 && /^\s*┃/.test(plain[i]); i--) rows.unshift(typed(lines[i].slice(left + 1, right)).replace(/^ {1,2}/, ''));
     rows.pop(); // the agent and model line
     while (rows.length && !rows[0]) rows.shift();
     while (rows.length && !rows[rows.length - 1]) rows.pop();
@@ -196,33 +199,101 @@ function typeInto(t, text) {
 const until = (ok, ms) => {
   for (const end = Date.now() + ms; ; settle(80)) { if (ok()) return true; if (Date.now() > end) return false; }
 };
-// Can this draft be taken out and put back exactly as it was?
-const canLift = (box) => (box.agent === 'claude' ? !box.stashed
-  : box.rows === 1 && !/\[(Pasted|Image)\b/i.test(box.text));
+// Pick a command in OpenCode's palette. False: it isn't there, nothing picked.
+function palette(t, name) {
+  t.ctrl('p');
+  settle(300);
+  t.text(name);
+  if (until(() => t.screen().some((l) => l.includes(`┃   ${name[0].toUpperCase()}${name.slice(1)}`)), 1500)) { t.enter(); return true; }
+  t.key('Escape');
+  return false;
+}
+// What the user has typed since the message went. Taken out of the box, so the
+// draft can come back first and this can go behind it.
+function takeFresh(t, box) {
+  const now = box();
+  if (blank(now)) return '';
+  t.ctrl('e');
+  for (let i = 0; i < now.rows * 2; i++) t.ctrl('u');
+  settle(100);
+  return now.text;
+}
+// How each app sets a draft aside, and brings it back once the message is sent (`back`
+// returns what the user typed in between, still to be put behind it).
+const ASIDE = {
+  claude: {
+    out: (t, draft) => {
+      if (!draft.stashed) return t.ctrl('s');
+      // Something is set aside already, and a second one would replace it. Cut
+      // this one instead; it goes back in under the first.
+      t.ctrl('e');
+      for (let i = 0; i <= draft.rows * 2; i++) t.ctrl('u');
+      for (let i = 0; i <= draft.rows * 2 && !blank(readBox(t.styled())); i++) t.ctrl('k');
+    },
+    back: (t, draft, box) => {
+      // It comes back by itself; if it didn't, ctrl+s on an empty box does it.
+      if (!until(() => !blank(box()), 1500) && box()?.stashed) t.ctrl('s');
+      if (draft.stashed) { t.ctrl('j'); t.ctrl('y'); }
+    },
+  },
+  codex: {
+    out: (t) => t.ctrl('c'),
+    back: (t, draft, box) => {
+      const fresh = takeFresh(t, box);
+      for (let i = 0; i < 4 && box()?.text !== draft.text; i++) { t.key('Up'); settle(150); }
+      return fresh;
+    },
+  },
+  opencode: {
+    out: (t) => palette(t, 'stash prompt'),
+    back: (t, draft, box) => {
+      const fresh = takeFresh(t, box);
+      // Letters typed right now land in the palette's search and hide the
+      // command: try again. Once it was picked, never pop a second one.
+      for (let i = 0; i < 4 && !palette(t, 'stash pop'); i++) settle(500);
+      return fresh;
+    },
+  },
+};
 
-// Take the draft out, send the message, put the draft back. False: the draft
+// What stands behind the message in the box: '' when it ends the box, or when
+// that can't be told (folded into a "[Pasted text]" marker, or wrapped).
+export function strayAfter(box, text) {
+  const tail = [...text.replace(/\s+/g, '')].slice(-16).map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*');
+  const m = box.match(new RegExp(`^[\\s\\S]*${tail}(.{1,40})$`));
+  return m ? m[1] : '';
+}
+
+// Set the draft aside, send the message, bring the draft back. False: the draft
 // wouldn't leave the box, and nothing was sent.
 function sendAroundDraft(t, text, draft) {
   const box = () => readBox(t.styled());
-  const claude = draft.agent === 'claude';
   if (asking(t)) return false;
-  if (claude) t.ctrl('s');
-  else { t.ctrl('e'); t.ctrl('u'); }
+  // Sent or changed since it was read: look again rather than press a key that
+  // means something else in an empty box.
+  if (box()?.text !== draft.text) return false;
+  ASIDE[draft.agent].out(t, draft);
   if (!until(() => blank(box()), 1500)) return false;
-  const putBack = () => {
-    // Claude Code brings it back by itself; if it didn't, ctrl+s on an empty box does.
-    if (until(() => !blank(box()), claude ? 1500 : 0)) return;
-    if (!claude) t.text(draft.text);
-    else if (box()?.stashed) t.ctrl('s');
-  };
   t.text(text);
   settle(150 + Math.min(text.length, 1500));
   // The next thing in this box is the user's draft, and an Enter too many would
   // send it. So press again only when the box plainly hasn't changed for a while.
-  const held = box()?.text;
+  let held = box()?.text;
+  // Letters the user typed meanwhile landed behind the message: they belong to
+  // the draft, so take them off here and type them there.
+  const extra = strayAfter(held || '', text);
+  for (let i = 0; i < extra.length; i++) t.key('BSpace');
+  if (extra) { settle(100); held = box()?.text; }
   for (let attempt = 1; attempt <= 2; attempt++) {
     t.enter();
-    if (until(() => box()?.text !== held, 4000)) { putBack(); return true; }
+    if (until(() => box()?.text !== held, 4000)) {
+      // The message is in: trouble from here on must not send it a second time.
+      try {
+        const behind = extra + (ASIDE[draft.agent].back(t, draft, box) || '');
+        if (behind && until(() => !blank(box()), 1500)) t.text(behind);
+      } catch {}
+      return true;
+    }
   }
   throw new Error('typed it, but Enter never sent it, so it is still sitting in the chat box');
 }
@@ -248,22 +319,34 @@ function myTurn(name, pane) {
   return true;
 }
 
-const LULL = Number(process.env.RAPID_TYPING_LULL_MS) || 2000; // no change for this long = paused
-// Returns a function that tries once: true = sent, false = not yet.
+const take = (lock) => {
+  try { if (Date.now() - statSync(lock).mtimeMs > 60_000) rmSync(lock, { recursive: true, force: true }); } catch {}
+  try { mkdirSync(lock); return true; } catch { return false; }
+};
+const LULL = 2000; // no change for this long = the user paused
+const PATIENCE = 30_000; // after this, the gap between two words will do (not in
+// OpenCode, whose swap takes too long for that)
+const GIVE_UP = 120_000;
+// Returns a function that tries once: true = sent, false = not yet. `since` is
+// when this message came to the front of the line.
 function attempt(name, pane, text) {
   const t = typist(pane);
-  let last = null, since = 0, stuck = null;
-  return () => {
+  let last = null, still = 0, tries = 0;
+  const go = () => {
     if (!myTurn(name, pane)) return false;
+    go.since ||= Date.now();
     const box = readBox(t.styled());
     if (blank(box)) { typeInto(t, text); return true; }
     const now = `${box.shell}${box.text}`;
-    if (now !== last) { last = now; since = Date.now(); return false; }
-    if (Date.now() - since < LULL || now === stuck || !canLift(box)) return false;
-    if (sendAroundDraft(t, text, box)) return true;
-    stuck = now; // it wouldn't come out: leave this draft alone
-    return false;
+    if (now !== last) { last = now; still = Date.now(); tries = 0; return false; }
+    if (tries >= 3 || Date.now() - still < (Date.now() - go.since > PATIENCE && box.agent !== 'opencode' ? 600 : LULL)) return false;
+    // OpenCode keeps one stash for all its chats, so one swap at a time there.
+    const lock = box.agent === 'opencode' && join(dir(), 'opencode.lock');
+    if (lock && !take(lock)) return false;
+    tries++;
+    try { return sendAroundDraft(t, text, box); } finally { if (lock) rmSync(lock, { recursive: true, force: true }); }
   };
+  return go;
 }
 
 // Send now if the box is free or the user pauses within a few seconds (true);
@@ -298,9 +381,9 @@ export function waitAndSend(name, still) {
   const go = attempt(name, pane, text);
   const t = typist(pane);
   try {
-    for (const start = Date.now(); Date.now() - start < 2 * 3600_000; settle(Date.now() - start < 120_000 ? 700 : 3000)) {
-      if (asking(t)) continue; // a question is open: the user answers it first
+    for (; !go.since || Date.now() - go.since < GIVE_UP; settle(250)) {
       if (!still(pane, text)) return text;
+      if (asking(t)) { if (myTurn(name, pane)) go.since ||= Date.now(); continue; } // the user answers it first
       if (go()) return null;
     }
     return text;
