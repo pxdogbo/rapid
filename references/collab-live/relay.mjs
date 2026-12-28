@@ -585,7 +585,7 @@ function deliverPing(from, to, message) {
       return {
         ok: true,
         delivered: 'waiting',
-        msg: `Someone is typing in rapid/${to}'s chat, so your message is waiting and goes in by itself as soon as they pause or send. Don't resend it and don't wait for it; carry on.`,
+        msg: `Someone is typing in rapid/${to}'s chat, so your message is waiting and goes in by itself as soon as they pause, usually within seconds. Don't resend it; you'll be told if it couldn't go in within 2 minutes.`,
       };
     }
   } catch (e) {
@@ -1168,7 +1168,15 @@ async function runCli(argv) {
       });
       // Never got in: leave it in the peer's room, as any failed send is.
       const m = lost?.match(/^\[collab from (\S+) to rapid\/([\w-]+)\] ([\s\S]*)$/);
-      if (m && docPathForSlug(m[2])) appendCollabLine(m[2], `- [${hhmm()}] ${m[1]} → rapid/${m[2]}: ${m[3]}`);
+      if (m && docPathForSlug(m[2])) {
+        appendCollabLine(m[2], `- [${hhmm()}] ${m[1]} → rapid/${m[2]}: ${m[3]}`);
+        // Tell the sender, so it doesn't sit waiting for an answer.
+        const from = m[1].replace(/^rapid\//, '');
+        const sender = readRegistry()[from];
+        if (sender?.pane && (!sender.host || sender.host === hostname()) && !paneMismatch(from, sender)) {
+          try { tmuxPoke(sender.pane, `[rapid] Your message to rapid/${m[2]} was NOT delivered: its chat has a question open, is busy with typing, or was closed. It is in rapid/${m[2]}'s Collab section now. Don't wait for an answer: check with \`rapid blocked\`, send it again later, or carry on without it. It began: ${m[3].slice(0, 80)}`); } catch {}
+        }
+      }
       process.exit(lost ? 1 : 0);
     }
     case 'box':
