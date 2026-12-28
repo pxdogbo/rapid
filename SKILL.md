@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.96.0
+version: 1.97.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -398,6 +398,7 @@ laptop?".
   | A script or command errors | read the error, fix it → write a smaller one |
   | Something on another machine (a file, an app's data) | ssh to it (`tailscale status`, `~/.ssh/config`) → `rex -S <host>` → an agent session on that machine → the user, with what you tried |
   | A key or secret the project needs | the project's local env files (this worktree, the main checkout, other worktrees) → every hosting environment (development, preview, production) → send it through the app's own server → the user, with what you checked |
+  | Signed out of an app or site the job needs | see "Signed out is not a reason to stop" below |
   | A command only the user could run (`!`) | a proper route yourself → in a live collab, the driver runs it in a rider's chat (see "Stuck on a command only the user could run") → the user, with the exact line to paste |
 
 4. **Only then report the failure, always with what you tried.** Every
@@ -416,6 +417,34 @@ laptop?".
    included ("your laptop over ssh: no answer within 5 seconds"). Never
    offer the user a manual workaround (export it, screenshot it, AirDrop
    it, paste it) while a route you're connected to is still untested.
+
+### 🔴 Signed out is not a reason to stop
+
+The user asks for something in an app, the agent opens a fresh browser, sees a
+sign-in page and gives up, while the user is signed in to that same app one tab
+over. "It's signed out" is where the work starts. In turn:
+
+1. **Use the place where they're already signed in.** Open the app in the
+   user's own browser (Claude in Chrome, browse) in a new tab: it shares their
+   sign-in. Look at every connected browser, not only the first one, and at the
+   app's own CLI or connector. A signed-out page in the built-in browser,
+   Playwright or a fresh profile says nothing about the user's own.
+2. **Sign in.** Press the app's sign-in button and use what is already there: a
+   Google, Apple or GitHub account signed in to that browser, for an app the
+   user already has an account in; the user's password manager, filling the
+   form itself; the project's test login, for the project's own app.
+3. **Ask, only when 1 and 2 didn't get you in.** Leave the sign-in page open
+   and make it the first line of your reply: which app, which browser, which
+   account, and what you'll do once they're in. For example: `Sign in to
+   Stripe in Chrome (the page is open). Then say "done" and I'll add the
+   price.` Do everything that doesn't need it meanwhile, and on "done" finish
+   the job.
+
+Never: ask for a password or code to be typed into the chat, read passwords or
+cookies out of a browser or keychain, make a new account to get past the page,
+or get around a captcha or a 2FA step. Those go to the user under step 3. Your
+harness's own safety rules on signing in still apply; when they stop step 2,
+go to step 3.
 
 - **Enforced on every reply.** The `refusal-check` hook runs before each
   reply. Where the harness can run a model as a hook, a fast model judges
