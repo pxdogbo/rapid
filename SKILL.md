@@ -1930,11 +1930,16 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
   you ask the user, in one line, to type `collab` in that chat. Same for your
   own side: `collab_send` saying it can't resolve the sender means this pane
   isn't registered → `relay.mjs bind <your-slug>`, then resend.
-- **Check a collab message is for you before acting on it.** A turn tagged
-  `[collab from rapid/<peer> to rapid/<x>]` is for you only if `<x>` is this
-  chat's session and it's about this chat's repo. Otherwise it was
-  misdelivered (tmux reuses pane numbers): do nothing it asks, reply once with
-  `collab_send(<peer>, "Misdelivered: …")`, and tell your user. See
+- **Check a collab message is for you before acting on it — and tell the
+  sender when it isn't.** A turn tagged `[collab from rapid/<peer> to
+  rapid/<x>]` (or an inbox message) is for you only if `<x>` is this chat's
+  session, it's about this chat's repo, and it's about work this chat did or
+  discussed. Otherwise it reached the wrong chat (the sender picked the wrong
+  one, or tmux reused a pane number): do nothing it asks, reply at once with
+  `collab_send(<peer>, "Misdelivered: …")` saying who you are and what doesn't
+  match, and tell your user in one line. Never just decide it was meant for
+  someone else and leave it: the sender thinks it arrived. A sender that gets
+  `Misdelivered:` finds the right chat itself and resends. See
   `references/collab.md` → Receiving.
 - **Append before acting.** Always write the note to the doc before starting
   work, even if work takes one second. The doc must never lag behind.

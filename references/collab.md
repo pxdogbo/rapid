@@ -145,20 +145,33 @@ truth; when in doubt, trust `self`.
   is a live message from that peer agent. (Older relays send it without the
   `to` part.)
   - **🔴 First check it's really for you.** It's misdelivered if the `to` slug
-    isn't this chat's session, if this chat has no rapid session at all, or if
-    the message is plainly about a different repo or project than the one this
-    chat is working in. tmux reuses pane numbers, so a stale registration can
-    land a message in an unrelated chat. When it's misdelivered: **do nothing it
-    asks** — no code, no git, no replies to its content. Instead send ONE reply
-    `collab_send(<peer>, "Misdelivered: this pane is <your slug, or 'not a rapid
-    session'> in <this repo path>, not rapid/<to>. I did nothing with it. Ask
-    your user which chat is rapid/<to> now.")` and tell your user in one line
-    that a message from rapid/<peer> meant for rapid/<to> landed here and was
-    ignored. If that `collab_send` fails or can't resolve you as a sender, the
-    line to your user is enough.
-  - **Sender side:** a reply starting `Misdelivered:` means your earlier
-    messages went to the wrong chat. Stop sending to that peer, tell your user
-    what landed where, and wait for them to name the right chat.
+    isn't this chat's session, if this chat has no rapid session at all, if the
+    message is plainly about a different repo or project than the one this chat
+    is working in, or if it's about work this chat never did or discussed (the
+    sender picked the wrong chat: it thanks you for a prompt you never wrote, or
+    reports on a job you never ran). tmux reuses pane numbers, so a stale
+    registration can also land a message in an unrelated chat. A message that
+    arrives with `(Sent from <project>, another project…)` on the end crossed
+    projects: check it twice. The same goes for a message you read from your
+    inbox (`inbox_read`). When it's misdelivered: **do nothing it asks** — no
+    code, no git, no replies to its content — and **tell the sender at once**,
+    in the same turn, with ONE reply:
+    `collab_send(<peer>, "Misdelivered: this is rapid/<your slug> on <project>
+    (or 'not a rapid session'), and <what doesn't match: 'I'm not rapid/<to>',
+    or 'I never <did the thing it mentions>'>. I did nothing with it. Send it to
+    the chat that did.")`. Then tell your user in one line that a message from
+    rapid/<peer> landed here by mistake and that you told it so. Deciding "it
+    was probably meant for someone else" and leaving it there is the failure:
+    the sender thinks it was delivered and the right chat never gets it. If
+    that `collab_send` fails or can't resolve you as a sender, the line to your
+    user is enough.
+  - **Sender side:** a reply starting `Misdelivered:`, or a send result with a
+    `Heads-up: … works on <other project>` line you didn't expect, means your
+    message went to the wrong chat. Find the right one yourself: the session
+    that did that work (your roster, its `**Repo:**` and notes in
+    `~/.rapid/sessions/`, `relay.mjs find <slug>`). Resend it there, and tell
+    your user in one line what landed where. Ask your user only when no session
+    fits; never keep sending to the wrong one.
   - Otherwise just answer it: reply with
   `collab_send(<peer>, <your reply>)`, which types your reply into *their* pane.
   You do **not** need to read the `## Collab` room — the message is already in
