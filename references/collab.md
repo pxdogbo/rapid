@@ -422,12 +422,23 @@ OpenCode rider; pick another.
 
 Riders pile up: each is a running agent, a window and a worktree on disk. So:
 
-- **They close by themselves.** A watcher (`riders.mjs`, started by the launcher)
-  closes a rider once every note in its doc is done or handed over and its chat
-  has sat idle for 5 minutes (30 when it has no notes yet, so one waiting for its
-  first lane stays). Nothing may be lost: no uncommitted work, every commit on
-  `main`, nothing still running. It closes the window, clears the worktree, archives the doc, takes the
-  rider off the roster and leaves a line in the lead's `## Collab`.
+- **They close by themselves**, at the first of these moments:
+  - **your PR merges** (`gh pr merge`): every finished rider of yours closes at
+    once, and the ones with work left get `/compact` instead (the
+    `compact-peers` hook);
+  - **it is about to be compacted** (its chat filled up, or someone typed
+    `/compact`): a finished rider closes instead (the `rider-close` hook);
+  - **it sat idle** for 5 minutes with every note done or handed over (30 when it
+    has no notes yet, so one waiting for its first lane stays): the watcher
+    (`riders.mjs`, started by the launcher).
+
+  Finished means nothing can be lost: no uncommitted work, nothing still
+  running, no note queued, in progress, blocked or parked, and every commit on
+  `main`. When every note says shipped (`[x]`) or dropped but you landed its
+  work in a changed form git can't match, it still counts as finished: its
+  branch is kept and only the folder goes. Closing removes the window, clears
+  the worktree, archives the doc, takes the rider off the roster and leaves a
+  line in the lead's `## Collab`.
 - **Lead: don't wait for that.** When a rider's lane is on `main` and you have no
   next lane for it, close it in the same turn: `<skill-dir>/references/collab-live/rapid
   close <slug>`. Have another lane → reuse it instead of adding a new rider. At
@@ -913,7 +924,7 @@ Flow for a peer-authored plan (up/across):
    Clear the peer to build, ask for a revision, or — only if something needs
    the user's call — surface it through your normal user queue.
 
-### push in a live collab — the lead ships, then compacts the peers
+### push in a live collab — the lead ships, then closes the finished riders
 
 (`merge` is an alias for `push`, so it behaves identically here. **Autoship is
 the lead's too** — when the combined queue goes quiet the lead arms the window
@@ -922,27 +933,26 @@ and lands the batch with no ship word from the user; workers never arm one.
 
 The user's `push` goes to the **lead** (workers never open the PR — they
 report lanes done; the lead QCs, commits, and ships the combined work per
-`references/push.md`). After the PR is open, the lead runs the **post-push
-compact sweep** — every push, automatically, no separate ask:
+`references/push.md`). Once the PR **merges**, the riders are swept — every
+push, automatically, no separate ask:
 
-1. For each worker pane (pane ids from `~/.rapid/collab-panes.json`): if the
-   worker is mid-turn, wait for it to go idle (the sentinel probe tells you),
-   then send `/compact` — `node <skill-dir>/references/collab-live/relay.mjs type <pane> '/compact'` — and
-   verify it submitted (`tmux capture-pane -t <pane> -p`; re-send Enter if the
-   line is still sitting in the composer). Compacting is safe: everything that
-   matters is already persisted (the notes queue, `## Pushes`, and the shipped
-   code/PRs), and the live-collab chatter it drops is ephemeral by design and
-   exactly what the workers no longer need.
+1. **Finished riders close at once**, worktree included (see "Closing finished
+   riders"). A rider with work left and an idle chat gets `/compact`, since
+   what it carried about the lanes that just shipped is no longer needed; a
+   busy one is left alone. With the reliability hooks installed the
+   `compact-peers` hook does this after your `gh pr merge` and prints one line.
+   Without them, run `<skill-dir>/references/collab-live/rapid close` yourself,
+   then send `/compact` to the riders it kept that are idle
+   (`node <skill-dir>/references/collab-live/relay.mjs type <pane> '/compact'`).
 2. Don't compact yourself — the user drives your context.
 3. **End your reply with the merge headline and the PR link** (`✅ merged to
    main — PR #<n> <url>`, or the queued / NOT-merged headline — `references/
-   push.md` step 17). That's the deliverable of `push`: work on `main`, peers
-   compacted, link in hand. Never end it at "PR open" and wait for the user.
+   push.md` step 17), plus which riders closed. That's the deliverable of
+   `push`: work on `main`, finished riders gone, link in hand. Never end it at
+   "PR open" and wait for the user.
 
-With the reliability hooks installed, `compact-peers` runs step 1
-automatically after the `gh pr create` (it prints what it compacted, skipped
-mid-turn, or found gone) — then your job is just to relay that summary, catch
-any skipped pane once it idles, and hand back the PR link.
+A PR left open (`pr`) or set to merge later sweeps nobody: the watcher closes
+those riders a few minutes after it lands.
 
 ### Workers don't plan at the user — a plan goes to the lead first
 
