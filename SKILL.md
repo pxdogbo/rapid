@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.94.0
+version: 1.95.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -901,8 +901,9 @@ sessions with a recorded worktree drive laps. **!** marks a blocker in
 the pits and **◆** marks unread mail. Select a car with **↑ ↓**, press
 **Enter** to read the session, or **b** to pause motion.
 
-Press **t** in Dash to preview color themes with the arrow keys. Enter
-saves on this machine and Esc cancels. If asked to open the picker, use
+Press **t** in Dash to preview color themes: **↑ ↓** picks the theme and
+**← →** makes its background darker or lighter (**0** resets it). Enter
+saves both on this machine and Esc cancels. If asked to open the picker, use
 the current verified Dash pane when available so filters stay in place.
 Only send t to an idle Dash view, outside text entry or confirmations.
 

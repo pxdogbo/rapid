@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.95.0 — 2026-12-28
+
+- **Riders close the moment they're done.** When the driver's PR merges, every rider that finished closes at once, worktree included, instead of being compacted and left open. Riders with work left are still compacted.
+- **A finished rider about to be compacted closes instead** (Claude Code and Codex), whether its chat filled up or someone typed `/compact`.
+- **Riders whose notes all say shipped no longer keep their folder** when the driver landed their work in a changed form git can't match. Their branch is kept, so nothing is lost.
+- **A rider opening a PR no longer compacts its driver** or chats of other collabs in the same project.
+- **A message that reaches the wrong chat goes back to its sender.** An agent that gets a message about work it never did replies "Misdelivered" right away instead of quietly ignoring it, and the sender finds the right chat and resends. A message sent from one project's chat to another's says so on both ends.
+- **Rapid Dash: background slider in the theme picker.** In the picker (t), ← → makes the background darker or lighter, 4 steps each way, with text kept readable; ↑ ↓ still picks the theme. Restart an open Dash to get it.
+
 ## 1.94.0 — 2026-12-26
 
 - **Finished riders close about 5 minutes after their last note is done,** instead of 30, and their worktree goes with them. A rider still waiting for its first job keeps the 30 minutes.
