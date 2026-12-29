@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.100.0 — 2026-12-29
+
+- **OpenCode riders no longer sit there with their first message unsent.** OpenCode is meant to send it by itself and sometimes doesn't. Rapid now watches a new OpenCode chat and presses Enter if the message is still in the box after 2 seconds. Drivers started with `rapid start opencode` are covered too.
+- **Riders of an OpenCode chat open in the tab you're looking at.** All OpenCode chats run their commands in one background process that only remembers the tab it was started from, so riders could open in another tab. Rapid now finds the chat by its window title; if it's open in several tabs, the one in front wins.
+- **`rapid gather <driver>`** brings a driver's riders into the tab its chat is in, and says what it did for each.
+
 ## 1.99.0 — 2026-12-29
 
 - **Come back to one chat.** A rider that still had work left (a question waiting on you, a note in progress, code not shipped yet) stayed open for good. Now, when its chat has sat still for an hour, the chat closes and its work is kept: worktree, branches and notes. The driver brings it back with `rapid reopen <slug>`, or takes its open notes over. A rider that is working, has something typed or asked in its box, or left something running stays open. `"riderQuietMinutes"` in the config changes the hour; `false` turns it off.

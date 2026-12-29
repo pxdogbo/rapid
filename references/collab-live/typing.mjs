@@ -199,6 +199,35 @@ function typeInto(t, text) {
 const until = (ok, ms) => {
   for (const end = Date.now() + ms; ; settle(80)) { if (ok()) return true; if (Date.now() > end) return false; }
 };
+// OpenCode's `--prompt` puts the first message in the box and should send it by
+// itself, but now and then it doesn't, and the chat sits there doing nothing.
+// Where that message stands: 'held' (in the box, and nothing else is), 'sent'
+// (it is in the chat above an empty box), or '' (not up yet, or the user typed).
+export function firstMessage(styled, text) {
+  const squash = (t) => t.replace(/[\s┃]+/g, '');
+  const box = readBox(styled);
+  if (box?.agent !== 'opencode') return '';
+  if (squash(box.text) === squash(text)) return 'held';
+  const screen = styled.map((l) => str(cells(l, { faint: false, grey: false, inv: false }))).join('');
+  return !box.text && squash(screen).includes(squash(text)) ? 'sent' : '';
+}
+// Wait until it is sent, pressing Enter if it still sits there after 2 seconds.
+export function sendFirst(pane, text, busy, ms) {
+  const t = typist(pane);
+  let since = 0;
+  return until(() => {
+    let at = '';
+    try { if (busy()) return true; at = firstMessage(t.styled(), text); } catch { return false; } // still starting
+    if (at === 'sent') return true;
+    if (at !== 'held') { since = 0; return false; }
+    since ||= Date.now();
+    if (Date.now() - since < 2000) return false;
+    t.enter();
+    since = 0;
+    settle(300);
+    return false;
+  }, ms);
+}
 // Pick a command in OpenCode's palette. False: it isn't there, nothing picked.
 function palette(t, name) {
   t.ctrl('p');

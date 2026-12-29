@@ -11,6 +11,7 @@
 //   mux.mjs show <session>        bring a Rex collab to the front in the Rex app
 //   mux.mjs goto <block>          bring one Rex pane to the front
 //   mux.mjs home <slug>           print the pane a session's chat is in
+//   mux.mjs gather <slug>         put a driver's riders beside the chat, and say where they are
 //
 // WHERE A NEW COLLAB OPENS: in Rex when started from a Rex pane, else in tmux.
 // RAPID_MUX=tmux|rex, or "collabMux" in ~/.rapid/config.json, overrides that.
@@ -21,7 +22,7 @@
 // same server name, `rex`, where tmux panes report their server's pid.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -163,6 +164,8 @@ function fill(format, p) {
       case 'pane_current_path': return pr().dir;
       case 'pane_tty': return ttyOf(pr().pid);
       case 'pane_width': return p.rect ? String(Math.round(p.rect[2] * 1000)) : '';
+      case 'pane_title': try { return call(p.pane, 'title').title || ''; } catch { return ''; }
+      case 'window_active': return p.active ? '1' : '0';
       case 'pane_in_mode': return '0'; // scrolling back in Rex never swallows typing
       default: return '';
     }
@@ -370,12 +373,67 @@ export function labelledPane(slug) {
 }
 // The pane a session's chat is in: where it is registered, else the one that
 // carries its name, else this chat's own.
+//
+// OpenCode runs every chat's commands in one background server, which keeps the
+// pane variables of the window that started it. So an OpenCode chat is found by
+// its title, which OpenCode sets on each window showing it. The same chat can be
+// open in several windows: then the one in front, else the registered one.
+export function openCodePane(slug) {
+  const id = process.env.OPENCODE_SESSION_ID;
+  if (!id) return null;
+  try {
+    const r = spawnSync(process.env.RAPID_OPENCODE || 'opencode', ['api', 'GET', `/api/session/${id}`], { encoding: 'utf8', timeout: 5000 });
+    const title = JSON.parse(r.stdout).data?.title;
+    if (!title) return null;
+    const hits = mux(['list-panes', '-a', '-F', '#{pane_id}\t#{pid}\t#{pane_current_command}\t#{window_active}\t#{pane_title}']).split('\n')
+      .map((l) => l.split('\t')).filter((l) => /^opencode/.test(l[2] || '') && shows(l.slice(4).join('\t'), title))
+      .map(([pane, server, , front]) => ({ pane, server, front: front === '1' }));
+    const mine = [registered(slug)?.pane, envPane()];
+    return hits.find((h) => h.front) || hits.find((h) => h.pane === mine[0]) || hits.find((h) => h.pane === mine[1]) || hits[0] || null;
+  } catch { return null; }
+}
+// "OC | <title>", cut short with an ellipsis when it is long.
+export function shows(windowTitle, title) {
+  const m = windowTitle.match(/^OC \| (.+?)(…|\.\.\.)?$/);
+  return !!m && (m[1] === title || (!!m[2] && title.startsWith(m[1])));
+}
 export function homePane(slug) {
+  const oc = openCodePane(slug);
+  if (oc) return oc.pane;
   const e = registered(slug);
   if (e) {
     try { if (!e.tmux || mux(['display-message', '-p', '-t', e.pane, '#{pid}']).trim() === e.tmux) return e.pane; } catch {}
   }
   return labelledPane(slug)?.pane || (backgroundChat() ? '' : envPane());
+}
+
+// Put a driver's riders in the tab its chat is in, and say where each one is.
+// Riders already there are left alone.
+function gather(slug) {
+  const home = homePane(slug);
+  if (!home) { console.error(`No open pane found for rapid/${slug}.`); process.exit(1); }
+  const at = (p, f) => mux(['display-message', '-p', '-t', p, f]).trim();
+  const tab = at(home, '#{window_id}');
+  const dir = rapidFile('sessions');
+  const riders = readdirSync(dir).filter((f) => f.endsWith('.md') && new RegExp(`^\\*\\*Driver:\\*\\*\\s*rapid/${slug}(?![\\w-])`, 'm').test(readFileSync(join(dir, f), 'utf8'))).map((f) => f.slice(0, -3));
+  let beside = home, n = 0;
+  for (const r of riders) {
+    const pane = registered(r)?.pane;
+    let win; try { win = pane && at(pane, '#{window_id}'); } catch {}
+    if (!win) continue;
+    n++;
+    if (win === tab) console.log(`rapid/${r}: already in the same tab as this chat.`);
+    else if (isRexPane(pane) !== isRexPane(home)) { console.log(`rapid/${r}: open in ${isRexPane(pane) ? 'Rex' : 'tmux'}, which this chat is not in.`); continue; }
+    else {
+      try {
+        if (isRexPane(pane)) rex(['move', pane, 'right', beside, '--ratio', '50', '-s', beside]);
+        else execFileSync('tmux', ['join-pane', '-d', '-h', '-s', pane, '-t', beside], PIPE);
+        console.log(`rapid/${r}: moved beside this chat.`);
+      } catch (e) { console.log(`rapid/${r}: NOT moved: ${(e.stderr?.toString() || e.message).trim()}`); continue; }
+    }
+    beside = pane;
+  }
+  if (!n) console.log(`rapid/${slug} has no open riders.`);
 }
 
 // Label a pane, so the user can tell the chats apart. Rex: the block's label.
@@ -460,6 +518,7 @@ if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.
   if (argv[0] === 'show') { show(argv[1]); process.exit(0); }
   if (argv[0] === 'goto') { goto(argv[1]); process.exit(0); }
   if (argv[0] === 'home') { const p = homePane(argv[1]); if (p) console.log(p); process.exit(p ? 0 : 1); }
+  if (argv[0] === 'gather') { gather(argv[1]); process.exit(0); }
   if ((rexBin() ? owner(argv) : 'tmux') === 'tmux') {
     if (!tmuxInstalled()) { console.error('tmux not found (brew install tmux).'); process.exit(127); }
     const r = spawnSync('tmux', argv, { stdio: 'inherit' });

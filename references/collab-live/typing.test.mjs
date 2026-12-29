@@ -1,7 +1,7 @@
 // node --test references/collab-live/typing.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readBox, strayAfter } from './typing.mjs';
+import { firstMessage, readBox, strayAfter } from './typing.mjs';
 
 const E = '\x1b[';
 const rule = `${E}38;5;244m${'─'.repeat(40)}`;
@@ -41,4 +41,14 @@ test('letters typed behind the message are found, and only those', () => {
   assert.equal(strayAfter('reply with the word (olive). k37', 'reply with the word (olive).'), ' k37');
   assert.equal(strayAfter('reply with the\nword (olive).', 'reply with the word (olive).'), '');
   assert.equal(strayAfter('[Pasted text #1 +9 lines]', 'reply with the word (olive).'), '');
+});
+
+test("OpenCode's first message left unsent in the box is noticed", () => {
+  const words = 'Use the rapid skill: join this collab (/rapid collab)';
+  const screen = (rows, above = []) => [...above, '  ┃', ...rows.map((r) => `  ┃  ${r}   `), '  ┃', '  ┃  Some Model · high', `  ╹${'▀'.repeat(30)}`, '  ~/w'];
+  const wrapped = ['Use the rapid skill:', 'join this collab (/', 'rapid collab)'];
+  assert.equal(firstMessage(screen(wrapped), words), 'held');
+  assert.equal(firstMessage(screen([...wrapped, 'and more']), words), '', 'the user added to it: theirs to send');
+  assert.equal(firstMessage(screen(['']), words), '', 'not filled in yet');
+  assert.equal(firstMessage(screen([''], [...wrapped.map((r) => `  ┃  ${r}`), '']), words), 'sent');
 });
