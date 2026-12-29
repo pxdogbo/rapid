@@ -116,6 +116,14 @@ say_when_ready() {
   disown 2>/dev/null || true
 }
 
+# OpenCode sometimes leaves its first message typed in the box and unsent. Make
+# sure it goes, in the background: send_first <pane> <agent> <text>.
+send_first() {
+  [ "$2" = opencode ] && [ -n "$1" ] && [ -n "$3" ] || return 0
+  nohup node "$RELAY" first "$1" "$3" </dev/null >/dev/null 2>&1 &
+  disown 2>/dev/null || true
+}
+
 # Which agent is running in a pane. (Claude Code's process is named after its
 # version number, so it is the fallback, not a match.)
 pane_agent() {
@@ -236,12 +244,13 @@ JOIN_WORDS='Use the rapid skill: join this collab (/rapid collab)'
 # can read a chat box there. A question on screen (trust this folder?) is not.
 bind_when_ready() { # <pane> <slug> <agent>
   local pane="$1" slug="$2" end state=""
+  send_first "$pane" "$3" "$JOIN_WORDS"
   end=$(( $(date +%s) + ${RAPID_BOOT_WAIT:-45} ))
   while [ "$(date +%s)" -lt "$end" ]; do
     state="$(node "$RELAY" box "$pane" 2>/dev/null || true)"
     case "$state" in
       busy|empty)
-        TMUX="$(tmux display-message -p -t "$pane" '#{socket_path},#{pid},0')" TMUX_PANE="$pane" CLAUDE_JOB_DIR="" \
+        TMUX="$(tmux display-message -p -t "$pane" '#{socket_path},#{pid},0')" TMUX_PANE="$pane" CLAUDE_JOB_DIR="" OPENCODE_SESSION_ID="" \
           node "$RELAY" bind "$slug" >/dev/null 2>&1 && return 0 ;;
     esac
     sleep 1
@@ -544,6 +553,7 @@ if [ "$SOLO_AT" -gt 0 ]; then
   # RAPID_START_HERE=1: the driver opens in the pane this was typed in (a Rex
   # or tmux pane the user already has), not in a collab tab of its own.
   if [ "${RAPID_START_HERE:-}" = 1 ]; then
+    send_first "${TMUX_PANE:-${REX_BLOCK:-}}" "$SOLO_AGENT" "$PRIME"
     say_when_ready "${TMUX_PANE:-${REX_BLOCK:-}}" "${RAPID_START_SAY:-}"
     unset RAPID_START_HERE RAPID_START_SAY
     eval "exec env $CMD"
@@ -551,6 +561,7 @@ if [ "$SOLO_AT" -gt 0 ]; then
   if ! tmux has-session -t "=$SESS" 2>/dev/null; then
     tmux new-session -d -s "$SESS" -c "$PWD"
     tmux send-keys -t "$SESS" "$CMD" Enter
+    send_first "$(lead_pane "$SESS")" "$SOLO_AGENT" "$PRIME"
     tile_panes "$SESS"
   else
     # The session outlives its agent: quit Claude and the tmux is still there
@@ -561,6 +572,7 @@ if [ "$SOLO_AT" -gt 0 ]; then
       # Typed at the lead's own prompt. The shell reads this once we exit.
       echo "No agent was running in '$SESS' — starting $SOLO_AGENT here."
       tmux send-keys -t "$LEAD_PANE" "$CMD" Enter
+      send_first "$LEAD_PANE" "$SOLO_AGENT" "$PRIME"
       say_when_ready "$LEAD_PANE" "${RAPID_START_SAY:-}"
       watch_riders "$SESS"
       exit 0
@@ -574,6 +586,7 @@ if [ "$SOLO_AT" -gt 0 ]; then
       [ "$(tmux display-message -p -t "$LEAD_PANE" '#{pane_current_path}')" = "$(pwd -P)" ] ||
         CMD="cd $(printf '%q' "$PWD") && $CMD"
       tmux send-keys -t "$LEAD_PANE" "$CMD" Enter
+      send_first "$LEAD_PANE" "$SOLO_AGENT" "$PRIME"
     else
       echo "'$SESS' is already running — reattaching. (A second one in this repo: rapid -n <name> start)"
     fi

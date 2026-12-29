@@ -58,8 +58,8 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:http';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mux, myPane, myServer, rexBin, namePane, backgroundChat, backgroundSlug, bindBackground, labelledPane } from './mux.mjs';
-import { boxHolds, readBox, sendOrWait, settle, typist, waitAndSend } from './typing.mjs';
+import { mux, myPane, myServer, rexBin, namePane, backgroundChat, backgroundSlug, bindBackground, labelledPane, openCodePane } from './mux.mjs';
+import { boxHolds, readBox, sendFirst, sendOrWait, settle, typist, waitAndSend } from './typing.mjs';
 import { addMail, readMail, markFrom, format as formatMail, isLong, subjectOf } from '../inbox.mjs';
 
 import { pin, inviteLine } from './invite-pane.mjs';
@@ -394,12 +394,13 @@ function doBind(slug) {
     return { ok: false, slug, msg: 'Not inside tmux or Rex — nothing to bind.' };
   }
   const reg = readRegistry();
-  const pane = myPane();
+  const shown = openCodePane(slug);
+  const pane = shown?.pane || myPane(), server = shown?.server || tmuxServer();
   // One slug per pane: drop any older binding of this same pane.
   for (const [k, e] of Object.entries(reg)) {
-    if (k !== slug && e && e.bound && e.pane === pane && e.tmux === tmuxServer()) delete reg[k];
+    if (k !== slug && e && e.bound && e.pane === pane && e.tmux === server) delete reg[k];
   }
-  reg[slug] = { pane, host: hostname(), updated: hhmm(), bound: true, tmux: tmuxServer() };
+  reg[slug] = { pane, host: hostname(), updated: hhmm(), bound: true, tmux: server };
   writeRegistry(reg);
   labelPane(slug, pane);
   reopened(slug);
@@ -1217,6 +1218,14 @@ async function runCli(argv) {
     case 'box':
       // What a pane's chat box holds: busy | empty | typed | unknown.
       try { res = { ok: true, msg: composerState(rest[0]).state }; } catch { res = { ok: false, msg: 'gone' }; }
+      break;
+    case 'first':
+      // first <pane> <text>: see that an OpenCode chat's first message is sent.
+      if (!sendFirst(rest[0], rest.slice(1).join(' '), () => composerState(rest[0]).state === 'busy', (Number(process.env.RAPID_BOOT_WAIT) || 45) * 1000)) {
+        process.stderr.write(`The first message in ${rest[0]} was not sent.\n`);
+        process.exit(1);
+      }
+      res = { ok: true, msg: 'Sent.' };
       break;
     case 'find': {
       const f = rest[0] ? findPeerPane(rest[0]) : null;

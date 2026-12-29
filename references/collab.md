@@ -431,6 +431,13 @@ name one, give `provider/model` (`--model openuncensored/glm-5.3-flash-uncensore
 refused before any window opens, with the closest names. The user turns whole
 providers off and on with `rapid providers off|on <name>`.
 
+**"Where did my riders go?"** Never guess, and never say you moved something
+without checking. Run `<skill-dir>/references/collab-live/rapid gather
+<driver-slug>`: it puts the riders in the tab the user's chat is in and prints
+what it did for each. "Already in the same tab" for a user who can't see them
+means they are looking at another tab: OpenCode can show one chat in several
+tabs. Say which tab the riders are in.
+
 **Codex and OpenCode riders join by themselves.** They have no `/rapid` command (a
 leading `/` opens their own menu), so the launcher gives them the instruction in
 words as their first message, waits until each is up, and registers its pane.
