@@ -29,8 +29,8 @@
 #   rapid blocked [B3|open B3|clear B3]   what permission checks stopped, in every project
 #   rapid close [slug] [--anyway]      close finished riders now (they also close by themselves)
 #   rapid reopen <slug>                bring back a rider whose chat closed with work left (from its driver's chat)
-#   rapid page <url>                   show the user a web page, on the computer they are looking at
-#   rapid page --pane <url>            the same, as a pane in that computer's Rex that agents can drive (rapid page do …)
+#   rapid page <url>                   open a browser pane in Rex, on the computer the user is looking at
+#   rapid page --in dia <url>          open it in the app named (dia, chrome, safari, …) on that computer
 #   rapid gather <driver>              bring a driver's riders into the tab its chat is in
 #   rapid layout [name]                arrange the chats: columns, main-left, main-top, rows, grid
 #   rapid resume --riders              bring back a killed collab tab with its riders

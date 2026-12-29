@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.102.0 — 2026-12-29
+
+- **"Open a browser" means the browser in Rex; naming one opens that app.** `rapid page <url>` now opens the Rex pane, and "show me in Dia" (or Chrome, Safari…) opens that app on the computer you're looking at with `rapid page --in dia <url>`. `--pane` is gone.
+
 ## 1.101.0 — 2026-12-29
 
 - **Pages open on the computer you're looking at.** Agents often run on another Mac than the one in front of you. A browser pane opened beside the chat was drawn there and sent to you as pictures, so it crawled. `rapid page <url>` now opens the page in your own browser, test sites on the agents' Mac included.
