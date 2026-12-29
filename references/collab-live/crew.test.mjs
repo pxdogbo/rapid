@@ -56,3 +56,18 @@ test('a project on GitHub still starts from its main there', () => {
   assert.doesNotMatch(r.stdout, /no GitHub remote/);
   assert.match(readFileSync(join(p.sessions, `${p.rider()}.md`), 'utf8'), /\*\*Autoship:\*\* on/);
 });
+
+test('reopen: only a rider that still has its folder, and only from its driver’s chat', () => {
+  const p = project();
+  p.git('init', '-q', '-b', 'main');
+  writeFileSync(join(p.dir, 'a.txt'), 'one'); p.git('add', 'a.txt'); p.git('commit', '-qm', 'start');
+  assert.equal(p.crew('add', '--lead', 'nimble-kart', '--no-open').status, 0);
+  const rider = p.rider();
+  assert.match(p.crew('reopen', 'no-such').stderr, /no session called no-such/);
+  assert.match(p.crew('reopen', 'nimble-kart').stderr, /is not a rider/);
+  // Not in a pane at all, or in a pane that is not the driver's: the rider would open beside the wrong chat.
+  assert.match(p.crew('reopen', rider).stderr, /run this from rapid\/nimble-kart's own chat/);
+  mkdirSync(join(p.sessions, 'archive'));
+  writeFileSync(join(p.sessions, 'archive', 'old-jet.md'), '# rapid/old-jet\n');
+  assert.match(p.crew('reopen', 'old-jet').stderr, /finished and was cleared/);
+});

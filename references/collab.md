@@ -452,7 +452,17 @@ Riders pile up: each is a running agent, a window and a worktree on disk. So:
     `/compact`): a finished rider closes instead (the `rider-close` hook);
   - **it sat idle** for 5 minutes with every note done or handed over (30 when it
     has no notes yet, so one waiting for its first lane stays): the watcher
-    (`riders.mjs`, started by the launcher).
+    (`riders.mjs`, started by the launcher);
+  - **it sat idle for an hour with work left** (a blocked or parked note, a
+    note still marked in progress, commits not on `main`, uncommitted files):
+    **only its chat closes.** The worktree, branches and session doc stay as
+    they are, the doc gets a `**Closed:**` line, and your `## Collab` gets a
+    line saying what was left. The user comes back to one chat, yours. See
+    "A rider that closed with work left" below.
+
+  A rider that is working, has text or a question in its box, or left
+  something running (a build, a server) never closes by itself, however long
+  it sits.
 
   Finished means nothing can be lost: no uncommitted work, nothing still
   running, no note queued, in progress, blocked or parked, and every commit on
@@ -481,6 +491,34 @@ Riders pile up: each is a running agent, a window and a worktree on disk. So:
 - **Never `tmux kill-pane` a rider**: that leaves its worktree, registration and
   roster entry behind. A message to a closed rider comes back as "was closed":
   give the lane to a free rider or add one.
+
+**A rider that closed with work left.** Nothing is lost: its notes are in its
+doc, its code in its worktree and branches. When you need it again (the user
+answered its question, the limit it waited on reset), do one of these in the
+same turn, without asking:
+
+- **Bring it back:** `<skill-dir>/references/collab-live/rapid reopen <slug>`,
+  run from your own chat. A new chat opens beside you in the rider's
+  worktree, reads its notes and tells you it is back. Then send it what it
+  was waiting for. `collab_send` to a closed rider answers `NOT delivered …
+  chat is closed`: reopen, then resend.
+- **Or take its open notes over:** record them in your own doc (or a free
+  rider's) and write `- handed to: rapid/<slug>` under each in the old
+  rider's doc. Its folder then clears by itself once its work is on `main`.
+
+Its open questions for the user are still yours to pass on: a `[Q→user]` it
+sent you stays a `[!]` note in your doc until answered.
+
+**Who counts as a rider.** A session whose doc names you as its driver. Its
+chats are every agent chat sitting in its worktree: the one you opened, and
+any chat the user started by hand in that folder (a pane split off a rider
+starts there). They close together. A chat rapid did not open is never
+closed on the spot, since the user may be reading it: `rapid close` and the
+sweep after a merge leave that rider open and say so, and the watcher closes
+both once everything there sat still for half an hour (`riderIdleMinutes`).
+Where a pane sits in the tab decides nothing, so moving panes around is fine. A chat that is not in a rider's
+folder (a second chat at the project folder, another driver) is never
+closed by rapid.
 
 ### How the panes are arranged
 

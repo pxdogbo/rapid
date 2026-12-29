@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.99.0 — 2026-12-29
+
+- **Come back to one chat.** A rider that still had work left (a question waiting on you, a note in progress, code not shipped yet) stayed open for good. Now, when its chat has sat still for an hour, the chat closes and its work is kept: worktree, branches and notes. The driver brings it back with `rapid reopen <slug>`, or takes its open notes over. A rider that is working, has something typed or asked in its box, or left something running stays open. `"riderQuietMinutes"` in the config changes the hour; `false` turns it off.
+- **Finished riders close wherever their pane sits.** Rapid took the first pane of a tab for the driver. Once panes were moved, a rider in that spot was never closed, and with no other rider open the watcher stopped. Riders are now found by their folder and their session doc.
+- **A chat you open by hand in a rider's folder no longer takes over the rider.** A pane split off a rider starts in the rider's folder. The new chat took the rider's name and its messages, and the real rider sat there unseen and never closed. The rider now keeps its name while it is open, and every chat in its folder closes with it. A chat you opened yourself gets half an hour of sitting still first, in case you are reading it.
+- **Riders of a project with a space in its folder name close too.** Their worktree path was cut at the space, so they were never checked.
+- **A message to a rider whose chat closed with work left comes back saying so,** with the command that reopens it.
+
 ## 1.98.1 — 2026-12-28
 
 - **Agents never wait long to get a message in.** A message now goes in as soon as you pause for 2 seconds, whatever is in the box. If you type nonstop, it takes any short gap after 30 seconds (in OpenCode it still needs the 2-second pause). If it still can't go in after 2 minutes (a question is open in that chat), the sender is told right away instead of waiting.

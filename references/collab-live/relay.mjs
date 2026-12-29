@@ -314,6 +314,23 @@ function currentDate() {
   return new Date();
 }
 
+// Does an agent still run in that pane (not just the shell it was started from)?
+function agentIn(pane) {
+  try {
+    const cmd = mux(['display-message', '-p', '-t', pane, '#{pane_current_command}']).trim();
+    return !!cmd && !SHELLS.has(cmd);
+  } catch { return false; }
+}
+// A chat is open for this session again: drop the line that says its chat was
+// closed with work left (riders.mjs writes it), so messages go through.
+function reopened(slug) {
+  const path = join(sessionsDir(), `${slug}.md`);
+  try {
+    const body = readFileSync(path, 'utf8');
+    if (/^\*\*Closed:\*\*.*\n/m.test(body)) writeFileSync(path, body.replace(/^\*\*Closed:\*\*.*\n/m, ''));
+  } catch {}
+}
+
 // ── Actions (shared by CLI + MCP) ───────────────────────────────────────────
 function doRegister() {
   const slug = mySlug();
@@ -344,6 +361,15 @@ function doRegister() {
       paneMismatch(slug, { pane: myPane(), tmux: tmuxServer() })) {
     return { ok: true, slug, msg: `"${slug}" is already registered → pane ${prev.pane}.` };
   }
+  // A chat started by hand in a session's folder (a pane split off a rider's
+  // starts there) must not take that session's name: the driver's messages
+  // would go to the newcomer, and the chat rapid opened would sit there unseen
+  // and never close. The pane that holds the name keeps it while an agent still
+  // runs in it; `bind` moves it on purpose.
+  if (prev && prev.pane && prev.pane !== myPane() && (!prev.host || prev.host === hostname()) &&
+      !paneMismatch(slug, prev) && agentIn(prev.pane)) {
+    return { ok: true, slug, msg: `"${slug}" is already open in pane ${prev.pane}, so messages for it keep going there. This is a second chat in its folder; to move the name here on purpose run \`relay.mjs bind ${slug}\`.` };
+  }
   reg[slug] = {
     pane: myPane(),
     host: hostname(),
@@ -352,6 +378,8 @@ function doRegister() {
     ...(keepBound ? { bound: true } : {}),
   };
   writeRegistry(reg);
+  reopened(slug);
+  watchRider(slug, reg[slug].pane);
   // Only a pane that is clearly this session's: a shared relay can guess wrong.
   if (!paneMismatch(slug, reg[slug])) labelPane(slug, reg[slug].pane);
   return { ok: true, slug, msg: `Registered "${slug}" → pane ${reg[slug].pane}.` };
@@ -374,6 +402,8 @@ function doBind(slug) {
   reg[slug] = { pane, host: hostname(), updated: hhmm(), bound: true, tmux: tmuxServer() };
   writeRegistry(reg);
   labelPane(slug, pane);
+  reopened(slug);
+  watchRider(slug, pane);
   return { ok: true, slug, msg: `Bound pane ${pane} → "${slug}".` };
 }
 
@@ -527,8 +557,13 @@ function deliverPing(from, to, message) {
   }
   if (!peer || !peer.pane) {
     const path = docPathForSlug(to);
-    if (path && path.includes('/archive/') && /^\*\*Closed:\*\*/m.test(readFileSync(path, 'utf8'))) {
+    const closed = path && /^\*\*Closed:\*\*/m.test(readFileSync(path, 'utf8'));
+    if (closed && path.includes('/archive/')) {
       return { ok: false, msg: `NOT delivered: rapid/${to} finished its work and was closed. Give this to a free rider, or add a new one.` };
+    }
+    if (closed) {
+      // Its chat closed with work left (it sat for an hour, or `close --anyway`).
+      return { ok: false, msg: `NOT delivered: rapid/${to}'s chat is closed. It had work left, which is kept: its worktree, branches and notes are all there. Its driver brings it back with \`<skill-dir>/references/collab-live/rapid reopen ${to}\` (then resend this), or takes its open notes over (\`- handed to: rapid/<slug>\` under each).` };
     }
     // Doc-mode: the peer isn't live, so its `## Collab` room IS the medium —
     // write the line so it's picked up on the peer's next `collab`.
