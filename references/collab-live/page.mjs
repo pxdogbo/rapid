@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Show the user a web page on the computer they are sitting at.
 //
-//   rapid page <url>                 open it there (their own browser)
-//   rapid page --pane <url>          open it as a pane in that computer's Rex, which an agent can drive
-//   rapid page do <command…>         drive that pane: snapshot, click @e3, fill @e3 "hi", open <url>, screenshot
+//   rapid page <url>                 open it as a pane in that computer's Rex
+//   rapid page --in dia <url>        open it in the app named there (dia, chrome, safari, …)
+//   rapid page do <command…>         use the page in that pane: snapshot, click @e3, fill @e3 "hi", open <url>, screenshot
 //   rapid page close                 close that pane
 //
 // Agents often run on another Mac than the one the user looks at (a Mac mini,
@@ -65,11 +65,25 @@ const ssh = (host, cmd, timeout) => run('ssh', ['-o', 'ControlMaster=auto', '-o'
 const TB = '~/.local/bin/terminal-browser';
 const running = (host) => ssh(host, `${TB} ls --all`).out.match(/^\d+-\d+/gm) || [];
 
-function show(url) {
-  const app = whereIsUser();
-  if (app) must(run(rexBin(), ['open', '--client', app.client_id, url]), "Rex couldn't open it");
-  else must(run('open', [url]), "couldn't open it");
-  console.log(`Opened ${url} in the browser on ${app?.info?.label || 'this computer'}.`);
+// The app the user named, as macOS knows it: "chrome" is Google Chrome.
+const APPS = { chrome: 'Google Chrome', edge: 'Microsoft Edge', brave: 'Brave Browser' };
+export const appName = (said) => APPS[said.toLowerCase()] || said[0].toUpperCase() + said.slice(1);
+
+function external(said, url) {
+  const app = whereIsUser(), name = appName(said);
+  if (!isAway(app)) { must(run('open', ['-a', name, url]), `couldn't open ${name}`); return console.log(`Opened ${url} in ${name}.`); }
+  const host = sshName(app);
+  if (!host) die(`${app.info.label} has no entry in ~/.ssh/config here, so ${name} can't be opened on it.`);
+  if (isLocal(url)) {
+    // The site runs on this machine: lend its port to the other one for 4 hours.
+    const port = new URL(url).port || (url.startsWith('https') ? 443 : 80);
+    if (!ssh(host, `curl -s -o /dev/null -m 3 http://localhost:${port}`).ok) {
+      const r = spawnSync('ssh', ['-f', '-o', 'BatchMode=yes', '-o', 'ControlPath=none', '-o', 'ExitOnForwardFailure=yes', '-R', `${port}:localhost:${port}`, host, 'sleep 14400'], { stdio: 'ignore', timeout: 15_000 });
+      if (r.status !== 0) die(`couldn't make port ${port} reachable on ${app.info.label}.`);
+    }
+  }
+  must(ssh(host, `open -a ${q(name)} ${q(url)}`), `couldn't open ${name} on ${app.info.label}`);
+  console.log(`Opened ${url} in ${name} on ${app.info.label}.`);
 }
 
 function pane(url) {
@@ -79,12 +93,12 @@ function pane(url) {
     if (!r.ok) die(`couldn't open a browser pane: ${r.err || r.out}`);
     const key = r.out.match(/\d+-\d+/)?.[0];
     writeFileSync(STATE, JSON.stringify({ key }));
-    console.log(`Opened ${url} in a pane beside this chat. Drive it with: rapid page do snapshot`);
+    console.log(`Opened ${url} in a pane beside this chat. To use the page: rapid page do snapshot`);
     return;
   }
   const label = app.info.label, host = sshName(app);
-  if (!host) die(`${label} has no entry in ~/.ssh/config here, so no agent can reach it. Use: rapid page ${url}`);
-  if (!ssh(host, `test -x ${TB}`).ok) die(`terminal-browser isn't installed on ${label} (or it doesn't answer over ssh). Use: rapid page ${url}`);
+  if (!host) die(`${label} has no entry in ~/.ssh/config here, so a pane can't be opened there. Name an app instead: rapid page --in <app> ${url}`);
+  if (!ssh(host, `test -x ${TB}`).ok) die(`terminal-browser isn't installed on ${label} (or it doesn't answer over ssh). Name an app instead: rapid page --in <app> ${url}`);
   const rex = (...a) => run(rexBin(), ['-S', host, '--timeout', '10s', ...a]);
   const old = json(readState())?.key;
   if (old && running(host).includes(old)) {
@@ -109,13 +123,13 @@ function pane(url) {
   const { session } = json(readState());
   const theirs = viewer(json(rex('client', 'ls', '--json').out)?.clients || [], '');
   const front = theirs && rex('-C', theirs.client_id, 'do', 'session.select', `session_id=${session}`).ok;
-  console.log(`Opened ${url} in ${label}'s own Rex, session "${SESSION}"${front ? ', and brought it to the front' : ': pick it in the Rex sidebar'}. Drive it with: rapid page do snapshot`);
+  console.log(`Opened ${url} in ${label}'s own Rex, session "${SESSION}"${front ? ', and brought it to the front' : ': pick it in the Rex sidebar'}. To use the page: rapid page do snapshot`);
 }
 const readState = () => { try { return readFileSync(STATE, 'utf8'); } catch { return ''; } };
 
 function drive(words) {
   const s = json(readState());
-  if (!s?.key) die('no pane open. First: rapid page --pane <url>');
+  if (!s?.key) die('no pane open. First: rapid page <url>');
   const r = s.host
     ? ssh(s.host, `${TB} action --browser ${s.key} -- ${words.map(q).join(' ')}`, 60_000)
     : run('terminal-browser', ['action', '--browser', s.key, '--', ...words], 60_000);
@@ -135,7 +149,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const [a, ...rest] = process.argv.slice(2);
   if (a === 'do' && rest.length) drive(rest);
   else if (a === 'close') close();
-  else if (a === '--pane' && rest[0]) pane(address(rest[0]));
-  else if (a && !a.startsWith('-')) show(address(a));
-  else die('use: rapid page <url> | --pane <url> | do <command> | close');
+  else if (a === '--in' && rest[1]) external(rest[0], address(rest[1]));
+  else if (a && !a.startsWith('-')) pane(address(a));
+  else die('use: rapid page <url> | --in <app> <url> | do <command> | close');
 }
