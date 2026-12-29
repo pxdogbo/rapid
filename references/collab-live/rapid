@@ -29,6 +29,8 @@
 #   rapid blocked [B3|open B3|clear B3]   what permission checks stopped, in every project
 #   rapid close [slug] [--anyway]      close finished riders now (they also close by themselves)
 #   rapid reopen <slug>                bring back a rider whose chat closed with work left (from its driver's chat)
+#   rapid page <url>                   show the user a web page, on the computer they are looking at
+#   rapid page --pane <url>            the same, as a pane in that computer's Rex that agents can drive (rapid page do …)
 #   rapid gather <driver>              bring a driver's riders into the tab its chat is in
 #   rapid layout [name]                arrange the chats: columns, main-left, main-top, rows, grid
 #   rapid resume --riders              bring back a killed collab tab with its riders
@@ -225,6 +227,7 @@ c.agent=process.argv[1];fs.mkdirSync(d,{recursive:true});fs.writeFileSync(f,JSON
   layout)
     SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which 2>/dev/null || true)"
     exec node "$HERE/riders.mjs" layout "$@" ${SESS:+--session "$SESS"} ;;
+  page) exec node "$HERE/page.mjs" "$@" ;;
   gather)
     [ -n "${1:-}" ] || { echo "use: rapid gather <driver-slug>" >&2; exit 2; }
     exec node "$HERE/mux.mjs" gather "${1#rapid/}" ;;
