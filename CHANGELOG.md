@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.101.0 — 2026-12-29
+
+- **Pages open on the computer you're looking at.** Agents often run on another Mac than the one in front of you. A browser pane opened beside the chat was drawn there and sent to you as pictures, so it crawled. `rapid page <url>` now opens the page in your own browser, test sites on the agents' Mac included.
+- **Agents can drive a browser in your Rex.** `rapid page --pane <url>` opens the page as a pane in the Rex of the computer you're at, where it runs at full speed, and `rapid page do …` clicks, types and reads in it from the agents' Mac. It needs `terminal-browser` and ssh access on your computer.
+
 ## 1.100.0 — 2026-12-29
 
 - **OpenCode riders no longer sit there with their first message unsent.** OpenCode is meant to send it by itself and sometimes doesn't. Rapid now watches a new OpenCode chat and presses Enter if the message is still in the box after 2 seconds. Drivers started with `rapid start opencode` are covered too.
