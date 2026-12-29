@@ -28,6 +28,7 @@
 #   rapid list                         this repo's riders, and why each one is still open
 #   rapid blocked [B3|open B3|clear B3]   what permission checks stopped, in every project
 #   rapid close [slug] [--anyway]      close finished riders now (they also close by themselves)
+#   rapid reopen <slug>                bring back a rider whose chat closed with work left (from its driver's chat)
 #   rapid layout [name]                arrange the chats: columns, main-left, main-top, rows, grid
 #   rapid resume --riders              bring back a killed collab tab with its riders
 #   rapid kill                         shut this project's collab tab down (docs, worktrees, branches kept)
@@ -224,7 +225,7 @@ c.agent=process.argv[1];fs.mkdirSync(d,{recursive:true});fs.writeFileSync(f,JSON
     SESS="$("$CS" ${NAMEARGS[@]+"${NAMEARGS[@]}"} which 2>/dev/null || true)"
     exec node "$HERE/riders.mjs" layout "$@" ${SESS:+--session "$SESS"} ;;
   add-rider) exec node "$HERE/crew.mjs" add "$@" ;;
-  base|sync|fetch|peek) exec node "$HERE/crew.mjs" "$VERB" "$@" ;;
+  base|sync|fetch|peek|reopen) exec node "$HERE/crew.mjs" "$VERB" "$@" ;;
   list|close)
     # A rider on another Mac is closed over there.
     if [ "$VERB" = close ] && [ -n "${1:-}" ] && node "$HERE/crew.mjs" list | grep -q "^rapid/${1#rapid/}:"; then exec node "$HERE/crew.mjs" close "$@"; fi

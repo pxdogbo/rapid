@@ -8,6 +8,7 @@
 //   crew.mjs fetch <rider>       bring an away rider's branches into this repo
 //   crew.mjs peek <rider>        the last lines of an away rider's chat
 //   crew.mjs close <rider> [--anyway]   close an away rider
+//   crew.mjs reopen <rider>      a new chat for a rider whose chat closed with work left (run by its driver)
 //   crew.mjs list                away riders
 //
 // THE BASE. A rider used to start from origin/main, so it missed everything the
@@ -28,7 +29,7 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFile
 import { homedir, hostname, networkInterfaces, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mux, rexBin, arranged } from './mux.mjs';
+import { mux, myPane, rexBin, arranged } from './mux.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RELAY = join(HERE, 'relay.mjs');
@@ -358,15 +359,7 @@ function add(o) {
     const env = { ...process.env, RAPID_RIDER_MODEL: o.model || '', RAPID_RIDER_EFFORT: o.effort || '' };
     const r = spawnSync(join(HERE, 'collab-start'), ['--add', '--lead', o.lead, ...slugs.map((s) => (o.agent ? `${s}:${o.agent}` : s))], { stdio: 'inherit', env });
     if (r.status !== 0) { console.log(`Made ${slugs.map((s) => `rapid/${s}`).join(', ')}, but no window opened (see above). Open them with: rapid-collab ${o.lead} ${slugs.join(' ')}`); process.exit(1); }
-    // Codex and OpenCode join by themselves; a Claude chat is told to.
-    for (const s of slugs) {
-      const reg = () => readJson(join(HOME, 'collab-panes.json'))[s];
-      for (let i = 0; i < 45 && !reg(); i++) sleep(1000);
-      if (!reg()) { console.log(`rapid/${s} hasn't started yet. It may be asking something: look at its window.`); continue; }
-      if (reg().bound) continue;
-      const t = spawnSync(process.execPath, [RELAY, 'type', reg().pane, `/rapid collab ${o.lead} joining — what should I take?`], { encoding: 'utf8' });
-      console.log(t.status === 0 ? `rapid/${s} is joining. Send it its job with collab_send.` : `rapid/${s}: ${(t.stderr || t.stdout).trim()}`);
-    }
+    joinWhenUp(o.lead, slugs);
     return;
   }
   const origin = git(root, ['remote', 'get-url', 'origin']).out;
@@ -387,6 +380,37 @@ function add(o) {
       ? `rapid/${slug} (${agent}) is open on ${host}, in the Rex session "${r.sess}". It messages you when it has joined; send its job with collab_send to ${slug}.`
       : `rapid/${slug} (${agent}) opened on ${host} (Rex session "${r.sess}") but isn't ready. Its screen:\n${r.screen}`);
   }
+}
+// Codex and OpenCode join by themselves; a Claude chat is told to.
+function joinWhenUp(lead, slugs, words = 'joining — what should I take?', said = 'is joining. Send it its job with collab_send.') {
+  for (const s of slugs) {
+    const reg = () => readJson(join(HOME, 'collab-panes.json'))[s];
+    for (let i = 0; i < 45 && !reg(); i++) sleep(1000);
+    if (!reg()) { console.log(`rapid/${s} hasn't started yet. It may be asking something: look at its window.`); continue; }
+    if (reg().bound) continue;
+    const t = spawnSync(process.execPath, [RELAY, 'type', reg().pane, `/rapid collab ${lead} ${words}`], { encoding: 'utf8' });
+    console.log(t.status === 0 ? `rapid/${s} ${said}` : `rapid/${s}: ${(t.stderr || t.stdout).trim()}`);
+  }
+}
+// A rider whose chat closed with work left (it sat for an hour, or `close
+// --anyway`): a new chat in its worktree, beside its driver. Its session doc
+// holds its notes, so the new chat carries on where the old one stopped.
+function reopen(slug) {
+  const path = join(sessionsDir(), `${slug}.md`);
+  if (!existsSync(path)) die(existsSync(join(sessionsDir(), 'archive', `${slug}.md`)) ? `rapid/${slug} finished and was cleared, so there is nothing to reopen. Add a new rider instead.` : `no session called ${slug}.`);
+  const body = readFileSync(path, 'utf8');
+  const lead = body.match(/^\*\*Driver:\*\*\s*rapid\/([\w-]+)(\s+via\s)?/m) || body.match(/driver: rapid\/([\w-]+) \(you are a rider/);
+  if (!lead) die(`rapid/${slug} is not a rider (its doc names no driver).`);
+  if (lead[2]) die(`rapid/${slug} runs on another Mac; reopen it there.`);
+  const wt = expand(header(body, 'Worktree'));
+  if (!wt || !existsSync(wt)) die(`rapid/${slug}'s worktree is gone (${wt}), so there is nothing to reopen.`);
+  const here = myPane();
+  if (!here || (paneOf(lead[1]) && paneOf(lead[1]) !== here)) die(`run this from rapid/${lead[1]}'s own chat (its driver): the rider opens beside it.`);
+  const env = { ...process.env, RAPID_RIDER_MODEL: o.model || '', RAPID_RIDER_EFFORT: o.effort || '' };
+  const r = spawnSync(join(HERE, 'collab-start'), ['--add', '--lead', lead[1], o.agent ? `${slug}:${o.agent}` : slug], { stdio: 'inherit', env });
+  if (r.status !== 0) process.exit(1);
+  writeFileSync(path, readFileSync(path, 'utf8').replace(/^\*\*Closed:\*\*.*\n/m, ''));
+  joinWhenUp(lead[1], [slug], 'back: reopened, reading my notes', 'is back and reading its notes. Send it what it was waiting for with collab_send.');
 }
 function noteRoster(lead, slug, host) {
   const path = docPath(lead);
@@ -456,9 +480,10 @@ if (remote[cmd]) {
   try {
     if (cmd === 'add') add(o);
     else if (cmd === 'list') { const all = Object.entries(readJson(AWAY)); console.log(all.map(([s, a]) => `rapid/${s}: ${a.agent} on ${a.host} (driver rapid/${a.lead})`).join('\n') || 'No riders on other Macs.'); }
-    else if (!one || !SLUG.test(one)) { console.error('usage: crew.mjs add --lead <slug> [--count N] [--agent <a>] [--model <m>] [--effort <e>] [--on <machine>] | base|sync|fetch|peek|close <rider> | list'); process.exit(2); }
+    else if (!one || !SLUG.test(one)) { console.error('usage: crew.mjs add --lead <slug> [--count N] [--agent <a>] [--model <m>] [--effort <e>] [--on <machine>] | base|sync|fetch|peek|close|reopen <rider> | list'); process.exit(2); }
     else if (cmd === 'base') base(one);
     else if (cmd === 'gone') gone(one);
+    else if (cmd === 'reopen') reopen(one);
     else if (cmd === 'sync') console.log(sync(one));
     else if (cmd === 'fetch') fetchRider(one);
     else if (cmd === 'peek') console.log(there(away(one).host, 'away-peek', { slug: one }).screen);
