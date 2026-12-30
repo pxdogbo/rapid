@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.102.1 — 2026-12-30
+
+- **Agents preview a live change before making it.** Database updates were often applied first and previewed after, in one command, which permission checks stop. The preview now runs on its own, gets read, and only then does the update run by itself. A preview that would delete data goes to you first.
+
 ## 1.102.0 — 2026-12-29
 
 - **"Open a browser" means the browser in Rex; naming one opens that app.** `rapid page <url>` now opens the Rex pane, and "show me in Dia" (or Chrome, Safari…) opens that app on the computer you're looking at with `rapid page --in dia <url>`. `--pane` is gone.

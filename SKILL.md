@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.102.0
+version: 1.102.1
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -591,6 +591,15 @@ action in another form or through another agent, or edit permission settings on
 your own. **The same harmless action keeps getting refused** → offer the user one
 permanent rule: show the exact rule and what it would allow, and add it only
 when they say yes to that rule.
+
+**Fewer blocks to begin with: preview, then apply, as two commands.** For a
+database update or anything else that changes a live service, run the preview on
+its own (`supabase db push --dry-run`), read it, then run the apply alone, with
+no preview, backfill or deploy chained to it. Applying first and checking after
+is a blind apply, and the check is right to stop it. A preview that drops or
+empties tables or columns, deletes rows, or lists migrations that aren't yours
+→ ask the user before applying. This is how to do the job properly, not a way to
+get a refused action through: a refusal still follows the steps above.
 
 **Rider:** the driver already knows, so don't report it again. Carry on with
 everything that doesn't need it, and wait for the driver on that one item.
