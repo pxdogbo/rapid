@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.103.0 — 2026-12-30
+
+- **`rapid start` picks up where a closed chat left off.** With the driver's chat still open it already took you back there. When that chat had closed, it made a new, empty session and you had to know the old one's name to get your notes back. It now resumes the project's latest driver session from the past 7 days that still has unfinished notes, and says so. Say "new session" for a fresh one. A session that may still be open somewhere is left alone.
+
 ## 1.102.1 — 2026-12-30
 
 - **Agents preview a live change before making it.** Database updates were often applied first and previewed after, in one command, which permission checks stop. The preview now runs on its own, gets read, and only then does the update run by itself. A preview that would delete data goes to you first.

@@ -197,7 +197,8 @@ they're typed in; from the home folder `kill` needs `-n <name>`.
 
 The chat knows it's the driver from the start: the launcher sets
 `RAPID_ROLE=driver` on it and types `/rapid driver` in at boot, which opens its
-session and says so (skipped when you pass claude arguments; the variable still
+session (the project's unfinished one if its chat has closed:
+`find-driver.mjs --closed`) and says so (skipped when you pass claude arguments; the variable still
 marks it). Start Claude this way and you never have to close a chat or paste a launch
 line: ask that chat for riders ("give me two riders", `/rapid collab 3`) and
 they open as panes beside it, with the chat you're already in as the driver.
