@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.110.0 — 2026-12-31
+
+- **Agents tell you when you're in the wrong chat.** A message about another project gets "Wrong chat?" as the first line, with the chat it belongs to, instead of an agent quietly carrying on. Nothing is passed on unless you say so.
+- **Removed the 5-second / Nano Banana rule from 1.109.0.** It was meant for one feature in another project, not for every project.
+
 ## 1.109.0 — 2026-12-31
 
 - **Small AI jobs take about 5 seconds.** Things like tagging the products in a photo are now timed by the agent that builds them, and anything much slower is fixed before it reports back. For jobs on a picture, agents try Nano Banana first.
