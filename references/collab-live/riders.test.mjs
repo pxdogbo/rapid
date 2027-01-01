@@ -235,6 +235,37 @@ test('a rider with work left closes after an hour of sitting still: only its cha
   assert.deepEqual(hand.rex.closed(), [block(2), block(3)], 'but after 30, both');
 });
 
+test('a chat that is neither rider nor driver closes after an hour too; drivers never do', () => {
+  const at = (panes, registered, { config, minutes = 61 } = {}) => {
+    const p = project('- [~] one');
+    writeFileSync(join(p.sessions, 'kart.md'), '# rapid/kart\n\n## Notes\n\n## Collab\n');
+    if (config) writeFileSync(join(p.home, '.rapid', 'config.json'), JSON.stringify(config));
+    const rex = rexWith(p, panes.map((x) => ({ dir: p.dir, ...x })), registered);
+    const state = join(p.home, '.rapid', 'riders-state.json');
+    const left = rex.riders('tick').trim();
+    const s = JSON.parse(readFileSync(state, 'utf8'));
+    for (const x of Object.values(s.crew || {})) x.since = Date.now() - minutes * 60_000;
+    writeFileSync(state, JSON.stringify(s));
+    rex.riders('tick');
+    return { p, rex, left, closed: rex.closed() };
+  };
+  const hand = at([{ n: 1 }, { n: 2, label: 'shell' }, { n: 3, cmd: 'opencode' }, { n: 4, cmd: 'zsh' }, { n: 5, cmd: 'node' }], { kart: 1 });
+  assert.deepEqual(hand.closed, [block(2), block(3)], 'both chats, not the driver, the shell or the dashboard');
+  const doc = readFileSync(join(hand.p.sessions, 'kart.md'), 'utf8');
+  assert.match(doc, /a chat in \S.* sat for 60 min and was closed. Pick it up again with `claude --resume/);
+  assert.match(doc, /`opencode, then \/sessions/);
+  assert.ok(existsSync(hand.p.wt) && existsSync(join(hand.p.dir, 'a.txt')), 'no file is touched');
+
+  assert.deepEqual(at([{ n: 1 }, { n: 2 }], { kart: 1 }, { minutes: 59 }).closed, [], 'not before the hour');
+  assert.deepEqual(at([{ n: 1 }, { n: 2, screen: BUSY }], { kart: 1 }).closed, [], 'not while it works');
+  assert.deepEqual(at([{ n: 1 }, { n: 2, screen: IDLE.replace('❯ ', '❯ half a sentence') }], { kart: 1 }).closed, [], 'nor with something typed');
+  assert.deepEqual(at([{ n: 1 }, { n: 2 }], { kart: 1 }, { config: { riderQuietMinutes: false } }).closed, [], 'nor when turned off');
+  assert.deepEqual(at([{ n: 1 }, { n: 2 }], {}).closed, [], 'nor where no driver is open');
+  const two = at([{ n: 1 }, { n: 2, label: 'lull · driver · sled' }, { n: 3, label: 'lull · solo · luge' }], { kart: 1 });
+  assert.deepEqual(two.closed, [], 'another driver stays, also when only its label says so');
+  assert.equal(two.left, '3', 'a driver keeps the watcher going');
+});
+
 test('a chat started in a rider’s folder does not take the rider’s name while the rider is open', () => {
   const register = (riderCmd) => {
     const p = project('- [~] one');

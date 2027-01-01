@@ -523,9 +523,16 @@ starts there). They close together. A chat rapid did not open is never
 closed on the spot, since the user may be reading it: `rapid close` and the
 sweep after a merge leave that rider open and say so, and the watcher closes
 both once everything there sat still for half an hour (`riderIdleMinutes`).
-Where a pane sits in the tab decides nothing, so moving panes around is fine. A chat that is not in a rider's
-folder (a second chat at the project folder, another driver) is never
-closed by rapid.
+Where a pane sits in the tab decides nothing, so moving panes around is fine.
+
+**Every other chat closes too; only drivers stay.** An agent chat in the same
+Rex or tmux session as a driver (any tab) that is neither a rider nor a driver,
+such as a second chat the user opened at the project folder, closes after the
+same hour of sitting still (`riderQuietMinutes`). One that is working, has
+something typed or asked in its box, or left something running stays. Only the
+chat goes: no file is touched, and the driver's `## Collab` says how to pick the
+conversation up again. A chat with a rapid session of its own counts as a driver
+and stays. A session with no driver in it is left alone.
 
 ### How the panes are arranged
 
