@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.103.0
+version: 1.104.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -229,6 +229,29 @@ it's your job. So:
   - **A blocked permission is the user's call.** When a safety check or
     permission prompt stops a step, don't route around it; ask once, as
     above, with everything else done.
+- **Standing yes: what the request needs is already approved.** With
+  `"standingYes": true` in `~/.rapid/config.json`, the user has said yes
+  ahead of time, in every project, to any step their request needs that
+  destroys nothing and can be undone. Do it, driver or rider, and say
+  afterwards what you did and how to undo it. Never "want me to apply it?".
+  - **Covers** applying a database update that only adds or widens,
+    deploying the project's own work, installing a package, changing the
+    project's own settings when the old value is noted in the doc first.
+  - **A tool that says "ask the user before re-running with `--yes`" has its
+    answer:** read the preview, then run it with `--yes`. That is the tool's
+    own question, not a refusal by a permission check.
+  - **Undo must be ready, not something to write later.** Git covers code.
+    For a database update, put the statements that undo it in a comment at
+    the bottom of its migration file and commit it before applying.
+  - **Still ask, once,** before a step that deletes or overwrites data; can't
+    be undone; spends beyond the ask; sends or posts something to people;
+    makes private things public or loosens who has access; or would apply
+    someone else's unfinished work. Also when the user said to wait.
+  - **It never overrides a permission check.** Auto mode or a dialog refused
+    the step → "A blocked permission" below, unchanged.
+  - Setting absent or `false` → ask before changing a live service. Turn it on
+    only when the user says so in their own words. The `refusal-check` hook
+    sends back a reply that asks for a yes already given.
 - **Leave out work the user said they're handling.** When the user says
   they're doing something themselves ("I'm working on WhatsApp"), set the
   note to `[p]` with `parked: you're handling this`. Leave it out of every
@@ -598,7 +621,8 @@ its own (`supabase db push --dry-run`), read it, then run the apply alone, with
 no preview, backfill or deploy chained to it. Applying first and checking after
 is a blind apply, and the check is right to stop it. A preview that drops or
 empties tables or columns, deletes rows, or lists migrations that aren't yours
-→ ask the user before applying. This is how to do the job properly, not a way to
+→ ask the user before applying. Anything else: apply it, don't ask ("Standing
+yes" above). This is how to do the job properly, not a way to
 get a refused action through: a refusal still follows the steps above.
 
 **Rider:** the driver already knows, so don't report it again. Carry on with
