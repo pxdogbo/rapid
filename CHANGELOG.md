@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.109.0 — 2026-12-31
+
+- **Small AI jobs take about 5 seconds.** Things like tagging the products in a photo are now timed by the agent that builds them, and anything much slower is fixed before it reports back. For jobs on a picture, agents try Nano Banana first.
+
 ## 1.108.0 — 2026-12-31
 
 - **Questions are checked before you see them.** Before an agent's question opens, a hook asks: did you already say so, is the answer obviously yes, would a web search answer it? If so the agent acts or looks it up instead. Questions written in a reply get the same check.
