@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.106.0 — 2026-12-31
+
+- **Agents fix the bugs they find.** A finished job could end with "a separate bug I didn't fix". Now a bug an agent comes across becomes its own note and gets fixed before it reports back, or goes to the chat that owns that code. A reply that lists a bug and leaves it is sent back before you see it. When you only ask for a review, you still just get the findings.
+- **Agents look things up before they spend your money.** Before a paid test, or paying to retry one that went wrong, an agent now searches the web and reads the maker's guide. A reply that asks you to pay for tests with nothing looked up is sent back first.
+
 ## 1.105.0 — 2026-12-31
 
 - **Every chat closes by itself after an hour of sitting still, except drivers.** Chats you opened by hand next to a driver used to stay forever. Now they close like riders do, in any tab of that Rex or tmux session. One that's working, waiting on a question, has something typed in it or left something running stays. Only the chat goes, and the driver's notes say how to pick it up again. `riderQuietMinutes` changes the hour.

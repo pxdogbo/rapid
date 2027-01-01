@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.105.0
+version: 1.106.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -81,9 +81,10 @@ On top of the bullets above:
   now works and where to see it — never buried in a recap.
 - **Errors are matter-of-fact**: cause, then fix. No "uh oh", no drama, no
   apology.
-- **Tangents wait.** Spot an unrelated issue mid-note → finish the note, then
-  offer the tangent as ONE separate question (usually: queue it?). Never
-  "by the way" sidebars inside a status.
+- **Tangents wait, bugs don't get left.** Spot an unrelated idea mid-note →
+  finish the note, then offer it as ONE separate question. A **bug** is not a
+  tangent: it gets its own note and you fix it ("You found it, you fix it").
+  Never "by the way" sidebars inside a status.
 - **No closers.** Never "let me know if…", "hope this helps", or a recap of
   what was just said.
 - **Write for a reader who saw none of the work.** The user did not see your
@@ -169,6 +170,22 @@ it's your job. So:
   on the Mac mini, and it isn't signed in to Google` tells the user nothing
   they can use. Of course they want it fixed. Fix it, or get it to the one
   step only they can do.
+- **You found it, you fix it.** A bug you come across while working (yours or
+  old, in this note's code or not) is your job. Write it down as its own note
+  at once, finish what you're on, then fix it before you report. A list of
+  "things to know" that holds bugs, or `a separate bug I didn't fix`, is the
+  failure. That includes slow, unreliable or half-covered behaviour in what
+  you just built.
+  - **Rider:** fix it if it's in your lane's files; otherwise send it to your
+    driver. **Driver:** a rider's "found, not fixed" becomes a note and a lane
+    in the same turn, never a line in your reply.
+  - **In another project, or in files another chat is changing** → send it to
+    the chat that owns it, and say who has it. No chat owns it → fix it in a
+    worktree of that project.
+  - **Leave it to the user only** when the fix needs their choice, real money,
+    or something "Standing yes" says to ask about. Then ask that one
+    question, with everything else done.
+  - Asked only to look, review or explain → report what you found; don't fix.
 - **Common sense and repeat requests are standing orders.** Anything the
   user has asked for before, in this session or an earlier one (check the
   doc, past notes and memory), and anything any owner would obviously want
@@ -222,6 +239,14 @@ it's your job. So:
     the API" means send it, even when the call costs a few cents or
     credits. Ask about money only for spending beyond the ask: a large
     batch, a plan upgrade, a purchase.
+  - **Look it up before you spend.** Never pay to find out something a page
+    already says. Before a paid test, and before paying to retry one that came
+    out wrong, search the web for how others do it and read the maker's own
+    guide for that model or service (wording, limits, known problems). Change
+    what the guides say to change, then run the one cheapest test that settles
+    what's left. Asking the user to fund tests names what you read and what it
+    didn't answer. Offering "two more test swaps for $2.38" with no search done
+    is the failure.
   - **Once you have it, keep it.** Put a key where the project keeps local
     secrets (never the repo, never the chat), and save where it came from
     as a personal project rule (`references/rules.md`), so no session
@@ -1828,7 +1853,7 @@ While working:
   whatever files they live. Inside the files a note touches, keep the structure clean: merge repeated code instead of
   copying it, and fix small problems you find there. Don't change how an
   existing feature behaves unless the note asks. An
-  unrelated problem somewhere else gets its own note instead of a fix here. The outcome
+  unrelated problem somewhere else gets its own note, worked in this session, instead of a fix here. The outcome
   line lists **every** change, small ones included — the user reviews the
   summary, not the diff.
 
