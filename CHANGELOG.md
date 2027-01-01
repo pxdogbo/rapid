@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.107.0 — 2026-12-31
+
+- **No more questions with an obvious answer.** "Do you want it faster and more accurate?" is always yes, so agents now just do it, also when your request reached them through another chat. They still ask when there's a real choice or a cost. A reply that asks anyway is sent back.
+
 ## 1.106.0 — 2026-12-31
 
 - **Agents fix the bugs they find.** A finished job could end with "a separate bug I didn't fix". Now a bug an agent comes across becomes its own note and gets fixed before it reports back, or goes to the chat that owns that code. A reply that lists a bug and leaves it is sent back before you see it. When you only ask for a review, you still just get the findings.
