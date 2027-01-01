@@ -296,7 +296,7 @@ function paneName(slug) {
 // driver (riders.mjs). The launcher starts that watcher too, but it doesn't
 // survive a restart of the Mac, and a driver may never open a rider.
 function watchRider(slug, pane) {
-  if (!pane) return;
+  if (!pane || process.env.RAPID_NO_WATCH) return; // the tests set it: a watcher would outlive them
   try { spawn(process.execPath, [join(fileURLToPath(import.meta.url), '..', 'riders.mjs'), 'ensure', '--pane', pane], { detached: true, stdio: 'ignore' }).unref(); } catch {}
 }
 // Put the name on a pane. `"paneNames": false` in config.json turns this off.

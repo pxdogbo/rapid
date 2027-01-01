@@ -38,7 +38,7 @@ else if (a[0] === 'block' && a[1] === 'call') say({ foreground: { name: '${title
   chmodSync(bin, 0o755);
   const oc = join(home, 'opencode');
   writeFileSync(oc, `#!${process.execPath}\nconsole.log(JSON.stringify({ data: { title: 'Fix the login page' } }))`); chmodSync(oc, 0o755);
-  const env = { PATH: '/usr/bin:/bin', HOME: home, RAPID_HOME: rapid, RAPID_REX: bin, REX_BLOCK: OTHERS, ...(background ? { CLAUDE_JOB_DIR: job } : {}), ...(titles ? { OPENCODE_SESSION_ID: 'ses_1', RAPID_OPENCODE: oc } : {}) };
+  const env = { PATH: '/usr/bin:/bin', HOME: home, RAPID_HOME: rapid, RAPID_NO_WATCH: '1', RAPID_REX: bin, REX_BLOCK: OTHERS, ...(background ? { CLAUDE_JOB_DIR: job } : {}), ...(titles ? { OPENCODE_SESSION_ID: 'ses_1', RAPID_OPENCODE: oc } : {}) };
   const run = (file, ...args) => { const r = spawnSync(process.execPath, [join(HERE, file), ...args], { env, encoding: 'utf8', cwd: home }); return { code: r.status, out: r.stdout.trim(), err: r.stderr }; };
   return { run, home, reg: () => JSON.parse(readFileSync(join(rapid, 'collab-panes.json'), 'utf8')), chats: () => { const f = join(rapid, 'collab-chats.json'); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {}; } };
 }
