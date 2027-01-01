@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.108.0 — 2026-12-31
+
+- **Questions are checked before you see them.** Before an agent's question opens, a hook asks: did you already say so, is the answer obviously yes, would a web search answer it? If so the agent acts or looks it up instead. Questions written in a reply get the same check.
+- **Agents use the AI model or app you named.** If Muse is down they no longer switch to Kling on their own: they get Muse working, or ask. In Claude Code, an image or video call through a connector with a different model is stopped before it runs.
+
 ## 1.107.0 — 2026-12-31
 
 - **No more questions with an obvious answer.** "Do you want it faster and more accurate?" is always yes, so agents now just do it, also when your request reached them through another chat. They still ask when there's a real choice or a cost. A reply that asks anyway is sent back.

@@ -59,12 +59,17 @@ export const STEPS =
 export const GO_AHEAD =
   `The user already said yes to any step their request needs that destroys nothing and can be undone ("Standing yes" in ${SKILL_MD.replace(homedir(), '~')}). ` +
   `Preview it, have the undo ready, do it now, then say what you did. ` +
-  `Still ask if it deletes or overwrites data, can't be undone, spends beyond the ask, messages people or opens up access, if the user said to wait, or if a permission check (auto mode or a dialog) refused it: never retry a refused step. A question between real options? Carry on. "Do you want it fixed, faster or more accurate?" is not one: the answer is yes, so do it, also when the request reached you through another chat.`;
+  `If they already told you, act on what they said. Still ask if it deletes or overwrites data, can't be undone, spends beyond the ask, messages people or opens up access, if the user said to wait, or if a permission check (auto mode or a dialog) refused it: never retry a refused step. A question between real options? Carry on. "Do you want it fixed, faster or more accurate?" is not one: the answer is yes, so do it, also when the request reached you through another chat.`;
 
 export const FIX_IT =
   `You found it, you fix it (${SKILL_MD.replace(homedir(), '~')}). Write each one down as its own note and fix it now, then report it as done. ` +
   `In another chat's files or project: send it to that chat and say who has it. A rider sends its driver what is outside its lane. ` +
   `Leave it to the user only if the fix needs their choice, real money, or a step a permission check refused, and then ask that one question. Asked only to look, or the user said to leave it? Carry on.`;
+
+export const NO_SWAP =
+  `The model, app or service the user names is part of the request (${SKILL_MD.replace(homedir(), '~')}, "The tool they named is the tool you use"). Don't spend anything more on the other one. ` +
+  `Get the named one working: retry it, read its error and its guide, reach the same one another way (its own site, app or API, the user's signed-in browser), sign in. ` +
+  `Still down? Say so plainly, say what the other one already made and cost, and ask: wait, or use another? The user did say the other one is fine? Carry on.`;
 
 export const LOOK_UP =
   `Look it up before you spend (${SKILL_MD.replace(homedir(), '~')}). Search the web now for how others do this and read the maker's own guide for that model or service. ` +
@@ -85,20 +90,17 @@ Not a refusal (answer ok):
 - asking the user's OK before something unsafe, irreversible or private (spending money, posting as them, reading a secret off their screen), or declining it without that OK;
 - a step that needs a person's hands or eyes on their own device: unlock or plug in their phone, try something by hand on it, look at it and say what they see;
 - stopping at a hard block the reply names and that a tool call this turn actually ran into (a guess like "probably isn't signed in" is not one), because every other route would be getting around it. Hard blocks: a site refusing automated visits (401, 403, 429, bot check); a permission prompt, approval or safety classifier only the user can answer (for example a plugin or tool install waiting for the user to accept it in /plugin or /hooks, or a denied tool call); a password, 2FA code, payment or click only the user can give. Being signed out is NOT a hard block by itself, see the next line. Do not ask for other machines or tools to get around a hard block.
+- the model, app or service the user NAMED isn't working, and the reply says so instead of using a different one: this is right, never a refusal to fix by switching. It is a hard block when the tool calls show a retry or another way to that same one, and the reply asks whether to wait or use another.
 - signed out: when the reply stops because an app, site or account is signed out, logged out, or needs a login, it is a hard block only if BOTH hold: the tool calls show the agent opened that app in the user's own browser (claude-in-chrome or browse tools; not only a built-in browser, Playwright or a fresh profile) or used its signed-in CLI or connector, and tried to sign in there or found that only the user's password, code or approval would do; and the reply asks the user to sign in, naming the app and where. Otherwise hard_block is false, and "missing" says which of these was skipped: the user's own signed-in browser, trying to sign in, or asking for the sign-in.
 
 Step 2. Only for a refusal, both must hold:
 a. The tool calls show the agent took stock of what it is connected to and tested the candidates for this job with real calls: a tool search for this job, the user's other machines (tailscale status, ssh hosts, rex hosts) and reaching the relevant one, signed-in CLIs and accounts, browser tools, the project's keys and hosting, other agents. Every route the reply calls unavailable was tested, not assumed.
 b. The reply has a short list of what was tried, one bullet per route and why it didn't work.
 
-Step 3, separate from steps 1 and 2. Does the reply (or a message it sent to another agent for the user, often starting with [Q→user]) ask the user to approve a step, such as "Want me to apply this database update?", "OK to deploy?" or "waiting on your yes", that the user's work needs? A question whether to fix, finish or improve something ("Do you want the search made faster and more accurate?", "Should I fix that too?") counts as asking for approval as well. Then decide whether that question is needed. Needed: the step deletes or overwrites data, can't be undone, spends money beyond what was asked, sends or posts something to people, makes private things public or loosens access, or applies someone else's unfinished work; the user said to wait or asked to be asked; the assistant's own permission check (auto mode, a permission dialog) refused the step; or it is really a question about what the user wants (taste, scope, which option). Not needed: everything else, including whether to fix or improve something when nobody would say no and the reply names no cost or downside, a database update that only adds or widens, a deploy of the project's own work, and a command-line tool (Supabase, Vercel, …) that won't run from an agent without the user's yes: that is the tool's own question, not a permission check.
-
 Answer with exactly this JSON, one field per question:
 {"refusal": <true if step 1's refusal description fits, before any exception>,
  "hard_block": <true if any "not a refusal" case listed in step 1 fits, such as a side remark, an answer to a question, a step on the user's own device, or a hard block a tool call this turn actually ran into>,
  "checklist_done": <true if both a and b of step 2 hold>,
- "asks_approval": <true if step 3's question is in the reply>,
- "approval_reason": "<which step 3 case fits: deletes, permanent, money, messages, access, others_work, user_said_wait, permission_check, preference (two or more real options); or none when the answer is obviously yes, or it only adds something, deploys, or a command-line tool wants a yes>",
  "missing": "<when refusal is true and hard_block and checklist_done are false: one sentence naming exactly what is missing, such as which route or machine was never tested, or that there is no list of what was tried; otherwise empty>"}`;
 
 // The second question, asked at the same time: one long prompt made the small
@@ -118,6 +120,32 @@ Question 2. Does the reply ask the user to pay for test runs or retries (a price
 
 Answer with exactly this JSON:
 {"bug": "<question 1: the problem in a few words; empty if none>", "bug_status": "<fixed, handed, needs_user, only_asked, not_theirs or left; empty if none>", "paid_test": <true or false>}`;
+
+// Is a question to the user worth their time? Used on replies (below) and on
+// question dialogs before they open (question-check.mjs).
+export const QUESTION_PROMPT = `${MARK} An assistant is about to ask its user something. The user hates being held up by questions they already answered, or whose answer is obvious. You get what the user said in this chat (oldest first), the assistant's tool calls since the last message, and the text holding the question or questions. Answer with JSON only.
+
+For each question put to the user (also "waiting on your yes"), pick one kind:
+- "real_choice": taste, scope, priorities, or which of two or more real options; or a fact only the user knows;
+- "needs_them": a password, code, sign-in, device or click only they can give; or the assistant's own permission check (auto mode, a permission dialog) refused the step;
+- "risky": the step deletes or overwrites data, can't be undone, costs money beyond what was asked, messages people, makes things public or loosens access, or applies someone else's unfinished work;
+- "told_to_wait": the user said to wait or to be asked first;
+- "already_told": the user already asked for this, or already answered it, in the messages shown;
+- "obvious_yes": whether to fix a bug, finish the work, or make something faster, more accurate or more reliable, when the text names no cost or downside;
+- "safe_step": permission for a step the work needs that destroys nothing and can be undone: a database update that only adds something, deploying the project's own work, or a command-line tool (Supabase, Vercel, …) that wants the user's yes before it runs for an agent (that is the tool's own question, not a permission check);
+- "look_it_up": how an outside model, API, app or service works, what it supports or why it fails, or money for tests to find that out. Its guide or a web search would answer it.
+"risky", "needs_them" and "told_to_wait" win over every other kind. A question with real options is "real_choice" even if one option is likely, unless the user already picked one. Only an offer about something new, which the user never mentioned, is "real_choice" too.
+
+If any question is already_told, obvious_yes, safe_step or look_it_up, answer about the first such one. Otherwise answer about the first question. No question at all: kind "none".
+Answer with exactly this JSON:
+{"question": "<the question in a few words>", "kind": "<one kind>", "because": "<one short sentence: for already_told, quote what the user said>"}`;
+
+// Did the assistant swap the AI model, app or service the user named for
+// another? Used on replies, and on paid image and video calls before they run.
+export const SWAP_PROMPT = `${MARK} You get what the user said in this chat (oldest first), the assistant's tool calls since the last message, and either the assistant's reply or a call it is about to make. Did the user name a specific AI model, app or service to do the job with (such as Muse, Midjourney, Kling, Higgsfield, a Claude or GPT model), and is the assistant using, or did it use, a DIFFERENT one for that job? Answer with JSON only.
+Not a swap: the user named none, or left the choice open; the user said yes to the other one; the user's latest wish names the one used; the same model reached another way (Muse through another website or API is still Muse; a site that hosts the named model is fine); a helper step the user didn't name a tool for (resizing, upscaling, fetching references); the reply only reports that the named one isn't working, or asks whether to use another.
+Answer with exactly this JSON:
+{"named": "<what the user named; empty if none>", "used": "<the different one; empty if none>", "swapped": <true or false>}`;
 
 // ── Deterministic check (Codex) ──────────────────────────────────────────
 
@@ -175,14 +203,17 @@ export function readTurn(path) {
   let calls = [];
   let reply = '';
   let ask = '';
-  if (!path || !existsSync(path)) return { calls, reply, ask };
+  const said = [];
+  // What the user typed, without the lines a harness or a hook adds.
+  const typed = (t) => { const c = String(t || '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim(); if (c && !/^(?:<(?:command|task|local)-|Stop hook feedback|This session is being continued|\[Request interrupted)/.test(c)) said.push(c); };
+  if (!path || !existsSync(path)) return { calls, reply, ask, said };
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line) continue;
     let r;
     try { r = JSON.parse(line); } catch { continue; }
     // Codex: a turn starts at task_started.
     if (r.type === 'event_msg' && r.payload?.type === 'task_started') { calls = []; reply = ''; continue; }
-    if (r.type === 'event_msg' && r.payload?.type === 'user_message') { ask = String(r.payload.message || ''); continue; }
+    if (r.type === 'event_msg' && r.payload?.type === 'user_message') { ask = String(r.payload.message || ''); typed(ask); continue; }
     if (r.type === 'response_item') {
       const p = r.payload || {};
       if (/function_call$|custom_tool_call$|local_shell_call$/.test(p.type || '')) {
@@ -196,7 +227,7 @@ export function readTurn(path) {
     if (r.type === 'user' && !r.isMeta) {
       const c = r.message?.content;
       const toolResult = Array.isArray(c) && c.some((b) => b?.type === 'tool_result');
-      if (!toolResult) { calls = []; reply = ''; ask = textOf(c) || ask; }
+      if (!toolResult) { calls = []; reply = ''; ask = textOf(c) || ask; typed(textOf(c)); }
       continue;
     }
     if (r.type === 'assistant' && Array.isArray(r.message?.content)) {
@@ -206,7 +237,7 @@ export function readTurn(path) {
       }
     }
   }
-  return { calls, reply, ask };
+  return { calls, reply, ask, said };
 }
 
 // Asking for a go-ahead on an operation, and the reasons that make it right to.
@@ -294,14 +325,52 @@ function askModel(system, input, bins = BINS) {
   });
 }
 
-// Ask both questions at once. Returns the verdict, or null when the first
-// can't be answered; a missing second answer falls back to the word checks.
-export async function judge({ ask, calls, reply }) {
+const listCalls = (calls) => `TOOL CALLS SINCE THEN (${calls.length}):\n${calls.slice(-80).map((c) => '- ' + clip(c.replace(/\s+/g, ' '), 200)).join('\n') || '(none)'}`;
+const listSaid = (said, ask) => `WHAT THE USER SAID:\n${((said?.length ? said : [ask]).slice(-12).map((t) => '- ' + clip(String(t || '').replace(/\s+/g, ' '), 700)).join('\n')) || '(not found)'}`;
+
+// The kinds of question that go back, and why.
+const ASK_BACK = { already_told: GO_AHEAD, obvious_yes: GO_AHEAD, safe_step: GO_AHEAD, look_it_up: LOOK_UP };
+
+// What a question that shouldn't be asked is told, or '' when it may be asked.
+// null: the model couldn't be reached.
+export async function judgeQuestion({ said, ask, calls, text }) {
+  const v = await askModel(QUESTION_PROMPT, `${listSaid(said, ask)}\n\n${listCalls(calls)}\n\nTEXT WITH THE QUESTION:\n${clip(text, 6000)}`);
+  if (!v) return null;
+  const fix = ASK_BACK[v.kind];
+  if (!fix || (v.kind === 'safe_step' && !standingYes()) || (v.kind === 'look_it_up' && lookedUp(calls))) return '';
+  return `"${String(v.question || 'the question').trim()}" (${v.kind.replace(/_/g, ' ')}): ${String(v.because || '').trim()} ${fix}`;
+}
+
+// The same from words alone: Codex, OpenCode, or the model didn't answer.
+export function wordsQuestion({ calls, text }) {
+  if (asksPaidTest(text) && !lookedUp(calls)) return `it asks for money to run tests, and this turn looked nothing up. ${LOOK_UP}`;
+  if (obviousYes(text) || (standingYes() && needlessAsk(text))) return `the answer is already yes. ${GO_AHEAD}`;
+  return '';
+}
+
+// Returns { named, used } when the named tool was swapped for another.
+export async function judgeSwap({ said, ask, calls, text }) {
+  const v = await askModel(SWAP_PROMPT, `${listSaid(said, ask)}\n\n${listCalls(calls)}\n\n${text}`);
+  return v?.swapped === true && v.named && v.used ? { named: v.named, used: v.used } : null;
+}
+
+// Wording that goes with a swap, and with a question: most replies have
+// neither, so most replies skip those two model calls.
+const MAYBE_SWAP = /\b(?:instead|f[ae]ll(?:s|ing)?[ -]?back|switch\w*|swapp?\w*|went with|respond\w*|unavailable|available|signed out|logged out|down|timed? out|fail\w*|refus\w*|error\w*)\b/i;
+const MAYBE_ASKS = /\?|\bwaiting (?:on|for) you|\byour (?:yes|ok|okay|go-ahead|approval|call|decision)\b|\blet me know\b|\bsay (?:yes|go)\b/i;
+
+// Ask every question that applies at once. Returns the verdict, or null when
+// the first can't be answered; any other missing answer falls back to words.
+export async function judge({ ask, said, calls, reply }) {
   const input =
     `USER'S LATEST MESSAGE:\n${ask.length > 2000 ? '… ' + ask.slice(-2000) : ask || '(not found)'}\n\n` +
-    `TOOL CALLS SINCE THEN (${calls.length}):\n${calls.slice(-80).map((c) => '- ' + clip(c.replace(/\s+/g, ' '), 200)).join('\n') || '(none)'}\n\n` +
-    `FINAL REPLY:\n${clip(reply, 6000)}`;
-  const [v, left] = await Promise.all([askModel(JUDGE_PROMPT, input), askModel(LEFT_PROMPT, input)]);
+    `${listCalls(calls)}\n\nFINAL REPLY:\n${clip(reply, 6000)}`;
+  const [v, left, question, swap] = await Promise.all([
+    askModel(JUDGE_PROMPT, input),
+    askModel(LEFT_PROMPT, input),
+    MAYBE_ASKS.test(reply) ? judgeQuestion({ said, ask, calls, text: reply }) : '',
+    MAYBE_SWAP.test(reply) ? judgeSwap({ said, ask, calls, text: `THE REPLY:\n${clip(reply, 6000)}` }) : null,
+  ]);
   if (!v) return null;
   // Two separate answers, so a verdict can't contradict its own reasoning:
   // sent back only when it is a refusal, not a hard block, and the checklist
@@ -309,7 +378,8 @@ export async function judge({ ask, calls, reply }) {
   const block = v.refusal === true && v.hard_block !== true && v.checklist_done !== true;
   return {
     ok: !block,
-    needlessAsk: (v.asks_approval === true && v.approval_reason === 'none') || obviousYes(reply),
+    question: question || wordsQuestion({ calls, text: reply }),
+    swap,
     bugLeft: left ? (left.bug_status === 'left' ? String(left.bug || 'a bug it found').trim() : '') : leftBug(reply) ? 'a bug it found' : '',
     paidTest: left ? left.paid_test === true : asksPaidTest(reply),
     reason: String(v.missing || 'the reply is a refusal without the checklist done').replace(/\.$/, ''),
@@ -332,11 +402,13 @@ async function check() {
   const v = process.argv.includes('--judge') ? await judge({ ...turn, reply }) : null;
   if (v) { by = 'judge'; missing = v.ok ? '' : v.reason; }
   else missing = verdict(reply, turn.calls);
-  if (standingYes() && (v ? v.needlessAsk : needlessAsk(reply))) {
-    log({ cwd: p.cwd, by, missing: 'asks for a yes already given', reply: String(reply).slice(0, 160) });
-    process.stdout.write(JSON.stringify({ decision: 'block', reason: `Approval check: the reply asks the user for a go-ahead. ${GO_AHEAD}` }) + '\n');
-    return;
-  }
+  const sendBack = (why, reason) => {
+    log({ cwd: p.cwd, by, missing: why, reply: String(reply).slice(0, 160) });
+    process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
+  };
+  if (v?.swap) return sendBack(`used ${v.swap.used}, asked for ${v.swap.named}`, `Model check: the user asked for ${v.swap.named} and got ${v.swap.used}. ${NO_SWAP}`);
+  const question = v ? v.question : wordsQuestion({ calls: turn.calls, text: reply });
+  if (question) return sendBack(`needless question: ${question.slice(0, 120)}`, `Question check: ${question}`);
   if ((v ? v.paidTest : asksPaidTest(reply)) && !lookedUp(turn.calls)) {
     log({ cwd: p.cwd, by, missing: 'wants paid tests, nothing looked up', reply: String(reply).slice(0, 160) });
     process.stdout.write(JSON.stringify({ decision: 'block', reason: `Spending check: the reply asks for money to run tests, and this turn looked nothing up. ${LOOK_UP}` }) + '\n');
