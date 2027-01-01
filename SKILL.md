@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.108.0
+version: 1.109.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -302,6 +302,16 @@ it's your job. So:
   browser), sign in. Still down → say so and ask: wait, or use another? Never
   spend on a substitute first and explain after. They named none → your choice;
   say which you used.
+- **A small AI job in the app takes about 5 seconds.** Tagging what is in a
+  photo, naming something, picking from a list: a person waits for it, so 20 to
+  30 seconds is a bug. When you build or touch one:
+  - time it, on a few real inputs, before you call it done;
+  - over about 5 seconds → fix it in the same note: a fast model, less
+    thinking, smaller pictures, fewer things sent, steps run side by side;
+  - for a job on a picture, try Nano Banana first, unless the user or the
+    project's rules name another model. Read its current guide before you start;
+  - check that it still finds as much as before, and give the user the time
+    before and after. Making a video or a large image may take longer.
 - **Leave out work the user said they're handling.** When the user says
   they're doing something themselves ("I'm working on WhatsApp"), set the
   note to `[p]` with `parked: you're handling this`. Leave it out of every
