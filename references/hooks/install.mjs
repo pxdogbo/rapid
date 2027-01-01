@@ -37,6 +37,7 @@ export const HOOKS = [
   { event: 'PreToolUse', matcher: 'Bash', scripts: ['guard-git-add.mjs', 'guard-sealed-pr.mjs', 'guard-new-chat.mjs'] },
   { event: 'PreToolUse', matcher: 'Task|Agent|Workflow|spawn_agent', scripts: ['guard-agent-peer.mjs'] },
   { event: 'PreToolUse', matcher: 'AskUserQuestion|EnterPlanMode|ExitPlanMode|SendUserFile|PushNotification|request_user_input|question', scripts: ['rider-voice.mjs'] },
+  { event: 'PreToolUse', matcher: 'AskUserQuestion|request_user_input|question|mcp__rapid-collab__collab_send|mcp__.*(generate|imagine|animate|create_video|edit_video|run_model|run_batch|swap|inpaint).*', scripts: ['question-check.mjs'], judge: true },
   { event: 'PostToolUse', matcher: 'Bash', scripts: ['mark-pushed.mjs', 'reconcile-notes.mjs', 'exclude-node-modules.mjs', 'compact-peers.mjs', 'reap.mjs --hook'] },
   { event: 'PostToolUse', matcher: 'Write|Edit|MultiEdit|Bash|apply_patch', scripts: ['session-page.mjs', 'register-pane.mjs'] },
   { event: 'PermissionRequest', scripts: ['permission-watch.mjs'], only: ['Claude Code', 'Codex'] },
@@ -47,7 +48,7 @@ export const HOOKS = [
   { event: 'UserPromptSubmit', scripts: ['skill-refresh.mjs', 'rider-voice.mjs'] },
 ];
 
-const OURS = /references\/hooks\/(guard-git-add|guard-sealed-pr|guard-agent-peer|guard-new-chat|mark-pushed|reconcile-notes|exclude-node-modules|compact-peers|reap|session-page|register-pane|autoship-arm|rider-voice|rider-close|permission-watch|refusal-check|skill-refresh)\.mjs\b/;
+const OURS = /references\/hooks\/(guard-git-add|guard-sealed-pr|guard-agent-peer|guard-new-chat|mark-pushed|reconcile-notes|exclude-node-modules|compact-peers|reap|session-page|register-pane|autoship-arm|rider-voice|rider-close|permission-watch|question-check|refusal-check|skill-refresh)\.mjs\b/;
 const isOurs = (h) => OURS.test(String(h?.command || '')) || String(h?.prompt || '').startsWith(JUDGE_MARK);
 
 // ── Paths ────────────────────────────────────────────────────────────────
@@ -113,7 +114,9 @@ function withOurs(cfg, harness) {
   out.hooks ??= {};
   for (const h of HOOKS) {
     if (h.only && !h.only.includes(harness.name)) continue;
-    const hooks = h.refusal ? [harness.entry(h)] : h.scripts.map((s) => ({ type: 'command', command: commandFor(s) }));
+    const hooks = h.refusal ? [harness.entry(h)] : h.scripts.map((s) => (h.judge && harness.name === 'Claude Code'
+      ? { type: 'command', command: commandFor(`${s} --judge`), timeout: 60 }
+      : { type: 'command', command: commandFor(s) }));
     const group = h.matcher ? { matcher: h.matcher, hooks } : { hooks };
     (out.hooks[h.event] ??= []).push(group);
   }

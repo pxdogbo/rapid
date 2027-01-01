@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.107.0
+version: 1.108.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -288,6 +288,20 @@ it's your job. So:
     the user's own word in your chat.
   - **Sarcasm is an answer.** A "no" that makes no sense taken literally means
     "obviously yes, why are you asking": do it.
+- **Three checks before any question to the user.** (1) Did they already tell me,
+  here, in the doc or in the project rules? Then do it. (2) Is the answer
+  obviously yes: a bug fixed, something faster or better? Then do it. (3) Is it
+  about how a model, API or app works? Then search the web and read its guide.
+  Only what survives all three is asked. The `question-check` hook runs these
+  before a question dialog opens, and `refusal-check` on questions in a reply.
+- **🔴 The tool they named is the tool you use.** "Make it with Muse" means Muse.
+  Muse not responding is no reason to use Kling; Midjourney signed out is no
+  reason to use Higgsfield. The same goes for any AI model, app or service the
+  user names. Get the named one working: retry, read its error and guide, reach
+  the **same** one another way (its site, app or API, the user's signed-in
+  browser), sign in. Still down → say so and ask: wait, or use another? Never
+  spend on a substitute first and explain after. They named none → your choice;
+  say which you used.
 - **Leave out work the user said they're handling.** When the user says
   they're doing something themselves ("I'm working on WhatsApp"), set the
   note to `[p]` with `parked: you're handling this`. Leave it out of every
@@ -445,7 +459,8 @@ laptop?".
    "not available" are results of a test, never guesses. If one fails its
    test, make one quick fix attempt (reconnect, the other address, retry
    once) and move on.
-3. **Try the job through every one that passed, best first,** and finish
+3. **Try the job through every one that passed, best first** (when the user named
+   a model, app or service: other ways to that same one only), and finish
    it if one works. These chains are a starting point, not the list:
 
   | Job | Try in turn |
@@ -2133,7 +2148,8 @@ it as bare `/rapid` — open project Dash (Step 2·menu).
   exact unblock you'd run. Then, if the blocker is reusable knowledge, save
   the fix as a personal project rule (`references/rules.md`) so it never
   blocks you twice.
-- **One method failing is not the task failing — switch methods.** See
+- **One method failing is not the task failing — switch methods** (never the
+  model, app or service the user named). See
   "Don't come back empty-handed" near the top: take stock of everything
   you're connected to, test it, try the job through each one that passed,
   and list what you tried in any failure.
