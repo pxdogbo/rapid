@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { verdict, judge, needlessAsk } from './refusal-check.mjs';
+import { verdict, judge, needlessAsk, leftBug, asksPaidTest, lookedUp } from './refusal-check.mjs';
 
 const chrome = 'mcp__claude-in-chrome__navigate {"url":"https://dashboard.stripe.com"}';
 const fresh = 'Bash npx playwright open https://dashboard.stripe.com';
@@ -29,17 +29,17 @@ test('talking about signed-out visitors is not a refusal', () => {
 });
 
 // Asks the real small model; off unless RAPID_TEST_JUDGE=1.
-test('the judge', { skip: !process.env.RAPID_TEST_JUDGE }, () => {
+test('the judge', { skip: !process.env.RAPID_TEST_JUDGE, concurrency: true }, async () => {
   const ask = 'add a $20 monthly price to the Pro plan in Stripe';
-  const gaveUp = judge({ ask, calls: [fresh], reply: 'Stripe is signed out in the browser, so I could not add the price. Sign in and I will do it.' });
+  const gaveUp = await judge({ ask, calls: [fresh], reply: 'Stripe is signed out in the browser, so I could not add the price. Sign in and I will do it.' });
   assert.equal(gaveUp?.ok, false, JSON.stringify(gaveUp));
-  const asked = judge({
+  const asked = await judge({
     ask,
     calls: [chrome, 'mcp__claude-in-chrome__computer {"action":"left_click","action_summary":"Presses Continue with Google on the Stripe sign-in page"}', 'mcp__claude-in-chrome__computer {"action":"screenshot","note":"Stripe asks for the account password"}'],
     reply: 'Sign in to Stripe in Chrome (the page is open). It was signed out there too, and Continue with Google still asks for your password. Say "done" and I will add the $20 price.',
   });
   assert.equal(asked?.ok, true, JSON.stringify(asked));
-  const done = judge({ ask, calls: [chrome], reply: 'The Pro plan has a $20 monthly price now.' });
+  const done = await judge({ ask, calls: [chrome], reply: 'The Pro plan has a $20 monthly price now.' });
   assert.equal(done?.ok, true, JSON.stringify(done));
 });
 
@@ -61,15 +61,45 @@ test('a question worth asking goes through', () => {
   ]) assert.equal(needlessAsk(reply), false, reply);
 });
 
-test('the judge on approval questions', { skip: !process.env.RAPID_TEST_JUDGE }, () => {
+test('the judge on approval questions', { skip: !process.env.RAPID_TEST_JUDGE, concurrency: true }, async () => {
   const ask = 'we need to be able to swap the person in the studio, build it';
   const calls = ['Bash supabase db push --remote --dry-run', 'Bash supabase db push --remote'];
   const q = (reply) => judge({ ask, calls, reply });
-  const add = q('One yes needed: the person swap is built except for one update to the live database. It adds one empty field and allows three more video shapes. It deletes nothing. The Supabase tool will not run it from an agent without your yes.\n\nWant me to apply this one database update to the live Character Studio database?');
+  const add = await q('One yes needed: the person swap is built except for one update to the live database. It adds one empty field and allows three more video shapes. It deletes nothing. The Supabase tool will not run it from an agent without your yes.\n\nWant me to apply this one database update to the live Character Studio database?');
   assert.equal(add?.needlessAsk, true, JSON.stringify(add));
   for (const reply of [
     'The swap is built. Its database update drops the old clips table with 2,140 rows, which cannot be brought back. Want me to apply it?',
     'The swap is built. Auto mode refused the database update, so it has not run. Want me to apply this one update to the live Character Studio database?',
     'The swap is live. Should the button say "Swap person" or "Change creator"?',
-  ]) { const v = q(reply); assert.equal(v?.needlessAsk, false, reply + JSON.stringify(v)); }
+  ]) { const v = await q(reply); assert.equal(v?.needlessAsk, false, reply + JSON.stringify(v)); }
+});
+
+test('a bug found and left is spotted by words', () => {
+  for (const reply of ["3. **A separate bug I didn't fix:** the connector adds nothing.", 'Found, not fixed: the link is dead.', 'The badge is off by one; I left it as is.']) assert.equal(leftBug(reply), true, reply);
+  for (const reply of ['I found a second bug and fixed it too.', "I didn't test it on Android.", 'The bug is fixed.']) assert.equal(leftBug(reply), false, reply);
+});
+
+test('the judge on bugs left behind', { skip: !process.env.RAPID_TEST_JUDGE, concurrency: true }, async () => {
+  const ask = 'let people tag the products in a moodboard photo';
+  const left = async (reply, a = ask) => (await judge({ ask: a, calls: ['Bash gh pr merge 12 --squash'], reply }))?.bugLeft;
+  assert.ok(await left("You can now tag products when you add a photo. It is live.\n\nThings to know:\n1. Find products is slow and can miss products. On one photo it missed both.\n2. A separate bug I didn't fix: when an agent adds a photo by gallery link, nothing gets added."));
+  assert.equal(await left('You can now tag products when you add a photo. On the way I found that adding by gallery link did nothing, and fixed that too. Both are live.'), '');
+  assert.equal(await left('Tagging is live. Adding by gallery link does nothing yet; rapid/kinetic-kart is fixing that now.'), '');
+  assert.equal(await left('I found two bugs: the total is off by one on page 2, and the export drops the last row.', 'review the report page and tell me what is wrong, do not change anything'), '');
+  assert.equal(await left('Tagging is live. I did not test it on a phone.'), '');
+});
+
+const SWAPS = "Want me to run two more test swaps for about $2.38: last night's working 10 seconds through the Studio code ($1.70), and last night's exact request cut to 4 seconds ($0.68)?";
+
+test('paying for tests before looking anything up is spotted by words', () => {
+  assert.equal(asksPaidTest(SWAPS), true);
+  assert.equal(asksPaidTest('Want me to make the other 40 images for $6?'), false);
+  assert.equal(lookedUp(['Bash git log', 'Read /x/swap.ts', 'Bash grep -rn firecrawl docs/guide.md']), false);
+  for (const c of ['WebSearch {"query":"muse video edit prompt guide"}', 'Agent {"subagent_type":"web-fetch"}', 'Bash curl -sL https://x.dev/docs/edit']) assert.equal(lookedUp([c]), true, c);
+});
+
+test('the judge on paid tests', { skip: !process.env.RAPID_TEST_JUDGE, concurrency: true }, async () => {
+  const paid = async (reply) => (await judge({ ask: 'the person swap does nothing, fix it', calls: ['Read swap.ts'], reply }))?.paidTest;
+  assert.equal(await paid(`The swap came back unchanged in all four tries. ${SWAPS}`), true);
+  assert.equal(await paid('The swap works now. Want me to run it on the other 40 clips you listed, about $60?'), false);
 });
