@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.104.0 — 2026-12-31
+
+- **Agents stop asking for a yes you already gave.** Turn on `standingYes` and any step your request needs just happens, as long as it destroys nothing and can be undone, such as a database update that only adds a field. The way to undo it is written down before it runs. A reply that still asks is sent back to the agent before you see it. You're still asked about deleting data, extra spending, messages to people, opening up access, and anything a permission check refused.
+
 ## 1.103.0 — 2026-12-30
 
 - **`rapid start` picks up where a closed chat left off.** With the driver's chat still open it already took you back there. When that chat had closed, it made a new, empty session and you had to know the old one's name to get your notes back. It now resumes the project's latest driver session from the past 7 days that still has unfinished notes, and says so. Say "new session" for a fresh one. A session that may still be open somewhere is left alone.

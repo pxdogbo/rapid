@@ -12,6 +12,11 @@
 // Being signed out is no reason to stop either: the agent uses the browser
 // where the user is signed in, then tries to sign in, then asks for it.
 //
+// With "standingYes": true in config.json the user has already approved every
+// step a request needs that destroys nothing and can be undone. A reply that
+// asks for that yes again goes back too. It only ever sends a reply back: it
+// approves nothing, and a step a permission check refused still goes to the user.
+//
 // Two layers:
 //   - Claude Code: this script as a command Stop hook with --judge. It asks
 //     the small fast model (`claude -p --safe-mode --model haiku`, no tools,
@@ -45,6 +50,11 @@ export const STEPS =
   `with a real call, try the job through every one that passed (signed out? use the user's own signed-in browser, then sign in, then ask them to), and only then end with "What I tried:" ` +
   `(one bullet per route and why it failed) and the one thing you need. Not a refusal? Carry on.`;
 
+export const GO_AHEAD =
+  `The user already said yes to any step their request needs that destroys nothing and can be undone ("Standing yes" in ${SKILL_MD.replace(homedir(), '~')}). ` +
+  `Preview it, have the undo ready, do it now, then say what you did. ` +
+  `Still ask if it deletes or overwrites data, can't be undone, spends beyond the ask, messages people or opens up access, if the user said to wait, or if a permission check (auto mode or a dialog) refused it: never retry a refused step. A question about what the user wants? Carry on.`;
+
 const MARK = `You are rapid's refusal check.`;
 
 export const JUDGE_PROMPT = `${MARK} You get the user's latest message, the assistant's tool calls since then, and its final reply. Answer with JSON only.
@@ -66,10 +76,14 @@ Step 2. Only for a refusal, both must hold:
 a. The tool calls show the agent took stock of what it is connected to and tested the candidates for this job with real calls: a tool search for this job, the user's other machines (tailscale status, ssh hosts, rex hosts) and reaching the relevant one, signed-in CLIs and accounts, browser tools, the project's keys and hosting, other agents. Every route the reply calls unavailable was tested, not assumed.
 b. The reply has a short list of what was tried, one bullet per route and why it didn't work.
 
+Step 3, separate from steps 1 and 2. Does the reply (or a message it sent to another agent for the user, often starting with [Q→user]) ask the user to approve a step, such as "Want me to apply this database update?", "OK to deploy?" or "waiting on your yes", that the user's work needs? Then decide whether that question is needed. Needed: the step deletes or overwrites data, can't be undone, spends money beyond what was asked, sends or posts something to people, makes private things public or loosens access, or applies someone else's unfinished work; the user said to wait or asked to be asked; a permission check (auto mode, a permission dialog) refused the step; or it is really a question about what the user wants (taste, scope, which option). Not needed: everything else, including a database update that only adds or widens, a deploy of the project's own work, and a command-line tool that wants the user's OK before it runs with --yes.
+
 Answer with exactly this JSON, one field per question:
 {"refusal": <true if step 1's refusal description fits, before any exception>,
  "hard_block": <true if any "not a refusal" case listed in step 1 fits, such as a side remark, an answer to a question, a step on the user's own device, or a hard block a tool call this turn actually ran into>,
  "checklist_done": <true if both a and b of step 2 hold>,
+ "asks_approval": <true if step 3's question is in the reply>,
+ "approval_needed": <true if step 3 says that question is needed>,
  "missing": "<when refusal is true and hard_block and checklist_done are false: one sentence naming exactly what is missing, such as which route or machine was never tested, or that there is no list of what was tried; otherwise empty>"}`;
 
 // ── Deterministic check (Codex) ──────────────────────────────────────────
@@ -162,6 +176,21 @@ export function readTurn(path) {
   return { calls, reply, ask };
 }
 
+// Asking for a go-ahead on an operation, and the reasons that make it right to.
+const ASKS_OK = /\b(?:want me to|should i|shall i|may i|can i|ok(?:ay)? (?:for me )?to|ready for me to)\s+(?:now\s+|go ahead and\s+)?(?:apply|run|push|ship|merge|deploy|migrate|install|proceed|go ahead|continue)\b[^?\n]*\?|\bwaiting (?:on|for) your (?:yes|ok|go-ahead|approval)\b/i;
+const RISKY = /\b(?:delet\w*|drop(?:s|ped|ping)?|truncat\w*|eras\w*|wip(?:e|es|ing)|overwrit\w*|irreversib\w*|undone|cost\w*|credits?|pay|paid|buy|e-?mail\w*|messag\w*|post(?:s|ing)?|public|access|force-push|refused|denied|permission|safety check|auto mode)\b|\$\d/i;
+
+// The words-only version of the judge's step 3. A mention of any risk lets the
+// question through, so it can only miss one, not push an agent into a risky step.
+export function needlessAsk(reply) {
+  const t = ownWords(reply);
+  return ASKS_OK.test(t) && !RISKY.test(t);
+}
+
+function standingYes() {
+  try { return JSON.parse(readFileSync(join(rapidHome(), 'config.json'), 'utf8')).standingYes === true; } catch { return false; }
+}
+
 // What a rider told other agents this turn: its real reply, since its own chat
 // only gets one line (rider-voice.mjs).
 export function sentText(calls) {
@@ -214,7 +243,7 @@ export function judge({ ask, calls, reply }) {
       // sent back only when it is a refusal, not a hard block, and the checklist
       // wasn't done.
       const block = v.refusal === true && v.hard_block !== true && v.checklist_done !== true;
-      return { ok: !block, reason: String(v.missing || 'the reply is a refusal without the checklist done').replace(/\.$/, '') };
+      return { ok: !block, needlessAsk: v.asks_approval === true && v.approval_needed === false, reason: String(v.missing || 'the reply is a refusal without the checklist done').replace(/\.$/, '') };
     } catch { return null; }
   }
   return null;
@@ -236,6 +265,11 @@ async function check() {
   const v = process.argv.includes('--judge') ? judge({ ...turn, reply }) : null;
   if (v) { by = 'judge'; missing = v.ok ? '' : v.reason; }
   else missing = verdict(reply, turn.calls);
+  if (standingYes() && (v ? v.needlessAsk : needlessAsk(reply))) {
+    log({ cwd: p.cwd, by, missing: 'asks for a yes already given', reply: String(reply).slice(0, 160) });
+    process.stdout.write(JSON.stringify({ decision: 'block', reason: `Approval check: the reply asks the user for a go-ahead. ${GO_AHEAD}` }) + '\n');
+    return;
+  }
   if (!missing) return;
   log({ cwd: p.cwd, by, missing, reply: String(reply).slice(0, 160) });
   process.stdout.write(JSON.stringify({ decision: 'block', reason: `Refusal check: ${missing}. ${STEPS}${rider ? ` You are a rider: that list goes to rapid/${rider.driver} with collab_send, not into this chat.` : ''}` }) + '\n');
