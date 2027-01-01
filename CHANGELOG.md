@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.105.0 — 2026-12-31
+
+- **Every chat closes by itself after an hour of sitting still, except drivers.** Chats you opened by hand next to a driver used to stay forever. Now they close like riders do, in any tab of that Rex or tmux session. One that's working, waiting on a question, has something typed in it or left something running stays. Only the chat goes, and the driver's notes say how to pick it up again. `riderQuietMinutes` changes the hour.
+
 ## 1.104.0 — 2026-12-31
 
 - **Agents stop asking for a yes you already gave.** Turn on `standingYes` and any step your request needs just happens, as long as it destroys nothing and can be undone, such as a database update that only adds a field. The way to undo it is written down before it runs. A reply that still asks is sent back to the agent before you see it. You're still asked about deleting data, extra spending, messages to people, opening up access, and anything a permission check refused.

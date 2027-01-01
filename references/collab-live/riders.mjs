@@ -35,7 +35,13 @@
 // CLOSING: the pane goes, then reap.mjs clears the worktree, deletes the
 // merged local branches and archives the session doc (so it can be reopened).
 // A wrong guess can only ever KEEP a rider's work. The driver's pane is never
-// touched, and neither is a chat that is not in a rider's folder.
+// touched.
+//
+// OTHER CHATS: an agent chat in the same Rex or tmux session that is neither a
+// rider nor a driver (one the user opened by hand at the project folder, say)
+// closes after the same hour of sitting still, under the same safety checks.
+// Only the chat goes: no file is touched, and its agent's resume list still has
+// the conversation. A chat with a rapid session of its own counts as a driver.
 //
 //   riders.mjs list   [--session <tmux>]              every rider, and why it stays
 //   riders.mjs close  [<slug> …] [--session <tmux>]   close these, or every finished one
@@ -51,12 +57,12 @@
 //   riders.mjs fit    --session <tmux>                one tab per chat on a narrow screen (a phone),
 //                                                     side by side again on a wide one
 //   riders.mjs ensure --session <tmux> | --pane <id>  start the watcher if it isn't running
-//   riders.mjs watch  --session <tmux>                the watcher (ends with the last rider)
+//   riders.mjs watch  --session <tmux>                the watcher (ends with the last rider and driver)
 //
 // Config (~/.rapid/config.json): "autoCloseRiders": false turns the watcher
 // off; "riderDoneMinutes": <n> changes the 5, "riderIdleMinutes" the 30,
-// "riderQuietMinutes" the hour (false: a rider with work left never closes by
-// itself); "collabLayout" is set by `layout`. Closures go to ~/.rapid/riders.log.
+// "riderQuietMinutes" the hour (false: a rider with work left, or another chat
+// opened by hand, never closes by itself); "collabLayout" is set by `layout`. Closures go to ~/.rapid/riders.log.
 
 import { readFileSync, writeFileSync, existsSync, realpathSync, appendFileSync, mkdirSync, rmdirSync, statSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -175,7 +181,33 @@ function riders(session) {
   for (const x of list) { x.panes.sort((a, b) => b.own - a.own); Object.assign(x, { pane: x.panes[0].pane, pid: x.panes[0].pid, cmd: x.panes[0].cmd }); }
   // Their drivers' panes, when they sit in this session.
   const leads = [...new Set(list.map((x) => reg[x.driver]?.pane).filter((pane) => pane && panes.some((p) => p.pane === pane)))];
-  return { lead: leads[0] || null, leads, list, reg };
+  // Every other agent chat, and whether a driver is here to come back to.
+  const taken = new Set(list.flatMap((x) => x.panes.map((p) => p.pane)));
+  const role = new Map(panes.filter((p) => !taken.has(p.pane)).map((p) => [p.pane, roleIn(p, reg)]));
+  const drivers = panes.filter((p) => role.get(p.pane)?.driver);
+  const others = !drivers.length ? [] : panes.filter((p) => role.has(p.pane) && !role.get(p.pane).driver && AGENT.test(p.cmd))
+    .map((p) => {
+      const { slug, body } = role.get(p.pane);
+      const near = drivers.find((d) => Math.floor(d.at / 1000) === Math.floor(p.at / 1000)) || drivers[0];
+      return { slug, body, pane: p.pane, panes: [p], cmd: p.cmd, dir: p.dir, driver: (slug && driverOf(body)) || role.get(near.pane).slug };
+    }).filter((x) => !(x.body && AWAY.test(x.body)));
+  return { lead: leads[0] || null, leads, list, reg, others, drivers };
+}
+
+// Whose chat a pane is: { driver: true } for a driver or a chat with a rapid
+// session of its own, { slug, body } for a rider sitting outside its folder, {}
+// for a chat rapid doesn't know. Anything unclear counts as a driver: it stays.
+function roleIn(p, reg) {
+  for (const s of Object.keys(reg)) {
+    if (reg[s]?.pane !== p.pane || (reg[s].tmux && reg[s].tmux !== p.server)) continue;
+    let body = '';
+    try { body = readFileSync(docPath(s), 'utf8'); } catch {}
+    const d = driverOf(body);
+    if (!d || d === s || new RegExp(`^\\*\\*Room\\*\\*.*(?:driver|lead): rapid/${s}(?![\\w-])`, 'm').test(body)) return { driver: true, slug: s };
+    return { slug: s, body };
+  }
+  const named = p.label.match(/ · (?:driver|solo) · ([\w-]+)$/);
+  return named ? { driver: true, slug: named[1] } : {};
 }
 
 // Something the rider started that is still going: a command its agent is
@@ -196,7 +228,7 @@ function stillRunning(r) {
   const chain = (p) => { const c = []; for (let q = p; q && c.length < 40; q = procs.get(q.ppid)) c.push(q); return c; };
   const here = new Set();
   let pid = 0;
-  for (const l of run('lsof', ['-a', '-d', 'cwd', '-Fpn']).out.split('\n')) {
+  if (r.wt) for (const l of run('lsof', ['-a', '-d', 'cwd', '-Fpn']).out.split('\n')) {
     if (l[0] === 'p') pid = Number(l.slice(1));
     else if (l[0] === 'n') { const d = l.slice(1); if (d === r.wt || d.startsWith(r.wt + '/')) here.add(pid); }
   }
@@ -223,9 +255,8 @@ function stillRunning(r) {
 const HAND = 'a chat opened by hand is in its folder';
 const byHand = (r) => r.panes.some((p) => !p.own && !p.label.endsWith(` · ${r.slug}`) && !SHELL.test(p.cmd));
 
-// Why this rider stays open, or null when it is finished. A chat of it that is
-// being compacted is busy with that, which doesn't count as work.
-function holdReason(r, { compacting = '', sat = 0 } = {}) {
+// What its chats are in the middle of, or null when they all sit at an empty box.
+function inUse(r, compacting = '') {
   for (const p of r.panes) {
     if (SHELL.test(p.cmd) || p.pane === compacting) continue; // a shell = its agent already quit
     let box = run(process.execPath, [RELAY, 'box', p.pane]).out;
@@ -234,6 +265,14 @@ function holdReason(r, { compacting = '', sat = 0 } = {}) {
     if (box === 'typed') return 'has unsent text or a question in its box';
     if (box !== 'empty') return "can't tell what it is doing";
   }
+  return null;
+}
+
+// Why this rider stays open, or null when it is finished. A chat of it that is
+// being compacted is busy with that, which doesn't count as work.
+function holdReason(r, { compacting = '', sat = 0 } = {}) {
+  const use = inUse(r, compacting);
+  if (use) return use;
   const wait = Number(readJson('config.json').riderIdleMinutes) || 30;
   if (byHand(r) && sat < wait * 60_000) return `${HAND}; it goes with the rider after ${wait} min of sitting still`;
   const notes = (withoutHanded(r.slug, r.body).body.split(/^## Notes\s*$/m)[1] || '').split(/^## /m)[0];
@@ -398,6 +437,14 @@ function tellLeadDoc({ slug, driver }, what) {
   writeFileSync(doc, s);
 }
 
+// One line in a driver's `## Collab`.
+function noteLead(driver, line) {
+  const doc = driver && docPath(driver);
+  if (!doc) return;
+  const s = readFileSync(doc, 'utf8');
+  if (/^## Collab\s*$/m.test(s)) writeFileSync(doc, s.replace(/^(## Collab\s*\n(?:\*\*Room\*\* ·.*\n)?)/m, (top) => `${top}- [${hhmm()}] ${line}\n`));
+}
+
 // A driver on another Mac keeps its own list of riders: take this one off it.
 const AWAY = /^\*\*Driver:\*\*\s*rapid\/[\w-]+\s+via\s/m;
 function tellOtherMac(r) {
@@ -416,18 +463,41 @@ function markClosed(slug, text) {
   writeFileSync(doc, /^\*\*Worktree:\*\*.*$/m.test(s) ? s.replace(/^(\*\*Worktree:\*\*.*)$/m, `$1\n${line}`) : s.replace(/\n/, `\n\n${line}\n`));
 }
 
+// Close one pane, and share its space out again unless the user arranged the tab.
+// Returns the error when it couldn't.
+function closePane(session, pane) {
+  const sibling = tmux('list-panes', '-t', pane, '-F', '#{pane_id}').out.split('\n').find((x) => x && x !== pane);
+  const keep = sibling ? !tidy(null, pane) : false;
+  const killed = tmux('kill-pane', '-t', pane);
+  if (!killed.ok) return killed.err || 'unknown error';
+  if (!sibling) tile(session); else if (!keep) tile(null, sibling);
+  return null;
+}
+
+// Close a chat that is neither a driver nor a rider in its folder, and say in
+// the driver's doc how to pick the conversation up again.
+const RESUME = (cmd) => (/^codex/.test(cmd) ? 'codex resume' : /^opencode/.test(cmd) ? 'opencode, then /sessions' : 'claude --resume');
+function closeOther(session, x, minutes) {
+  const name = tmux('display-message', '-p', '-t', session, '#{session_name}').out || session;
+  const failed = closePane(session, x.pane);
+  const dir = x.dir.replace(homedir(), '~');
+  const back = x.slug ? `rapid reopen ${x.slug}` : `${RESUME(x.cmd)} (in ${dir})`;
+  const msg = failed ? `chat in ${dir}: couldn't close it (${failed})` : `chat in ${dir}: sat for ${minutes} min, so it closed. Pick it up again with: ${back}`;
+  if (!failed) {
+    if (x.slug) { forget(x.slug); markClosed(x.slug, `its chat sat for ${minutes} min and was closed; its work and notes are kept. Reopen: ${back}`); }
+    noteLead(x.driver, `a chat in ${dir} sat for ${minutes} min and was closed. Pick it up again with \`${back}\``);
+  }
+  try { appendFileSync(join(HOME, 'riders.log'), `${new Date().toISOString()} ${name} ${msg}\n`); } catch {}
+  return !failed;
+}
+
 // Close every chat of a rider. keepWork: only the chats go (work is left);
 // quiet: that was the watcher, after the rider sat for `quiet` minutes.
 function closeRider(session, r, { keepWork, why, quiet }) {
   const name = tmux('display-message', '-p', '-t', session, '#{session_name}').out || session;
   for (const p of r.panes) {
-    // Re-arrange the tab the rider was in (a driver's own tab, or the collab's).
-    // A tab the user arranged keeps their layout: the closed pane's space goes to its neighbour.
-    const sibling = tmux('list-panes', '-t', p.pane, '-F', '#{pane_id}').out.split('\n').find((x) => x && x !== p.pane);
-    const keep = sibling ? !tidy(null, p.pane) : false;
-    const killed = tmux('kill-pane', '-t', p.pane);
-    if (!killed.ok) return `rapid/${r.slug}: couldn't close its window (${killed.err})`;
-    if (!sibling) tile(session); else if (!keep) tile(null, sibling);
+    const failed = closePane(session, p.pane);
+    if (failed) return `rapid/${r.slug}: couldn't close its window (${failed})`;
   }
   forget(r.slug);
   tellOtherMac(r);
@@ -500,16 +570,7 @@ function tick(session) {
   const seen = all[session] || {};
   const next = {};
   for (const r of now.list) {
-    const shown = r.panes.map((p) => {
-      const lines = tmux('capture-pane', '-p', '-J', '-t', p.pane).out.split('\n');
-      let cut = lines.length;
-      for (let i = lines.length - 1; i >= 0; i--) if (/^\s*([❯›]|╹▀{5,})/.test(lines[i])) { cut = i; break; }
-      return lines.slice(0, cut).join('\n');
-    });
-    const hash = createHash('sha1').update(shown.join('\n\f\n')).digest('hex');
-    const pane = r.panes.map((p) => p.pane).join(' ');
-    const old = seen[r.slug];
-    next[r.slug] = old && old.hash === hash && old.pane === pane ? old : { hash, pane, since: Date.now() };
+    next[r.slug] = sighting(r, seen[r.slug]);
     const { since, checked = 0 } = next[r.slug];
     const still = Date.now() - since;
     if (still < (allNotesDone(r.slug, r.body) ? done : idle) * 60_000) continue;
@@ -522,10 +583,32 @@ function tick(session) {
     else { next[r.slug] = { ...next[r.slug], checked: Date.now() }; continue; }
     delete next[r.slug];
   }
+  for (const x of quiet ? now.others : []) {
+    const key = `chat ${x.pane}`;
+    next[key] = sighting(x, seen[key]);
+    const { since, checked = 0 } = next[key];
+    if (Date.now() - since < quiet * 60_000 || Date.now() - checked < RECHECK_MS) continue;
+    if (!inUse(x) && !stillRunning(x) && closeOther(session, x, quiet)) delete next[key];
+    else next[key].checked = Date.now();
+  }
   const latest = readJson('riders-state.json');
   latest[session] = next;
   writeJson('riders-state.json', latest);
-  return Object.keys(next).length;
+  // A driver keeps the watcher going: a chat can be opened beside it any time.
+  return Object.keys(next).length + now.drivers.length;
+}
+
+// What its chats show above the box, and since when that hasn't changed.
+function sighting(r, old) {
+  const shown = r.panes.map((p) => {
+    const lines = tmux('capture-pane', '-p', '-J', '-t', p.pane).out.split('\n');
+    let cut = lines.length;
+    for (let i = lines.length - 1; i >= 0; i--) if (/^\s*([❯›]|╹▀{5,})/.test(lines[i])) { cut = i; break; }
+    return lines.slice(0, cut).join('\n');
+  });
+  const hash = createHash('sha1').update(shown.join('\n\f\n')).digest('hex');
+  const pane = r.panes.map((p) => p.pane).join(' ');
+  return old && old.hash === hash && old.pane === pane ? old : { hash, pane, since: Date.now() };
 }
 
 // The driver's PR just merged: its finished riders close now, worktree
@@ -575,7 +658,7 @@ function watch(session) {
   const key = `pid:${session}`;
   writeJson('riders-state.json', { ...readJson('riders-state.json'), [key]: process.pid });
   let empty = 0, gone = 0;
-  while (empty < 15 && gone < 5) { // no riders for a while, or the session is really gone
+  while (empty < 15 && gone < 5) { // no riders and no driver for a while, or the session is really gone
     sleep(TICK_SEC * 1000);
     if (!tmux('has-session', '-t', `=${session}`).ok) { gone++; continue; } // Rex may just be restarting
     gone = 0;
@@ -628,6 +711,7 @@ function main() {
   if (!session) session = run(join(HERE, 'collab-start'), ['which']).out;
   const now = session && riders(session);
   if (!now) { console.error(`No ${session || 'rapid'} session running.`); process.exit(1); }
+  if (cmd === 'list' && quietMinutes()) for (const x of now.others) console.log(`chat in ${x.dir.replace(homedir(), '~')}: no rapid session; closes after ${quietMinutes()} min of sitting still`);
   if (!now.list.length) { console.log(`No riders open in ${session}.`); return; }
   let failed = false;
   for (const s of slugs) if (!now.list.some((r) => r.slug === s)) { console.log(`rapid/${s}: no open rider by that name in ${session}`); failed = true; }

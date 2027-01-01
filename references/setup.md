@@ -69,7 +69,9 @@ the first-run onboarding and read at the start of every session. Schema:
   Default `5`. `riderIdleMinutes` — the same for one with no notes yet. Default `30`.
   `riderQuietMinutes` — how long a rider with work left may sit still before
   its chat closes (its work is kept; `rapid reopen <slug>` brings it back).
-  Default `60`; `false` = such a rider never closes by itself.
+  Default `60`; `false` = such a rider never closes by itself. The same hour
+  (and `false`) goes for any other agent chat left sitting in a driver's Rex or
+  tmux session; drivers never close.
 - `collabLayout` — how the collab's panes are arranged: `columns` (default),
   `main-left`, `main-top`, `rows`, `grid`. Set it with `rapid layout <x>`.
 - `paneNames` — whether each chat's pane is named `<project> ·

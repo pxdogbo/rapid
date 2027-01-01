@@ -292,10 +292,11 @@ function paneName(slug) {
   const project = repo ? basename(repo.replace(/\/+$/, '')) : '';
   return [project, roleOf(slug), slug].filter(Boolean).join(' · ');
 }
-// Make sure something closes this rider when it is done (riders.mjs). The
-// launcher starts that watcher too, but it doesn't survive a restart of the Mac.
+// Make sure something closes finished riders, and chats left sitting beside a
+// driver (riders.mjs). The launcher starts that watcher too, but it doesn't
+// survive a restart of the Mac, and a driver may never open a rider.
 function watchRider(slug, pane) {
-  if (!pane || roleOf(slug) !== 'rider') return;
+  if (!pane) return;
   try { spawn(process.execPath, [join(fileURLToPath(import.meta.url), '..', 'riders.mjs'), 'ensure', '--pane', pane], { detached: true, stdio: 'ignore' }).unref(); } catch {}
 }
 // Put the name on a pane. `"paneNames": false` in config.json turns this off.
