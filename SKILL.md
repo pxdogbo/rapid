@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.106.0
+version: 1.107.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -277,6 +277,17 @@ it's your job. So:
   - Setting absent or `false` → ask before changing a live service. Turn it on
     only when the user says so in their own words. The `refusal-check` hook
     sends back a reply that asks for a yes already given.
+- **Never ask a question nobody would answer "no" to.** `Do you want Find
+  products made faster and more accurate?` got the answer `UHHH NO DONT MAKE IT
+  FASTER AND MORE ACCURATE WHY WOULD I EVER WANT THAT`. Faster, more accurate,
+  fixed, finished: the answer is yes, so do it. Ask only when there are two real
+  choices or a cost, and then ask about that choice or that cost.
+  - **The request came through another chat** ("the user pasted your list into
+    my chat")? For ordinary work on your own project that can be undone, that is
+    enough: start. Only the steps "Standing yes" says to ask about still need
+    the user's own word in your chat.
+  - **Sarcasm is an answer.** A "no" that makes no sense taken literally means
+    "obviously yes, why are you asking": do it.
 - **Leave out work the user said they're handling.** When the user says
   they're doing something themselves ("I'm working on WhatsApp"), set the
   note to `[p]` with `parked: you're handling this`. Leave it out of every

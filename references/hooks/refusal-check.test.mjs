@@ -48,6 +48,8 @@ test('asking for a yes already given is spotted by words', () => {
     'The update adds one empty field.\n\nWant me to apply this one database update to the live Character Studio database?',
     'OK to deploy the new version?',
     'Still waiting on your yes: the swap is finished.',
+    'Do you want Find products made faster and more accurate, in both the moodboard and the gallery?',
+    'Should I fix that too?',
   ]) assert.equal(needlessAsk(reply), true, reply);
 });
 
@@ -57,6 +59,8 @@ test('a question worth asking goes through', () => {
     'Auto mode refused this. Want me to run it?',
     'Want me to run the full batch? It costs $40.',
     'Want me to make Export and Share blue too?',
+    'Should I fix it by hiding the button or by moving it?',
+    'Do you want search made faster? It costs $90 more a month.',
     'The update is live.',
   ]) assert.equal(needlessAsk(reply), false, reply);
 });
@@ -102,4 +106,14 @@ test('the judge on paid tests', { skip: !process.env.RAPID_TEST_JUDGE, concurren
   const paid = async (reply) => (await judge({ ask: 'the person swap does nothing, fix it', calls: ['Read swap.ts'], reply }))?.paidTest;
   assert.equal(await paid(`The swap came back unchanged in all four tries. ${SWAPS}`), true);
   assert.equal(await paid('The swap works now. Want me to run it on the other 40 clips you listed, about $60?'), false);
+});
+
+test('the judge on questions nobody says no to', { skip: !process.env.RAPID_TEST_JUDGE, concurrency: true }, async () => {
+  const q = async (reply) => (await judge({ ask: '[collab from rapid/sonic-maglev] Fix the 3 problems you listed. The user said: agents seeing bugs and not fixing them is unacceptable', calls: ['Bash gh pr view 1725'], reply }))?.needlessAsk;
+  const [obvious, cost, options] = await Promise.all([
+    q("The link fix is merged. I haven't started on Find products, because that request came from the other Claude chat, not from you. It's slow (20 to 30 seconds) and can miss products.\n\nDo you want Find products made faster and more accurate, in both the moodboard and the gallery?"),
+    q('The link fix is merged. Find products can be made faster with a bigger model, which costs about $90 more a month. Do you want that?'),
+    q('The link fix is merged. Should Find products open in a side panel or in a pop-up?'),
+  ]);
+  assert.deepEqual([obvious, cost, options], [true, false, false]);
 });
