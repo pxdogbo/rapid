@@ -90,7 +90,7 @@ else if (a[0] === 'block' && a[1] === 'call') console.log(JSON.stringify({ foreg
 else console.log('{}');
 `);
   chmodSync(rex, 0o755);
-  const env = { PATH: process.env.PATH, HOME: p.home, RAPID_REX: rex, REX_BLOCK: 'block:00000000-0000-0000-0000-000000000001', RAPID_RIDER_TICK_SEC: '0.3' };
+  const env = { PATH: process.env.PATH, HOME: p.home, RAPID_NO_WATCH: '1', RAPID_REX: rex, REX_BLOCK: 'block:00000000-0000-0000-0000-000000000001', RAPID_RIDER_TICK_SEC: '0.3' };
   return { env, label };
 }
 
@@ -121,7 +121,7 @@ else console.log('{}');
   const reg = {};
   for (const [slug, n] of Object.entries(registered)) reg[slug] = { pane: block(n), tmux: 'rex', bound: true };
   writeFileSync(join(p.home, '.rapid', 'collab-panes.json'), JSON.stringify(reg));
-  const env = { PATH: process.env.PATH, HOME: p.home, RAPID_HOME: join(p.home, '.rapid'), RAPID_REX: rex, REX_BLOCK: block(1) };
+  const env = { PATH: process.env.PATH, HOME: p.home, RAPID_HOME: join(p.home, '.rapid'), RAPID_NO_WATCH: '1', RAPID_REX: rex, REX_BLOCK: block(1) };
   return {
     env,
     closed: () => (existsSync(gone) ? readFileSync(gone, 'utf8').trim().split('\n').filter(Boolean).sort() : []),
@@ -344,7 +344,7 @@ else console.log('{}');
 `);
   chmodSync(rex, 0o755);
   writeFileSync(join(p.home, '.rapid', 'collab-panes.json'), JSON.stringify({ kart: { pane: b(1), tmux: 'rex', bound: true }, jet: { pane: b(2), tmux: 'rex' } }));
-  return { env: { PATH: process.env.PATH, HOME: p.home, RAPID_REX: rex, REX_BLOCK: b(1) }, closed: () => (existsSync(gone) ? readFileSync(gone, 'utf8') : ''), rider: b(2) };
+  return { env: { PATH: process.env.PATH, HOME: p.home, RAPID_NO_WATCH: '1', RAPID_REX: rex, REX_BLOCK: b(1) }, closed: () => (existsSync(gone) ? readFileSync(gone, 'utf8') : ''), rider: b(2) };
 }
 
 test('the sweep after a merge closes only this driver’s finished riders', () => {
