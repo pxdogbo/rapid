@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.109.0
+version: 1.110.0
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -302,16 +302,17 @@ it's your job. So:
   browser), sign in. Still down → say so and ask: wait, or use another? Never
   spend on a substitute first and explain after. They named none → your choice;
   say which you used.
-- **A small AI job in the app takes about 5 seconds.** Tagging what is in a
-  photo, naming something, picking from a list: a person waits for it, so 20 to
-  30 seconds is a bug. When you build or touch one:
-  - time it, on a few real inputs, before you call it done;
-  - over about 5 seconds → fix it in the same note: a fast model, less
-    thinking, smaller pictures, fewer things sent, steps run side by side;
-  - for a job on a picture, try Nano Banana first, unless the user or the
-    project's rules name another model. Read its current guide before you start;
-  - check that it still finds as much as before, and give the user the time
-    before and after. Making a video or a large image may take longer.
+- **Say it when the user is in the wrong chat.** They run many chats and mix
+  them up. A message about another project, or about work another chat is doing,
+  gets this as the FIRST line of your reply, before any answer: `Wrong chat?
+  This is the Rapid one. Find products is being fixed in the Character Studio
+  chat.` Name this chat's project, and the chat it belongs to.
+  - Then stop: don't work on it here, don't turn it into a rule or a note, and
+    don't pass it on unasked. `Say "send it" and I'll pass it on` is enough.
+  - A question you can answer from here: the wrong-chat line, then the answer.
+  - Text pasted from another chat as an example of something to fix in this
+    project belongs here. Work on it, no wrong-chat line.
+  - Not sure → say which chat this is in the first line and how you read it.
 - **Leave out work the user said they're handling.** When the user says
   they're doing something themselves ("I'm working on WhatsApp"), set the
   note to `[p]` with `parked: you're handling this`. Leave it out of every
