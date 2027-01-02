@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.110.1 — 2027-01-01
+
+- **OpenCode riders open on a model that works.** Asked for by a Claude or Codex driver, an OpenCode rider could open on the last model used, even one you had switched off, and stop with "Model unavailable". It now opens on your default OpenCode model.
+
 ## 1.110.0 — 2026-12-31
 
 - **Agents tell you when you're in the wrong chat.** A message about another project gets "Wrong chat?" as the first line, with the chat it belongs to, instead of an agent quietly carrying on. Nothing is passed on unless you say so.

@@ -425,7 +425,8 @@ saves those as the user's default for every chat on the Mac. Use the family name
 no flag. A rider on the wrong model is closed and reopened with `--model`. See
 SKILL.md → "A rider's model".
 
-**OpenCode:** with no model named, a rider runs the model its driver is on. To
+**OpenCode:** with no model named, a rider runs the model its driver is on, or the
+default in `opencode.json` when the driver isn't OpenCode or its model is off. To
 name one, give `provider/model` (`--model openuncensored/glm-5.3-flash-uncensored`);
 `--effort` picks the model's variant. A model that is off or misspelled is
 refused before any window opens, with the closest names. The user turns whole
