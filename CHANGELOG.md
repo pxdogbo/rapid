@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.110.2 — 2027-01-01
+
+- **New riders no longer close before they get work.** When the driver shipped something, a rider you had just opened counted as finished and closed. It now stays and waits for its first job.
+- **Closing a rider by name works in any Rex session.** It used to fail with "No session running" when the session had been renamed.
+
 ## 1.110.1 — 2027-01-01
 
 - **OpenCode riders open on a model that works.** Asked for by a Claude or Codex driver, an OpenCode rider could open on the last model used, even one you had switched off, and stop with "Model unavailable". It now opens on your default OpenCode model.

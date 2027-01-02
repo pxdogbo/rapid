@@ -611,6 +611,8 @@ function sighting(r, old) {
   return old && old.hash === hash && old.pane === pane ? old : { hash, pane, since: Date.now() };
 }
 
+const hasNotes = (body) => /^- \[.\]/m.test((body.split(/^## Notes\s*$/m)[1] || '').split(/^## /m)[0]);
+
 // The driver's PR just merged: its finished riders close now, worktree
 // included. One with work left gets /compact if it is idle, since what it
 // carries about the lanes that just shipped is no longer needed.
@@ -618,6 +620,8 @@ function sweep(session, lead) {
   const out = [];
   for (const r of riders(session)?.list || []) {
     if (r.driver !== lead) continue;
+    // No notes at all: it just opened and has no lane yet. `tick` closes it if none comes.
+    if (!hasNotes(r.body)) { out.push(`rapid/${r.slug}: stays open (waiting for its first lane)`); continue; }
     const why = holdReason(r);
     if (!why) { out.push(closeRider(session, r, {})); continue; }
     const idle = !['working', 'has unsent', "can't tell"].some((w) => why.startsWith(w));
@@ -702,6 +706,13 @@ function main() {
   if (cmd !== 'list' && cmd !== 'close') {
     console.error('usage: riders.mjs <list|close [slug …] [--anyway] [--dry-run]|layout [name]|ensure|watch> [--session <tmux session>]');
     process.exit(2);
+  }
+  // Riders can sit in any Rex session, whatever it is called: the pane a rider
+  // is registered at (or, with no name given, the pane this runs in) says which.
+  if (!session || !riders(session)?.list.some((r) => !slugs.length || slugs.includes(r.slug))) {
+    const pane = slugs.length ? readJson('collab-panes.json')[slugs[0]]?.pane : process.env.TMUX_PANE || process.env.REX_BLOCK;
+    const at = pane && tmux('display-message', '-p', '-t', pane, '#{session_name}').out;
+    if (at && riders(fixed(at))?.list.some((r) => !slugs.length || slugs.includes(r.slug))) session = fixed(at);
   }
   if (!session && slugs.length) { // a slug names its collab
     session = tmux('list-sessions', '-F', '#{session_name}').out.split('\n').filter((s) => /^rapid-collab/.test(s))

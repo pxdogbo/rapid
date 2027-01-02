@@ -358,6 +358,22 @@ test('the sweep after a merge closes only this driver’s finished riders', () =
   assert.match(readFileSync(join(p.sessions, 'archive', 'jet.md'), 'utf8'), /\*\*Closed:\*\*/);
 });
 
+test('the sweep after a merge leaves a rider that has no lane yet', () => {
+  const p = project('');
+  const rex = twoPaneRex(p);
+  const r = spawnSync(process.execPath, [join(HERE, 'riders.mjs'), 'sweep', '--lead', 'kart', '--session', 'crew'], { env: rex.env, encoding: 'utf8' });
+  assert.match(r.stdout, /rapid\/jet: stays open \(waiting for its first lane\)/);
+  assert.ok(existsSync(p.wt) && !rex.closed());
+});
+
+test('close finds a rider by name when the collab session is called something else', () => {
+  const p = project('- [x] one');
+  const rex = twoPaneRex(p);
+  const r = spawnSync(process.execPath, [join(HERE, 'riders.mjs'), 'close', 'jet', '--session', 'rapid-collab-app'], { env: rex.env, encoding: 'utf8' });
+  assert.match(r.stdout, /rapid\/jet: finished, closed and cleared/, r.stderr);
+  assert.ok(rex.closed().includes(rex.rider));
+});
+
 test('about to be compacted: a finished rider closes, one with work left stays', () => {
   for (const [notes, closes] of [['- [x] one', true], ['- [~] one', false]]) {
     const p = project(notes);
