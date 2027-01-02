@@ -1,6 +1,6 @@
 ---
 name: rapid
-version: 1.110.0
+version: 1.110.1
 user-invocable: true
 description: >
   Rapid session: a realtime note queue for working on a live product (app,
@@ -708,7 +708,8 @@ never showed up.
 - **Use the family name** (`opus`, `sonnet`, `haiku`) so it moves up with new
   versions. A version number (`claude-opus-5-5`) only when the user names one.
 - **No model asked for → no flag;** the rider uses the user's own default. An
-  OpenCode rider uses the model its driver is on, so never go through the model
+  OpenCode rider uses the model its driver is on (the default in `opencode.json`
+  when the driver isn't OpenCode), so never go through the model
   list to pick one, and never write a model into the project's `opencode.json`.
 - **A rider already running on the wrong model:** close it (`rapid close
   <slug>`) and open a new one with `--model`. Never switch it in place.

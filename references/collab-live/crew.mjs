@@ -270,7 +270,10 @@ function opencode(cmd, dir, model, effort) {
 function modelArgs(agent, model, effort, dir) {
   const a = [];
   if (agent === 'codex') { if (model) a.push('-m', model); if (effort) a.push('-c', `model_reasoning_effort="${effort === 'max' ? 'xhigh' : effort}"`); }
-  else if (agent === 'opencode') { if (model) a.push(...opencode('args', dir, model, effort).split('\n').filter(Boolean)); }
+  else if (agent === 'opencode') {
+    // No model named: still ask, so the chat doesn't open on one that is off.
+    try { a.push(...opencode('args', dir, model, effort).split('\n').filter(Boolean)); } catch (e) { if (model) throw e; }
+  }
   else { if (model) a.push('--model', model); if (effort) a.push('--effort', effort); }
   return a;
 }

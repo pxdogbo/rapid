@@ -9,7 +9,9 @@
 //
 // OpenCode 2 dropped `opencode --model`: a chat's model belongs to its session.
 // So a rider's session is made first, with the model in it, and the window opens
-// that session. With no model named, a rider runs its driver's.
+// that session. With no model named, a rider runs its driver's, or the default in
+// opencode.json when the driver isn't OpenCode. Left to itself, OpenCode opens a new
+// chat on the last model used, even one whose provider is off.
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -105,8 +107,9 @@ function providers(verb, words) {
 
 // ── A rider's model ─────────────────────────────────────────────────────────
 const label = (m) => `${m.providerID}/${m.id}${m.variant ? `#${m.variant}` : ''}`;
-// The model for a rider: the one named, else the driver's, else OpenCode's own default (null).
-export function choose(want, effort, models, driver) {
+// The model for a rider: the one named, else the driver's, else the default in
+// opencode.json, else whatever OpenCode picks (null).
+export function choose(want, effort, models, driver, fallback) {
   let ref = null;
   if (want) {
     const [full, variant] = want.split('#');
@@ -118,7 +121,10 @@ export function choose(want, effort, models, driver) {
       throw new Error(`OpenCode has no model "${want}" that is on.${like.length ? ` Close: ${like.join(', ')}.` : ''} Leave --model out to use the driver's model; rapid providers shows what is off.`);
     }
     ref = { id: hits[0].id, providerID: hits[0].providerID, ...(variant ? { variant } : {}) };
-  } else if (driver && models.some((m) => m.id === driver.id && m.providerID === driver.providerID)) ref = { ...driver };
+  } else {
+    const on = [driver, fallback].find((d) => d && models.some((m) => m.id === d.id && m.providerID === d.providerID));
+    if (on) ref = { ...on };
+  }
   if (ref && effort) {
     const has = (models.find((m) => m.id === ref.id && m.providerID === ref.providerID).variants || []).map((v) => v.id);
     if (has.includes(effort)) ref.variant = effort;
@@ -131,7 +137,15 @@ function driverModel() {
   if (!id) return null;
   try { return api('GET', `/api/session/${id}`)?.model || null; } catch { return null; }
 }
-const pick = (o) => choose(o.model, o.effort, api('GET', '/api/model'), driverModel());
+// `model` in opencode.json: "provider/model" or "provider/model#variant".
+function defaultModel() {
+  let m;
+  try { m = readConfig().model; } catch { return null; }
+  if (typeof m !== 'string' || !m.includes('/')) return null;
+  const [full, variant] = m.split('#'), cut = full.indexOf('/');
+  return { id: full.slice(cut + 1), providerID: full.slice(0, cut), ...(variant ? { variant } : {}) };
+}
+const pick = (o) => choose(o.model, o.effort, api('GET', '/api/model'), driverModel(), defaultModel());
 // OpenCode 1 still takes --model on its launch line.
 const takesModel = () => /^\s+(-m, )?--model\b/m.test(oc('--help').out);
 function args(dir, o) {

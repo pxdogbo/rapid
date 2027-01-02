@@ -22,6 +22,11 @@ test('a rider runs its driver\'s model unless one is named', () => {
   assert.deepEqual(choose('opencode/kimi', '', models, driver), { id: 'kimi', providerID: 'opencode' });
   assert.deepEqual(choose('kimi', '', models, driver), { id: 'kimi', providerID: 'other' });
   assert.equal(choose('', '', models, { id: 'gone', providerID: 'venice' }), null);
+  const main = { id: 'kimi', providerID: 'opencode' };
+  assert.deepEqual(choose('', '', models, null, main), main);
+  assert.deepEqual(choose('', '', models, { id: 'gone', providerID: 'venice' }, main), main);
+  assert.deepEqual(choose('', '', models, driver, main), driver);
+  assert.equal(choose('', '', models, null, { id: 'gone', providerID: 'venice' }), null);
   assert.throws(() => choose('venice/x', '', models, driver), /no model "venice\/x" that is on/);
   assert.throws(() => choose('deep', 'low', models, driver), /high, max/);
 });
@@ -33,7 +38,7 @@ test('spoken provider names find the provider', () => {
 });
 
 // An OpenCode 2 stand-in: no --model in its help, answers the few API calls.
-function machine(config, help = '  --session, -s string\n  --prompt, -p string') {
+function machine(config, help = '  --session, -s string\n  --prompt, -p string', session = 'ses_d') {
   const home = mkdtempSync(join(tmpdir(), 'rapid-oc-')), bin = join(home, 'opencode'), dir = join(home, '.config', 'opencode');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'opencode.json'), JSON.stringify(config));
@@ -45,7 +50,7 @@ else if (c === 'api') {
   if (m === 'POST') { require('fs').writeFileSync(${JSON.stringify(join(home, 'made'))}, d); console.log('{"data":{"id":"ses_new"}}'); } else console.log(JSON.stringify({ data: r }));
 }`);
   chmodSync(bin, 0o755);
-  const run = (...a) => spawnSync(process.execPath, [OC, ...a], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, RAPID_OPENCODE: bin, OPENCODE_SESSION_ID: 'ses_d' } });
+  const run = (...a) => spawnSync(process.execPath, [OC, ...a], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, RAPID_OPENCODE: bin, OPENCODE_SESSION_ID: session } });
   return { home, run, config: () => JSON.parse(readFileSync(join(dir, 'opencode.json'), 'utf8')) };
 }
 
@@ -64,6 +69,12 @@ test('a rider on OpenCode 2 opens a session that already has the model', () => {
   assert.equal(m.run('args', m.home).stdout, '--session\nses_new\n');
   assert.deepEqual(JSON.parse(readFileSync(join(m.home, 'made'), 'utf8')).model, driver);
   assert.equal(m.run('args', m.home, '--model', 'nope').status, 1);
+});
+
+test('a rider of a driver that is not OpenCode opens on the default model', () => {
+  const m = machine({ model: 'opencode/kimi#high' }, undefined, '');
+  assert.equal(m.run('args', m.home).stdout, '--session\nses_new\n');
+  assert.deepEqual(JSON.parse(readFileSync(join(m.home, 'made'), 'utf8')).model, { id: 'kimi', providerID: 'opencode', variant: 'high' });
 });
 
 test('OpenCode 1 still gets --model', () => {
